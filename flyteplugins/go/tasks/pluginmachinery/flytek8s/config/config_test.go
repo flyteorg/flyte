@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,7 @@ func saveAndRestoreK8sConfig(t *testing.T) {
 func TestGetK8sPluginConfig(t *testing.T) {
 	assert.Equal(t, defaultCPURequest, GetK8sPluginConfig().DefaultCPURequest)
 	assert.Equal(t, defaultMemoryRequest, GetK8sPluginConfig().DefaultMemoryRequest)
+	assert.Equal(t, time.Hour, GetK8sPluginConfig().QuotaWaitTimeout.Duration)
 }
 
 func TestGetK8sPluginConfigNormalizationAndUpdates(t *testing.T) {
