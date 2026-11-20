@@ -1125,6 +1125,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.RawDataPrefix = ""
 		taskAction.Spec.RunStartTime = ""
 		taskAction.Spec.TaskResourceDefaults = nil
+		taskAction.Spec.OverwriteCache = false
 		return nil
 	}
 
@@ -1144,6 +1145,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		}
 		taskAction.Spec.TaskResourceDefaults = data
 	}
+	taskAction.Spec.OverwriteCache = runSpec.GetOverwriteCache() || runSpec.GetCacheConfig().GetOverwriteCache()
 	if runSpec.GetInterruptible() != nil {
 		value := runSpec.GetInterruptible().GetValue()
 		taskAction.Spec.Interruptible = &value
@@ -1178,6 +1180,7 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix
 	taskAction.Spec.RunStartTime = parentTaskAction.Spec.RunStartTime
 	taskAction.Spec.TaskResourceDefaults = bytes.Clone(parentTaskAction.Spec.TaskResourceDefaults)
+	taskAction.Spec.OverwriteCache = parentTaskAction.Spec.OverwriteCache
 	if len(parentTaskAction.Annotations) > 0 {
 		if taskAction.Annotations == nil {
 			taskAction.Annotations = map[string]string{}
