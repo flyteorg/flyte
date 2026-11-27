@@ -16,7 +16,9 @@ import (
 	v1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -1576,4 +1578,35 @@ func TestCheckResourcePhase_CacheMissAsksTheAPIServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFinalizeAndAbortSucceedWhenKindIsNotInstalled(t *testing.T) {
+	gvk := schema.GroupVersionKind{Group: "kubernetes.dask.org", Version: "v1", Kind: "DaskJob"}
+	noMatch := &meta.NoKindMatchError{GroupKind: gvk.GroupKind(), SearchedVersions: []string{gvk.Version}}
+	fakeClient := fake.NewClientBuilder().
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return noMatch
+			},
+			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error {
+				return noMatch
+			},
+		}).
+		Build()
+
+	kubeClient := &pluginsCoreMock.KubeClient{}
+	kubeClient.EXPECT().GetClient().Return(fakeClient)
+
+	resource := &unstructured.Unstructured{}
+	resource.SetGroupVersionKind(gvk)
+	plugin := &k8sMocks.Plugin{}
+	plugin.EXPECT().BuildIdentityResource(mock.Anything, mock.Anything).Return(resource, nil)
+	plugin.EXPECT().GetProperties().Return(k8s.PluginProperties{}).Maybe()
+
+	tCtx := &pluginsCoreMock.TaskExecutionContext{}
+	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("r1-a0"))
+
+	pm := NewPluginManager("dask", plugin, kubeClient, nil)
+	assert.NoError(t, pm.Finalize(context.Background(), tCtx))
+	assert.NoError(t, pm.Abort(context.Background(), tCtx))
 }
