@@ -220,6 +220,14 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
+	// emptyPodResult: a pod without containers gets no env vars or mounts, only empty container slices.
+	emptyPodResult := corev1.Pod{
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{},
+			Containers:     []corev1.Container{},
+		},
+	}
+
 	successPodEnvWithEnvName := corev1.Pod{
 		Spec: corev1.PodSpec{
 			InitContainers: []corev1.Container{},
@@ -324,6 +332,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 			wantErr: true},
 		{name: "require key", args: args{secret: &coreIdl.Secret{Group: "grOUP", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
 			wantErr: true},
+		{name: "pod without containers", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
+			want: &emptyPodResult, wantErr: false},
 		{name: "env var uses the group and key as-is", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
 			want: &successPodEnvUserSecret, wantErr: false},
 		{name: "simple", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
