@@ -138,12 +138,12 @@ func TestConfig_EnvVarMountMode(t *testing.T) {
 		assert.Equal(t, EnvVarMountModeFlyteManagedReference, config.EmbeddedSecretManagerConfig.EnvVarMountMode)
 	})
 
-	t.Run("loads invalid values as Inline", func(t *testing.T) {
+	t.Run("loads invalid values as FlyteManagedReference", func(t *testing.T) {
 		for _, input := range []string{`"inlined"`, `1`} {
 			var config Config
 			err := json.Unmarshal([]byte(`{"embeddedSecretManagerConfig": {"envVarMountMode": `+input+`}}`), &config)
 			assert.NoError(t, err, input)
-			assert.Equal(t, EnvVarMountModeInline, config.EmbeddedSecretManagerConfig.EnvVarMountMode, input)
+			assert.Equal(t, EnvVarMountModeFlyteManagedReference, config.EmbeddedSecretManagerConfig.EnvVarMountMode, input)
 		}
 	})
 
@@ -162,11 +162,11 @@ func TestConfig_EnvVarMountMode(t *testing.T) {
 		}
 	})
 
-	t.Run("ParseEnvVarMountMode falls back to Inline", func(t *testing.T) {
+	t.Run("ParseEnvVarMountMode falls back to FlyteManagedReference", func(t *testing.T) {
 		for _, input := range []string{"inlined", "1"} {
 			got, err := ParseEnvVarMountMode(input)
 			assert.ErrorContains(t, err, "invalid envVarMountMode", input)
-			assert.Equal(t, EnvVarMountModeInline, got, input)
+			assert.Equal(t, EnvVarMountModeFlyteManagedReference, got, input)
 		}
 	})
 }

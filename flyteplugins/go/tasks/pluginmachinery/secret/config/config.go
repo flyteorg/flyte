@@ -224,7 +224,7 @@ type EmbeddedSecretManagerConfig struct {
 	ClusterName string `json:"clusterName" pflag:",Name of this cluster; qualifies the storage name of per-cluster secrets so clusters that share a secret backend do not overwrite each other."` //nolint:lll
 	// EnvVarMountMode controls how a secret mounted as an environment variable is injected.
 	// See EnvVarMountMode for the available modes. Defaults to FlyteManagedReference, which an empty
-	// value also resolves to; an unrecognized value falls back to Inline when the config is loaded.
+	// value also resolves to; an unrecognized value falls back to FlyteManagedReference when the config is loaded.
 	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How secrets are injected: FlyteManagedReference (default) references Flyte's Secret, only in its namespace; Inline writes the value into the pod spec where it cannot be referenced; Reference mounts a user-managed Secret named by the group (group and key required)."` //nolint:lll
 }
 
@@ -253,8 +253,9 @@ var envVarMountModes = []EnvVarMountMode{
 }
 
 // ParseEnvVarMountMode returns the EnvVarMountMode named by s, matched case-insensitively. An
-// empty s is FlyteManagedReference, the default. Any other value falls back to Inline, returned
-// together with an error describing the invalid value so callers can report it.
+// empty s is FlyteManagedReference, the default. Any other value also falls back to
+// FlyteManagedReference, returned together with an error describing the invalid value so
+// callers can report it.
 func ParseEnvVarMountMode(s string) (EnvVarMountMode, error) {
 	if s == "" {
 		return EnvVarMountModeFlyteManagedReference, nil
@@ -264,11 +265,12 @@ func ParseEnvVarMountMode(s string) (EnvVarMountMode, error) {
 			return m, nil
 		}
 	}
-	return EnvVarMountModeInline, fmt.Errorf("invalid envVarMountMode %q: must be one of %v", s, envVarMountModes)
+	return EnvVarMountModeFlyteManagedReference, fmt.Errorf("invalid envVarMountMode %q: must be one of %v", s, envVarMountModes)
 }
 
 // UnmarshalJSON resolves the configured value to a supported mode when the config is loaded,
-// so consumers never see any other value. An invalid value falls back to Inline with a warning.
+// so consumers never see any other value. An invalid value falls back to FlyteManagedReference
+// with a warning.
 func (m *EnvVarMountMode) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := json.Unmarshal(data, &s); err != nil {
