@@ -145,6 +145,81 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
+	// successPodEnvUserSecret: the group is used as the Secret name and the key as its data key, as-is (not encoded).
+	successPodEnvUserSecret := corev1.Pod{
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{},
+			Containers: []corev1.Container{
+				{
+					Name: "container1",
+					Env: []corev1.EnvVar{
+						{
+							Name:  "FLYTE_SECRETS_ENV_PREFIX",
+							Value: config.DefaultSecretEnvVarPrefix,
+						},
+						{
+							Name: config.DefaultSecretEnvVarPrefix + "USERSECRET_HELLO",
+							ValueFrom: &corev1.EnvVarSource{
+								SecretKeyRef: &corev1.SecretKeySelector{
+									Key: "hello",
+									LocalObjectReference: corev1.LocalObjectReference{
+										Name: "usersecret",
+									},
+									Optional: &optional,
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	// successPodFileAllKeys: the group is used as the Secret name and the key as its data key, as-is (not encoded).
+	successPodFileAllKeys := corev1.Pod{
+		Spec: corev1.PodSpec{
+			Volumes: []corev1.Volume{
+				{
+					Name: "ovzwk3ttmvrxezlul3",
+					VolumeSource: corev1.VolumeSource{
+						Secret: &corev1.SecretVolumeSource{
+							SecretName: "usersecret",
+							Items: []corev1.KeyToPath{
+								{
+									Key:  "hello",
+									Path: "hello",
+								},
+							},
+							Optional: &optional,
+						},
+					},
+				},
+			},
+			InitContainers: []corev1.Container{},
+			Containers: []corev1.Container{
+				{
+					Name: "container1",
+					VolumeMounts: []corev1.VolumeMount{
+						{
+							Name:      "ovzwk3ttmvrxezlul3",
+							MountPath: "/etc/flyte/secrets/usersecret",
+							ReadOnly:  true,
+						},
+					},
+					Env: []corev1.EnvVar{
+						{
+							Name: "FLYTE_SECRETS_FILE_PREFIX",
+						},
+						{
+							Name:  "FLYTE_SECRETS_DEFAULT_DIR",
+							Value: "/etc/flyte/secrets",
+						},
+					},
+				},
+			},
+		},
+	}
+
 	successPodEnvWithEnvName := corev1.Pod{
 		Spec: corev1.PodSpec{
 			InitContainers: []corev1.Container{},
@@ -249,6 +324,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 			wantErr: true},
 		{name: "require key", args: args{secret: &coreIdl.Secret{Group: "grOUP", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
 			wantErr: true},
+		{name: "env var uses the group and key as-is", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
+			want: &successPodEnvUserSecret, wantErr: false},
 		{name: "simple", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
 			want: &successPodEnv, wantErr: false},
 		{name: "simple with env_name", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR, EnvVar: "MY_CUSTOM_ENV"}, p: inputPod.DeepCopy()},
@@ -265,6 +342,9 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		{name: "require group for file", args: args{secret: &coreIdl.Secret{Key: "hello", MountRequirement: coreIdl.Secret_FILE},
 			p: inputPod.DeepCopy()},
 			wantErr: true},
+		{name: "require file all keys", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_FILE},
+			p: inputPod.DeepCopy()},
+			want: &successPodFileAllKeys, wantErr: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
