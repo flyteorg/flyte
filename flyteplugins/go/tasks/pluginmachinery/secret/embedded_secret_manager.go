@@ -362,10 +362,7 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	inStoreNamespace := pod.GetNamespace() == i.cfg.K8sConfig.Namespace
 	switch {
 	case !mountsAsEnvVar || inline:
-		// Files and Inline env vars carry the value, so the pod's namespace does not matter.
 	case mode == config.EnvVarMountModeFlyteManagedReference && !inStoreNamespace:
-		// A SecretKeyRef can only reference a Secret in the pod's namespace, and this mode only
-		// references the Flyte-managed Secret, so the pod must run in K8sConfig.Namespace.
 		return pod, false, fmt.Errorf(
 			"cannot mount secret [%s] in %s mode: pod namespace [%s] does not match the Kubernetes secret manager namespace [%s]",
 			secret.Key, mode, pod.GetNamespace(), i.cfg.K8sConfig.Namespace)
@@ -394,13 +391,9 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 					"but has a binary value that is not a valid UTF-8 string; mount "+
 					"as a file instead", secret.Key)
 		}
-		// The Flyte-managed Secret can be referenced: it is a Kubernetes Secret and the pod shares
-		// its namespace.
 		canRefFlyteSecret := resolved.isK8sSecret && inStoreNamespace
 		switch {
 		case inline && !canRefFlyteSecret:
-			// Inline writes the value into the pod spec only when the Secret could not be
-			// referenced: the pod is outside K8sConfig.Namespace, or no Kubernetes Secret holds it.
 			value := secretValue.StringValue
 			if value == "" {
 				value = string(secretValue.BinaryValue)
@@ -408,8 +401,6 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 
 			i.injectAsEnvVarValue(secret, value, pod)
 		case resolved.isK8sSecret:
-			// References the Flyte-managed Secret. Inline and FlyteManagedReference only get here for
-			// pods in K8sConfig.Namespace.
 			i.injectAsEnvVar(secret, &corev1.SecretKeySelector{
 				LocalObjectReference: corev1.LocalObjectReference{Name: EncodeK8sSecretName(resolved.secretID)},
 				Key:                  resolved.secretID,
