@@ -225,7 +225,7 @@ type EmbeddedSecretManagerConfig struct {
 	// EnvVarMountMode controls how a secret mounted as an environment variable is injected.
 	// See EnvVarMountMode for the available modes. Defaults to FlyteManagedReference, which an empty
 	// value also resolves to; an unrecognized value falls back to Inline when the config is loaded.
-	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How ENV_VAR secrets are injected: Inline puts the value in the pod spec outside the secret namespace; Reference skips Flyte and mounts a user-managed Secret in the pod namespace (env vars and files) like the K8s secret manager, named by the secret group with the key as its key, both required; FlyteManagedReference uses secretKeyRef only in the secret namespace and fails elsewhere. Defaults to FlyteManagedReference; unrecognized values fall back to Inline."` //nolint:lll
+	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How secrets are injected: FlyteManagedReference (default) references Flyte's Secret, only in its namespace; Inline writes the value into the pod spec where it cannot be referenced; Reference mounts a user-managed Secret named by the group (group and key required)."` //nolint:lll
 }
 
 // EnvVarMountMode defines how the embedded secret manager injects a secret mounted as an
