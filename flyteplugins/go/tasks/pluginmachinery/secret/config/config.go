@@ -135,6 +135,9 @@ const (
 	SecretManagerTypeGlobal SecretManagerType = iota
 
 	// SecretManagerTypeK8s defines a secret manager webhook that injects K8s volume mounts to mount K8s secrets.
+	// The secrets are user-managed K8s Secrets in the pod's namespace. Since one Secret can hold several keys, a
+	// task must request each secret with both a group (the Secret name) and a key (the data key inside it);
+	// a request missing either is rejected.
 	SecretManagerTypeK8s
 
 	// SecretManagerTypeAWS defines a secret manager webhook that injects a side car to pull secrets from AWS Secret
