@@ -225,7 +225,7 @@ type EmbeddedSecretManagerConfig struct {
 	// EnvVarMountMode controls how a secret mounted as an environment variable is injected.
 	// See EnvVarMountMode for the available modes. Defaults to FlyteManagedReference, which an empty
 	// value also resolves to; an unrecognized value falls back to Inline when the config is loaded.
-	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How ENV_VAR secrets are injected: Inline puts the value in the pod spec outside the secret namespace; Reference skips Flyte and uses secretKeyRef to a user-managed Secret in the pod namespace, named by the secret group with the key as its key, or as Flyte names it without a group; FlyteManagedReference uses secretKeyRef only in the secret namespace and fails elsewhere. Defaults to FlyteManagedReference; unrecognized values fall back to Inline."` //nolint:lll
+	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How ENV_VAR secrets are injected: Inline puts the value in the pod spec outside the secret namespace; Reference skips Flyte and mounts a user-managed Secret in the pod namespace (env vars and files) like the K8s secret manager, named by the secret group with the key as its key, both required; FlyteManagedReference uses secretKeyRef only in the secret namespace and fails elsewhere. Defaults to FlyteManagedReference; unrecognized values fall back to Inline."` //nolint:lll
 }
 
 // EnvVarMountMode defines how the embedded secret manager injects a secret mounted as an
@@ -233,7 +233,10 @@ type EmbeddedSecretManagerConfig struct {
 type EnvVarMountMode string
 
 const (
-	// EnvVarMountModeReference references a user-managed Secret in the pod namespace: the group/key, else Flyte's name.
+	// EnvVarMountModeReference leaves secrets to the user: Flyte's secrets are not looked up, and env
+	// vars and files are mounted from a user-managed Secret in the pod namespace, exactly as
+	// SecretManagerTypeK8s does. The secret group is the Secret name and its key the data key; both
+	// are required, since one Secret can hold several keys.
 	EnvVarMountModeReference EnvVarMountMode = "Reference"
 
 	// EnvVarMountModeInline injects the secret value directly into the pod spec when it cannot be

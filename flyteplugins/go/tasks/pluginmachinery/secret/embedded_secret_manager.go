@@ -339,6 +339,15 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	secret *core.Secret,
 	pod *corev1.Pod,
 ) (*corev1.Pod, bool /*injected*/, error) {
+	mode := i.cfg.EnvVarMountMode
+	if mode == config.EnvVarMountModeReference {
+		mutatedPod, injected, err := NewK8sSecretsInjector(i.parentCfg).Inject(ctx, secret, pod)
+		if err != nil {
+			return pod, false, err
+		}
+		return mutatedPod, injected, nil
+	}
+
 	if len(secret.Key) == 0 {
 		return pod, false, fmt.Errorf("EmbeddedSecretManager requires key to be set. Secret: [%v]", secret)
 	}
@@ -348,7 +357,6 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 		return pod, false, err
 	}
 
-	mode := i.cfg.EnvVarMountMode
 	mountsAsEnvVar := secret.MountRequirement == core.Secret_ANY || secret.MountRequirement == core.Secret_ENV_VAR
 	inline := mode == config.EnvVarMountModeInline
 	inStoreNamespace := pod.GetNamespace() == i.cfg.K8sConfig.Namespace
@@ -362,17 +370,8 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 			"cannot mount secret [%s] in %s mode: pod namespace [%s] does not match the Kubernetes secret manager namespace [%s]",
 			secret.Key, mode, pod.GetNamespace(), i.cfg.K8sConfig.Namespace)
 	case pod.GetNamespace() == "":
-		// In Reference mode the env var is a SecretKeyRef, which resolves in the pod's namespace.
 		return pod, false, fmt.Errorf(
 			"cannot mount secret [%s] as an environment variable by reference: pod has no namespace", secret.Key)
-	}
-
-	if mountsAsEnvVar && mode == config.EnvVarMountModeReference {
-		// Reference does not use the Flyte-managed secret: it references a user-managed Secret in
-		// the pod's namespace, so the same pod spec works in any namespace or cluster where the user
-		// created that Secret.
-		i.injectAsEnvVar(secret, userSecretKeySelector(secret, secretNameComponents), pod)
-		return pod, true, nil
 	}
 
 	resolved, imagePullSecretName, err := i.lookUpSecretWithClusterScope(ctx, secretNameComponents)
@@ -463,23 +462,6 @@ func (i *EmbeddedSecretManagerInjector) injectAsEnvVar(secret *core.Secret, secr
 	}
 	pod.Spec.InitContainers = AppendEnvVars(pod.Spec.InitContainers, envVars...)
 	pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, envVars...)
-}
-
-// userSecretKeySelector names the user-managed Secret that Reference mode points at. With a group,
-// as in Flyte v1, the group is the Secret name and the key is the data key. Without one, it is named
-// as Flyte names the project-domain scoped secret.
-func userSecretKeySelector(secret *core.Secret, components *SecretNameComponents) *corev1.SecretKeySelector {
-	if group := secret.GetGroup(); group != "" {
-		return &corev1.SecretKeySelector{
-			LocalObjectReference: corev1.LocalObjectReference{Name: group},
-			Key:                  secret.GetKey(),
-		}
-	}
-	secretID := encodeSecretName(components)
-	return &corev1.SecretKeySelector{
-		LocalObjectReference: corev1.LocalObjectReference{Name: EncodeK8sSecretName(secretID)},
-		Key:                  secretID,
-	}
 }
 
 // injectAsEnvVarValue sets the secret's environment variable to its value (Inline mode).
