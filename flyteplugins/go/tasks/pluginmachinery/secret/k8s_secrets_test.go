@@ -317,6 +317,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
+	userSecretEnv := &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}
+
 	ctx := context.Background()
 	type args struct {
 		secret *coreIdl.Secret
@@ -328,14 +330,10 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		want    *corev1.Pod
 		wantErr bool
 	}{
-		{name: "require group", args: args{secret: &coreIdl.Secret{Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
-			wantErr: true},
-		{name: "require key", args: args{secret: &coreIdl.Secret{Group: "grOUP", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
-			wantErr: true},
-		{name: "pod without containers", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
-			want: &emptyPodResult, wantErr: false},
-		{name: "env var uses the group and key as-is", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
-			want: &successPodEnvUserSecret, wantErr: false},
+		{name: "require group", args: args{secret: &coreIdl.Secret{Key: "HELLO"}}, wantErr: true},
+		{name: "require key", args: args{secret: &coreIdl.Secret{Group: "grOUP"}}, wantErr: true},
+		{name: "pod without containers", args: args{secret: userSecretEnv, p: &corev1.Pod{}}, want: &emptyPodResult},
+		{name: "env var uses the group and key as-is", args: args{secret: userSecretEnv, p: inputPod.DeepCopy()}, want: &successPodEnvUserSecret},
 		{name: "simple", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
 			want: &successPodEnv, wantErr: false},
 		{name: "simple with env_name", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR, EnvVar: "MY_CUSTOM_ENV"}, p: inputPod.DeepCopy()},
