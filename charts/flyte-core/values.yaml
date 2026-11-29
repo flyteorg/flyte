@@ -683,7 +683,7 @@ configuration:
     # -- How ENV_VAR secrets are injected (case-insensitive):
     # `FlyteManagedReference` (default): secretKeyRef to Flyte's Secret; fails outside its namespace.
     # `Inline`: secretKeyRef in Flyte's namespace, else the value is written into the pod spec.
-    # `Reference`: secretKeyRef to a user-managed Secret (name: group, key: key) in the pod namespace.
+    # `Reference`: mounts a user-managed Secret (name: group, key: key; both required) in the pod namespace, for env vars and files.
     envVarMountMode: FlyteManagedReference
 
   coPilot:
