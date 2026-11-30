@@ -6,6 +6,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	"k8s.io/apimachinery/pkg/labels"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -472,13 +474,14 @@ func gpuFaultEventFor(
 		gpufault.Attribution{NodeName: testNodeName, GPUUUID: "GPU-1234", GPUIndex: 0},
 	)
 	return &eventInfo{
-		Message:        message,
-		Reason:         "GPUXidError",
-		CreatedAt:      createdAt,
-		RecordedAt:     createdAt,
-		LastObservedAt: lastObservedAt,
-		RegardingUID:   regardingUID,
-		ReportingNode:  testNodeName,
+		Message:         message,
+		Reason:          "GPUXidError",
+		CreatedAt:       createdAt,
+		RecordedAt:      createdAt,
+		FirstObservedAt: createdAt,
+		LastObservedAt:  lastObservedAt,
+		RegardingUID:    regardingUID,
+		ReportingNode:   testNodeName,
 	}
 }
 
@@ -727,6 +730,52 @@ func TestClassifyGpuFailureRelevanceIsAnInterval(t *testing.T) {
 		got := classify(t, failedAt.Add(-90*time.Minute), failedAt.Add(-40*time.Minute))
 		assert.Equal(t, "UnknownError", got.Err().GetCode())
 		assert.Nil(t, got.Err().GetGpuFault())
+	})
+}
+
+// TestClassifyGpuFailureJudgesTheRecorderClock covers a fault event whose times come from
+// two clocks. The recorder on the node stamps when it saw the fault, in whole seconds, and
+// the API server stamps the object's creation when the write lands, which can be later.
+// Relevance is judged on the recorder's times alone.
+func TestClassifyGpuFailureJudgesTheRecorderClock(t *testing.T) {
+	failedAt := time.Now().Add(-30 * time.Minute).Truncate(time.Second)
+	phase := pluginsCore.PhaseInfoRetryableFailure(
+		"UnknownError", "Pod failed", &pluginsCore.TaskInfo{OccurredAt: &failedAt})
+
+	faultEvent := func(observedAt, createdAt time.Time) *eventsv1.Event {
+		event := testEvent("event-1", testPodUID, createdAt)
+		event.Note = gpuFaultEvent(79, gpufault.SeverityCritical, observedAt).Message
+		event.ReportingInstance = testNodeName
+		event.EventTime = metav1.NewMicroTime(observedAt)
+		return event
+	}
+	classify := func(t *testing.T, event *eventsv1.Event) pluginsCore.PhaseInfo {
+		t.Helper()
+		watcher := &controllerRuntimeEventWatcher{}
+		watcher.OnAdd(event, false)
+		pm := NewPluginManager("test-plugin", nil, nil)
+		pm.eventWatcher = watcher
+		return pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
+	}
+
+	t.Run("a write that lands a second after the recorder saw the fault still explains it", func(t *testing.T) {
+		// The recorder saw the fault in the same second the task died, and the write
+		// landed in the next one. Taking the creation as the start would put it after the
+		// last observation and discard the fault as impossible.
+		got := classify(t, faultEvent(failedAt, failedAt.Add(time.Second)))
+		assert.Equal(t, gpufault.CodeGpuFallenOffBus, got.Err().GetCode())
+		assert.NotNil(t, got.Err().GetGpuFault())
+	})
+
+	t.Run("a delayed write of a fault seen before the failure is not a new occurrence", func(t *testing.T) {
+		// The fault was seen a minute before the failure and kept repeating, but its first
+		// write only landed well after the failure. Taking the creation as the start would
+		// read it as a fault that began after the task died.
+		event := faultEvent(failedAt.Add(-time.Minute), failedAt.Add(gpufault.AfterFailureSlack+3*time.Minute))
+		event.Series = &eventsv1.EventSeries{Count: 4, LastObservedTime: metav1.NewMicroTime(failedAt.Add(10 * time.Minute))}
+		got := classify(t, event)
+		assert.Equal(t, gpufault.CodeGpuFallenOffBus, got.Err().GetCode())
+		assert.NotNil(t, got.Err().GetGpuFault())
 	})
 }
 
@@ -1385,4 +1434,71 @@ func TestCheckResourcePhase_OutputsOverTheDownloadLimitFailPermanently(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, pluginsCore.PhasePermanentFailure, transition.Info().Phase())
 	assert.Equal(t, "OutputsTooLarge", transition.Info().Err().GetCode())
+}
+
+// A succeeded task without outputs.pb succeeds only if it declares no outputs.
+func TestCheckResourcePhase_MissingOutputs(t *testing.T) {
+	tests := []struct {
+		name      string
+		outputs   *core.VariableMap
+		wantPhase pluginsCore.Phase
+		wantErr   bool
+	}{
+		{name: "none declared", outputs: nil, wantPhase: pluginsCore.PhaseSuccess},
+		{
+			name:    "declared",
+			outputs: &core.VariableMap{Variables: []*core.VariableEntry{{Key: "o0", Value: &core.Variable{}}}},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given
+			pod := failedPod()
+			pod.Status.Phase = v1.PodSucceeded
+			fakeClient := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(pod).Build()
+			kubeClient := &pluginsCoreMock.KubeClient{}
+			kubeClient.EXPECT().GetClient().Return(fakeClient)
+
+			plugin := &k8sMocks.Plugin{}
+			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).Return(pluginsCore.PhaseInfoSuccess(nil), nil)
+			pm := NewPluginManager("test-plugin", plugin, kubeClient)
+
+			store := &storageMocks.ComposedProtobufStore{}
+			store.EXPECT().Head(mock.Anything, mock.Anything).Return(absentMetadata{}, nil)
+			store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).
+				Return(fmt.Errorf("path:s3://bucket/outputs.pb: %w", os.ErrNotExist))
+
+			ow := &ioMocks.OutputWriter{}
+			ow.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
+			ow.EXPECT().GetOutputPath().Return("s3://bucket/outputs.pb")
+			ow.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, r io.OutputReader) error {
+				_, _, err := r.Read(ctx)
+				return err
+			})
+
+			taskReader := &pluginsCoreMock.TaskReader{}
+			taskReader.EXPECT().Read(mock.Anything).Return(&core.TaskTemplate{
+				Interface: &core.TypedInterface{Outputs: tt.outputs},
+			}, nil)
+
+			tCtx := &pluginsCoreMock.TaskExecutionContext{}
+			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name))
+			tCtx.EXPECT().DataStore().Return(storage.NewCompositeDataStore(storage.NewURLPathConstructor(), store))
+			tCtx.EXPECT().OutputWriter().Return(ow)
+			tCtx.EXPECT().TaskReader().Return(taskReader)
+			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+			// When
+			transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+
+			// Then
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
+		})
+	}
 }
