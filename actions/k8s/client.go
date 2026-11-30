@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -140,7 +141,9 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
 		} else {
 			// For root action, apply the RunSpec to TaskAction
-			applyRunSpecToTaskAction(taskAction, runSpec)
+			if err := applyRunSpecToTaskAction(taskAction, runSpec); err != nil {
+				return err
+			}
 		}
 
 		// Build and set the ActionSpec for the executor.
@@ -342,7 +345,7 @@ func (c *ActionsClient) Signal(ctx context.Context, actionID *common.ActionIdent
 			return connect.NewError(connect.CodeFailedPrecondition,
 				fmt.Errorf("condition %s already signalled with a different value", taskActionName))
 		}
-		if isTerminalPhase(GetPhaseFromConditions(taskAction)) {
+		if IsTerminalPhase(GetPhaseFromConditions(taskAction)) {
 			return connect.NewError(connect.CodeFailedPrecondition,
 				fmt.Errorf("condition %s already completed", taskActionName))
 		}
@@ -705,7 +708,7 @@ func buildActionUpdate(ctx context.Context, taskAction *executorv1.TaskAction, e
 	}
 
 	phase := GetPhaseFromConditions(taskAction)
-	if eventType == watch.Deleted && !isTerminalPhase(phase) {
+	if eventType == watch.Deleted && !IsTerminalPhase(phase) {
 		// Only force ABORTED if the action wasn't already in a terminal phase.
 		// Otherwise a missed-delete tombstone or post-terminal CR cleanup would
 		// overwrite a recorded Succeeded/Failed status with Aborted.
@@ -774,7 +777,7 @@ func addressToStatus(a *common.ActionAddress, attempt, systemRetries uint32) *ex
 // reported it (a retry, or a system-retry relaunch, the controller started).
 func AddressFromStatus(taskAction *executorv1.TaskAction) *common.ActionAddress {
 	a := taskAction.Status.Address
-	if a == nil || isTerminalPhase(GetPhaseFromConditions(taskAction)) {
+	if a == nil || IsTerminalPhase(GetPhaseFromConditions(taskAction)) {
 		return nil
 	}
 	if a.Attempt != taskAction.Status.Attempts || a.SystemRetries != taskAction.Status.SystemRetries {
@@ -914,7 +917,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 		} else if code := resp.Msg.GetStatus().GetCode(); code != 0 {
 			logger.Warnf(ctx, "Run service rejected action status update for %s: code=%d message=%s",
 				update.ActionID.Name, code, resp.Msg.GetStatus().GetMessage())
-		} else if isTerminalPhase(update.Phase) && !update.IsDeleted {
+		} else if IsTerminalPhase(update.Phase) && !update.IsDeleted {
 			// Skip label patching for deleted CRs — the patch would always fail
 			// with "not found" since the object is already gone.
 			if err := c.markTerminalStatusRecorded(ctx, taskAction); err != nil {
@@ -968,7 +971,8 @@ func GetPhaseFromConditions(taskAction *executorv1.TaskAction) common.ActionPhas
 	return common.ActionPhase_ACTION_PHASE_UNSPECIFIED
 }
 
-func isTerminalPhase(phase common.ActionPhase) bool {
+// IsTerminalPhase reports whether phase ends an action attempt.
+func IsTerminalPhase(phase common.ActionPhase) bool {
 	return phase == common.ActionPhase_ACTION_PHASE_SUCCEEDED ||
 		phase == common.ActionPhase_ACTION_PHASE_FAILED ||
 		phase == common.ActionPhase_ACTION_PHASE_ABORTED ||
@@ -1112,7 +1116,7 @@ func buildActionSpec(action *actions.Action, runSpec *task.RunSpec) *workflow.Ac
 	return actionSpec
 }
 
-func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) {
+func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
 		taskAction.Spec.Interruptible = nil
@@ -1120,17 +1124,26 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.ServiceAccount = ""
 		taskAction.Spec.RawDataPrefix = ""
 		taskAction.Spec.RunStartTime = ""
-		return
+		taskAction.Spec.TaskResourceDefaults = nil
+		return nil
 	}
 
+	runDefaultSettings := runSpec.GetDefaultSettings()
 	taskAction.Spec.RunStartTime = ""
 	if ts := runSpec.GetRunStartTime(); ts != nil {
 		taskAction.Spec.RunStartTime = ts.AsTime().UTC().Format(time.RFC3339)
 	}
 	taskAction.Spec.EnvVars = keyValuePairsToMap(runSpec.GetEnvs().GetValues())
-	taskAction.Spec.PodTemplateName = runSpec.GetDefaultSettings().GetPodTemplateName()
+	taskAction.Spec.PodTemplateName = runDefaultSettings.GetPodTemplateName()
 	taskAction.Spec.ServiceAccount = runSpec.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
 	taskAction.Spec.RawDataPrefix = runSpec.GetRawDataStorage().GetRawDataPrefix()
+	if defaults := runDefaultSettings.GetTaskResourceDefaults(); defaults != nil {
+		data, err := proto.Marshal(defaults)
+		if err != nil {
+			return fmt.Errorf("failed to marshal task resource defaults: %w", err)
+		}
+		taskAction.Spec.TaskResourceDefaults = data
+	}
 	if runSpec.GetInterruptible() != nil {
 		value := runSpec.GetInterruptible().GetValue()
 		taskAction.Spec.Interruptible = &value
@@ -1152,6 +1165,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 			taskAction.Annotations[key] = value
 		}
 	}
+	return nil
 }
 
 func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, parentTaskAction *executorv1.TaskAction) {
@@ -1163,6 +1177,7 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix
 	taskAction.Spec.RunStartTime = parentTaskAction.Spec.RunStartTime
+	taskAction.Spec.TaskResourceDefaults = bytes.Clone(parentTaskAction.Spec.TaskResourceDefaults)
 	if len(parentTaskAction.Annotations) > 0 {
 		if taskAction.Annotations == nil {
 			taskAction.Annotations = map[string]string{}
