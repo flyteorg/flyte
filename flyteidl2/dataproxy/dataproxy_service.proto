@@ -108,13 +108,25 @@ message ProjectDataArea {}
 // which the server checks ends in the run's own <org>/<project>/<domain>/<run>
 // namespace before granting it, so a run created with an overridden base
 // directory cannot be used to reach another run's data.
+//
+// With no run_name it names the whole store: every run in the request's scope,
+// or, for a request naming an organization instead of a scope, every run of
+// the organization. That is for the deployment's own components that act for
+// many runs (a worker that serves an organization's tasks), never for a task:
+// servers decide who may ask, and should refuse anyone else.
 message MetadataStore {
-  // +required
-  string run_name = 1 [(buf.validate.field).string.min_len = 1];
+  option (buf.validate.message).cel = {
+    id: "metadata_store.action_needs_run"
+    message: "action_name requires run_name"
+    expression: "this.action_name == '' || this.run_name != ''"
+  };
+
+  // +optional. Empty: the whole store (see above).
+  string run_name = 1;
 
   // +optional. Narrows the metadata prefix to this action's own data
   // (<run metadata prefix>/<action_name>/). Raw data is not laid out by action
-  // and stays run-wide.
+  // and stays run-wide. Only with run_name.
   string action_name = 2;
 }
 
@@ -186,8 +198,19 @@ message ArtifactVersion {
 // correct forever. Keyed by a resource inside a scope, authorization is the
 // question the platform already answers, and the path is an OUTPUT.
 message GetCloudCredentialsRequest {
-  // The project/domain this is for: where authorization is answered. Unset
-  // for an organization_store, which names its organization itself.
+  option (buf.validate.message).cel = {
+    id: "get_cloud_credentials.scope_or_organization"
+    message: "exactly one of scope and organization must be set"
+    expression: "has(this.scope) != has(this.organization)"
+  };
+  option (buf.validate.message).cel = {
+    id: "get_cloud_credentials.organization_whole_store"
+    message: "organization is only for a metadata_store with no run_name"
+    expression: "!has(this.organization) || (has(this.metadata_store) && this.metadata_store.run_name == '')"
+  };
+
+  // The project/domain this is for: where authorization is answered. Exactly
+  // one of scope and organization is set.
   //
   // It is NOT, for every resource, a containment boundary. A ProjectDataArea's
   // prefix is inside it. A Volume's chunk prefix is not and cannot be made so
@@ -196,8 +219,12 @@ message GetCloudCredentialsRequest {
   // that the family was produced inside this scope: the grant reaches one
   // family's chunk prefix and one metadata prefix, and nothing else in the
   // store.
-  // +required
   common.ProjectIdentifier scope = 1;
+
+  // The organization this is for, for a resource that is not inside one
+  // project: only a metadata_store with no run_name, the organization's whole
+  // store.
+  common.OrgIdentifier organization = 10;
 
   // Which resource inside the scope.
   oneof resource {
@@ -207,8 +234,9 @@ message GetCloudCredentialsRequest {
     VolumeData volume = 3;
     MetadataStore metadata_store = 7;
     ImageRegistry image_registry = 8;
-    OrganizationStore organization_store = 9;
   }
+
+  reserved 9;
 
   // +optional. Unspecified reads as READ, which is the safe direction for a
   // caller that forgot to say.
@@ -280,21 +308,6 @@ message ImageRegistry {
   // example.azurecr.io.
   // +required
   string host = 1 [(buf.validate.field).string.min_len = 1];
-}
-
-// OrganizationStore is the whole store an organization brought to a shared
-// queue, for the shared cluster serving it there, whose components act for
-// every run of the organization. Only that cluster's own application may ask,
-// and only for an organization holding a grant to a queue on the cluster's
-// pool. The request's scope is left unset: this resource names its
-// organization itself.
-message OrganizationStore {
-  // The organization whose store this is.
-  // +required
-  string organization = 1 [(buf.validate.field).string.min_len = 1];
-  // The calling cluster, in the caller's own organization (the pool's owner).
-  // +required
-  string cluster = 2 [(buf.validate.field).string.min_len = 1];
 }
 
 // RegistryLogin is what docker login takes for a registry.

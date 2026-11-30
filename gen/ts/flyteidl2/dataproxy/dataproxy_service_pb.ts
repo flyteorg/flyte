@@ -7,7 +7,7 @@ import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf
 import { file_buf_validate_validate } from "../../buf/validate/validate_pb.ts";
 import type { Identifier } from "../app/app_definition_pb.ts";
 import { file_flyteidl2_app_app_definition } from "../app/app_definition_pb.ts";
-import type { ActionAttemptIdentifier, ActionIdentifier, ProjectIdentifier, RunIdentifier, TriggerName } from "../common/identifier_pb.ts";
+import type { ActionAttemptIdentifier, ActionIdentifier, OrgIdentifier, ProjectIdentifier, RunIdentifier, TriggerName } from "../common/identifier_pb.ts";
 import { file_flyteidl2_common_identifier } from "../common/identifier_pb.ts";
 import type { OffloadedInputData } from "../common/run_pb.ts";
 import { file_flyteidl2_common_run } from "../common/run_pb.ts";
@@ -27,7 +27,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file flyteidl2/dataproxy/dataproxy_service.proto.
  */
 export const file_flyteidl2_dataproxy_dataproxy_service: GenFile = /*@__PURE__*/
-  fileDesc("CitmbHl0ZWlkbDIvZGF0YXByb3h5L2RhdGFwcm94eV9zZXJ2aWNlLnByb3RvEhNmbHl0ZWlkbDIuZGF0YXByb3h5IhEKD1Byb2plY3REYXRhQXJlYSI/Cg1NZXRhZGF0YVN0b3JlEhkKCHJ1bl9uYW1lGAEgASgJQge6SARyAhABEhMKC2FjdGlvbl9uYW1lGAIgASgJIp0BCgpWb2x1bWVEYXRhEjoKDWFjdGlvbl9vdXRwdXQYASABKAsyIS5mbHl0ZWlkbDIuZGF0YXByb3h5LkFjdGlvbk91dHB1dEgAEkAKEGFydGlmYWN0X3ZlcnNpb24YAiABKAsyJC5mbHl0ZWlkbDIuZGF0YXByb3h5LkFydGlmYWN0VmVyc2lvbkgAQhEKCGlkZW50aXR5EgW6SAIIASJTCgxBY3Rpb25PdXRwdXQSGQoIcnVuX25hbWUYASABKAlCB7pIBHICEAESEwoLYWN0aW9uX25hbWUYAiABKAkSEwoLb3V0cHV0X25hbWUYAyABKAkiOQoPQXJ0aWZhY3RWZXJzaW9uEhUKBG5hbWUYASABKAlCB7pIBHICEAESDwoHdmVyc2lvbhgCIAEoCSKMBAoaR2V0Q2xvdWRDcmVkZW50aWFsc1JlcXVlc3QSMgoFc2NvcGUYASABKAsyIy5mbHl0ZWlkbDIuY29tbW9uLlByb2plY3RJZGVudGlmaWVyEjwKDHByb2plY3RfZGF0YRgCIAEoCzIkLmZseXRlaWRsMi5kYXRhcHJveHkuUHJvamVjdERhdGFBcmVhSAASMQoGdm9sdW1lGAMgASgLMh8uZmx5dGVpZGwyLmRhdGFwcm94eS5Wb2x1bWVEYXRhSAASPAoObWV0YWRhdGFfc3RvcmUYByABKAsyIi5mbHl0ZWlkbDIuZGF0YXByb3h5Lk1ldGFkYXRhU3RvcmVIABI8Cg5pbWFnZV9yZWdpc3RyeRgIIAEoCzIiLmZseXRlaWRsMi5kYXRhcHJveHkuSW1hZ2VSZWdpc3RyeUgAEkQKEm9yZ2FuaXphdGlvbl9zdG9yZRgJIAEoCzImLmZseXRlaWRsMi5kYXRhcHJveHkuT3JnYW5pemF0aW9uU3RvcmVIABI1CgZhY2Nlc3MYBCABKA4yJS5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWRlbnRpYWxBY2Nlc3MSEAoIc3VicGF0aHMYBSADKAkSKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb25CEQoIcmVzb3VyY2USBbpIAggBIrMCChtHZXRDbG91ZENyZWRlbnRpYWxzUmVzcG9uc2USMQoEa2luZBgBIAEoDjIjLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlZGVudGlhbEtpbmQSFQoNYWNjZXNzX2tleV9pZBgCIAEoCRIZChFzZWNyZXRfYWNjZXNzX2tleRgDIAEoCRIVCg1zZXNzaW9uX3Rva2VuGAQgASgJEi4KCmV4cGlyYXRpb24YBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhIKCmJ1Y2tldF91cmkYBiABKAkSGAoQZ3JhbnRlZF9wcmVmaXhlcxgHIAMoCRI6Cg5yZWdpc3RyeV9sb2dpbhgIIAEoCzIiLmZseXRlaWRsMi5kYXRhcHJveHkuUmVnaXN0cnlMb2dpbiImCg1JbWFnZVJlZ2lzdHJ5EhUKBGhvc3QYASABKAlCB7pIBHICEAEiTAoRT3JnYW5pemF0aW9uU3RvcmUSHQoMb3JnYW5pemF0aW9uGAEgASgJQge6SARyAhABEhgKB2NsdXN0ZXIYAiABKAlCB7pIBHICEAEiQQoNUmVnaXN0cnlMb2dpbhIMCgRob3N0GAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJIpwCChtDcmVhdGVVcGxvYWRMb2NhdGlvblJlcXVlc3QSGAoHcHJvamVjdBgBIAEoCUIHukgEcgIQARIXCgZkb21haW4YAiABKAlCB7pIBHICEAESEAoIZmlsZW5hbWUYAyABKAkSLQoKZXhwaXJlc19pbhgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIcCgtjb250ZW50X21kNRgFIAEoDEIHukgEegJoEBIVCg1maWxlbmFtZV9yb290GAYgASgJEiAKGGFkZF9jb250ZW50X21kNV9tZXRhZGF0YRgHIAEoCBILCgNvcmcYCCABKAkSFgoOY29udGVudF9sZW5ndGgYCSABKAMSDQoFcXVldWUYCiABKAki9wEKHENyZWF0ZVVwbG9hZExvY2F0aW9uUmVzcG9uc2USEgoKc2lnbmVkX3VybBgBIAEoCRISCgpuYXRpdmVfdXJsGAIgASgJEi4KCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEk8KB2hlYWRlcnMYBCADKAsyPi5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWF0ZVVwbG9hZExvY2F0aW9uUmVzcG9uc2UuSGVhZGVyc0VudHJ5Gi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIpYDChNVcGxvYWRJbnB1dHNSZXF1ZXN0EjEKBnJ1bl9pZBgBIAEoCzIfLmZseXRlaWRsMi5jb21tb24uUnVuSWRlbnRpZmllckgAEjkKCnByb2plY3RfaWQYAiABKAsyIy5mbHl0ZWlkbDIuY29tbW9uLlByb2plY3RJZGVudGlmaWVySAASMQoHdGFza19pZBgDIAEoCzIeLmZseXRlaWRsMi50YXNrLlRhc2tJZGVudGlmaWVySAESLQoJdGFza19zcGVjGAQgASgLMhguZmx5dGVpZGwyLnRhc2suVGFza1NwZWNIARI1Cgx0cmlnZ2VyX25hbWUYBSABKAsyHS5mbHl0ZWlkbDIuY29tbW9uLlRyaWdnZXJOYW1lSAESJgoGaW5wdXRzGAYgASgLMhYuZmx5dGVpZGwyLnRhc2suSW5wdXRzEhAKCGJhc2VfZGlyGAcgASgJEg0KBXF1ZXVlGAggASgJEhMKC2Zvcl90cmlnZ2VyGAkgASgIQgsKAmlkEgW6SAIIAUINCgR0YXNrEgW6SAIIASJaChRVcGxvYWRJbnB1dHNSZXNwb25zZRJCChRvZmZsb2FkZWRfaW5wdXRfZGF0YRgBIAEoCzIkLmZseXRlaWRsMi5jb21tb24uT2ZmbG9hZGVkSW5wdXREYXRhIlMKDVByZVNpZ25lZFVSTHMSEgoKc2lnbmVkX3VybBgBIAMoCRIuCgpleHBpcmVzX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLHAgoZQ3JlYXRlRG93bmxvYWRMaW5rUmVxdWVzdBJCCg1hcnRpZmFjdF90eXBlGAEgASgOMiEuZmx5dGVpZGwyLmRhdGFwcm94eS5BcnRpZmFjdFR5cGVCCLpIBYIBAiAAEi0KCmV4cGlyZXNfaW4YAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SRgoRYWN0aW9uX2F0dGVtcHRfaWQYAyABKAsyKS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbkF0dGVtcHRJZGVudGlmaWVySAASKwoGYXBwX2lkGAQgASgLMhkuZmx5dGVpZGwyLmFwcC5JZGVudGlmaWVySAASMQoHdGFza19pZBgFIAEoCzIeLmZseXRlaWRsMi50YXNrLlRhc2tJZGVudGlmaWVySABCDwoGc291cmNlEgW6SAIIASJZChpDcmVhdGVEb3dubG9hZExpbmtSZXNwb25zZRI7Cg9wcmVfc2lnbmVkX3VybHMYASABKAsyIi5mbHl0ZWlkbDIuZGF0YXByb3h5LlByZVNpZ25lZFVSTHMiiAEKFEdldEFjdGlvbkRhdGFSZXF1ZXN0Ej0KCWFjdGlvbl9pZBgBIAEoCzIiLmZseXRlaWRsMi5jb21tb24uQWN0aW9uSWRlbnRpZmllckIGukgDyAEBEjEKCnJ1bl9zb3VyY2UYAiABKA4yHS5mbHl0ZWlkbDIud29ya2Zsb3cuUnVuU291cmNlIpIBChVHZXRBY3Rpb25EYXRhUmVzcG9uc2USJgoGaW5wdXRzGAEgASgLMhYuZmx5dGVpZGwyLnRhc2suSW5wdXRzEigKB291dHB1dHMYAiABKAsyFy5mbHl0ZWlkbDIudGFzay5PdXRwdXRzEhIKCmlucHV0c191cmkYAyABKAkSEwoLb3V0cHV0c191cmkYBCABKAki8QEKD1RhaWxMb2dzUmVxdWVzdBI9CglhY3Rpb25faWQYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXJCBrpIA8gBARIYCgdhdHRlbXB0GAIgASgNQge6SAQqAiAAEhUKC3ByaW1hcnlfcG9kGAYgASgISAASEgoIYWxsX3BvZHMYBSABKAhIABISCghwb2RfbmFtZRgDIAEoCUgAEh8KEmNvbm5lY3Rvcl9lbmRwb2ludBgEIAEoCUgBiAEBQg4KDHBvZF9zZWxlY3RvckIVChNfY29ubmVjdG9yX2VuZHBvaW50IsgBChBUYWlsTG9nc1Jlc3BvbnNlEjgKBGxvZ3MYASADKAsyKi5mbHl0ZWlkbDIuZGF0YXByb3h5LlRhaWxMb2dzUmVzcG9uc2UuTG9ncxp6CgRMb2dzEjAKBWxpbmVzGAEgAygLMiEuZmx5dGVpZGwyLmxvZ3MuZGF0YXBsYW5lLkxvZ0xpbmUSQAoJY29udGFpbmVyGAIgASgLMi0uZmx5dGVpZGwyLmxvZ3MuZGF0YXBsYW5lLkNvbnRhaW5lcklkZW50aWZpZXIqZgoMQXJ0aWZhY3RUeXBlEh0KGUFSVElGQUNUX1RZUEVfVU5TUEVDSUZJRUQQABIYChRBUlRJRkFDVF9UWVBFX1JFUE9SVBABEh0KGUFSVElGQUNUX1RZUEVfQ09ERV9CVU5ETEUQAipzChBDcmVkZW50aWFsQWNjZXNzEiEKHUNSRURFTlRJQUxfQUNDRVNTX1VOU1BFQ0lGSUVEEAASGgoWQ1JFREVOVElBTF9BQ0NFU1NfUkVBRBABEiAKHENSRURFTlRJQUxfQUNDRVNTX1JFQURfV1JJVEUQAirhAQoOQ3JlZGVudGlhbEtpbmQSHwobQ1JFREVOVElBTF9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZQ1JFREVOVElBTF9LSU5EX0FXU19TSUdWNBABEiQKIENSRURFTlRJQUxfS0lORF9HQ1BfQUNDRVNTX1RPS0VOEAISHQoZQ1JFREVOVElBTF9LSU5EX0FaVVJFX1NBUxADEiYKIkNSRURFTlRJQUxfS0lORF9BWlVSRV9BQ0NFU1NfVE9LRU4QBBIiCh5DUkVERU5USUFMX0tJTkRfUkVHSVNUUllfTE9HSU4QBTK6BQoQRGF0YVByb3h5U2VydmljZRJ9ChRDcmVhdGVVcGxvYWRMb2NhdGlvbhIwLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlYXRlVXBsb2FkTG9jYXRpb25SZXF1ZXN0GjEuZmx5dGVpZGwyLmRhdGFwcm94eS5DcmVhdGVVcGxvYWRMb2NhdGlvblJlc3BvbnNlIgASZQoMVXBsb2FkSW5wdXRzEiguZmx5dGVpZGwyLmRhdGFwcm94eS5VcGxvYWRJbnB1dHNSZXF1ZXN0GikuZmx5dGVpZGwyLmRhdGFwcm94eS5VcGxvYWRJbnB1dHNSZXNwb25zZSIAEncKEkNyZWF0ZURvd25sb2FkTGluaxIuLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlYXRlRG93bmxvYWRMaW5rUmVxdWVzdBovLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlYXRlRG93bmxvYWRMaW5rUmVzcG9uc2UiABJrCg1HZXRBY3Rpb25EYXRhEikuZmx5dGVpZGwyLmRhdGFwcm94eS5HZXRBY3Rpb25EYXRhUmVxdWVzdBoqLmZseXRlaWRsMi5kYXRhcHJveHkuR2V0QWN0aW9uRGF0YVJlc3BvbnNlIgOQAgESXgoIVGFpbExvZ3MSJC5mbHl0ZWlkbDIuZGF0YXByb3h5LlRhaWxMb2dzUmVxdWVzdBolLmZseXRlaWRsMi5kYXRhcHJveHkuVGFpbExvZ3NSZXNwb25zZSIDkAIBMAESegoTR2V0Q2xvdWRDcmVkZW50aWFscxIvLmZseXRlaWRsMi5kYXRhcHJveHkuR2V0Q2xvdWRDcmVkZW50aWFsc1JlcXVlc3QaMC5mbHl0ZWlkbDIuZGF0YXByb3h5LkdldENsb3VkQ3JlZGVudGlhbHNSZXNwb25zZSIAQtgBChdjb20uZmx5dGVpZGwyLmRhdGFwcm94eUIVRGF0YXByb3h5U2VydmljZVByb3RvSAJQAVo3Z2l0aHViLmNvbS9mbHl0ZW9yZy9mbHl0ZS92Mi9nZW4vZ28vZmx5dGVpZGwyL2RhdGFwcm94eaICA0ZEWKoCE0ZseXRlaWRsMi5EYXRhcHJveHnKAhNGbHl0ZWlkbDJcRGF0YXByb3h54gIfRmx5dGVpZGwyXERhdGFwcm94eVxHUEJNZXRhZGF0YeoCFEZseXRlaWRsMjo6RGF0YXByb3h5YgZwcm90bzM", [file_buf_validate_validate, file_flyteidl2_app_app_definition, file_flyteidl2_common_identifier, file_flyteidl2_common_run, file_flyteidl2_logs_dataplane_payload, file_flyteidl2_task_common, file_flyteidl2_task_task_definition, file_flyteidl2_workflow_run_definition, file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("CitmbHl0ZWlkbDIvZGF0YXByb3h5L2RhdGFwcm94eV9zZXJ2aWNlLnByb3RvEhNmbHl0ZWlkbDIuZGF0YXByb3h5IhEKD1Byb2plY3REYXRhQXJlYSKsAQoNTWV0YWRhdGFTdG9yZRIQCghydW5fbmFtZRgBIAEoCRITCgthY3Rpb25fbmFtZRgCIAEoCTp0ukhxGm8KH21ldGFkYXRhX3N0b3JlLmFjdGlvbl9uZWVkc19ydW4SHWFjdGlvbl9uYW1lIHJlcXVpcmVzIHJ1bl9uYW1lGi10aGlzLmFjdGlvbl9uYW1lID09ICcnIHx8IHRoaXMucnVuX25hbWUgIT0gJycinQEKClZvbHVtZURhdGESOgoNYWN0aW9uX291dHB1dBgBIAEoCzIhLmZseXRlaWRsMi5kYXRhcHJveHkuQWN0aW9uT3V0cHV0SAASQAoQYXJ0aWZhY3RfdmVyc2lvbhgCIAEoCzIkLmZseXRlaWRsMi5kYXRhcHJveHkuQXJ0aWZhY3RWZXJzaW9uSABCEQoIaWRlbnRpdHkSBbpIAggBIlMKDEFjdGlvbk91dHB1dBIZCghydW5fbmFtZRgBIAEoCUIHukgEcgIQARITCgthY3Rpb25fbmFtZRgCIAEoCRITCgtvdXRwdXRfbmFtZRgDIAEoCSI5Cg9BcnRpZmFjdFZlcnNpb24SFQoEbmFtZRgBIAEoCUIHukgEcgIQARIPCgd2ZXJzaW9uGAIgASgJIuQGChpHZXRDbG91ZENyZWRlbnRpYWxzUmVxdWVzdBIyCgVzY29wZRgBIAEoCzIjLmZseXRlaWRsMi5jb21tb24uUHJvamVjdElkZW50aWZpZXISNQoMb3JnYW5pemF0aW9uGAogASgLMh8uZmx5dGVpZGwyLmNvbW1vbi5PcmdJZGVudGlmaWVyEjwKDHByb2plY3RfZGF0YRgCIAEoCzIkLmZseXRlaWRsMi5kYXRhcHJveHkuUHJvamVjdERhdGFBcmVhSAASMQoGdm9sdW1lGAMgASgLMh8uZmx5dGVpZGwyLmRhdGFwcm94eS5Wb2x1bWVEYXRhSAASPAoObWV0YWRhdGFfc3RvcmUYByABKAsyIi5mbHl0ZWlkbDIuZGF0YXByb3h5Lk1ldGFkYXRhU3RvcmVIABI8Cg5pbWFnZV9yZWdpc3RyeRgIIAEoCzIiLmZseXRlaWRsMi5kYXRhcHJveHkuSW1hZ2VSZWdpc3RyeUgAEjUKBmFjY2VzcxgEIAEoDjIlLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlZGVudGlhbEFjY2VzcxIQCghzdWJwYXRocxgFIAMoCRIrCghkdXJhdGlvbhgGIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbjreArpI2gIaiwEKK2dldF9jbG91ZF9jcmVkZW50aWFscy5zY29wZV9vcl9vcmdhbml6YXRpb24SMWV4YWN0bHkgb25lIG9mIHNjb3BlIGFuZCBvcmdhbml6YXRpb24gbXVzdCBiZSBzZXQaKWhhcyh0aGlzLnNjb3BlKSAhPSBoYXModGhpcy5vcmdhbml6YXRpb24pGskBCi5nZXRfY2xvdWRfY3JlZGVudGlhbHMub3JnYW5pemF0aW9uX3dob2xlX3N0b3JlEjpvcmdhbml6YXRpb24gaXMgb25seSBmb3IgYSBtZXRhZGF0YV9zdG9yZSB3aXRoIG5vIHJ1bl9uYW1lGlshaGFzKHRoaXMub3JnYW5pemF0aW9uKSB8fCAoaGFzKHRoaXMubWV0YWRhdGFfc3RvcmUpICYmIHRoaXMubWV0YWRhdGFfc3RvcmUucnVuX25hbWUgPT0gJycpQhEKCHJlc291cmNlEgW6SAIIAUoECAkQCiKzAgobR2V0Q2xvdWRDcmVkZW50aWFsc1Jlc3BvbnNlEjEKBGtpbmQYASABKA4yIy5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWRlbnRpYWxLaW5kEhUKDWFjY2Vzc19rZXlfaWQYAiABKAkSGQoRc2VjcmV0X2FjY2Vzc19rZXkYAyABKAkSFQoNc2Vzc2lvbl90b2tlbhgEIAEoCRIuCgpleHBpcmF0aW9uGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpidWNrZXRfdXJpGAYgASgJEhgKEGdyYW50ZWRfcHJlZml4ZXMYByADKAkSOgoOcmVnaXN0cnlfbG9naW4YCCABKAsyIi5mbHl0ZWlkbDIuZGF0YXByb3h5LlJlZ2lzdHJ5TG9naW4iJgoNSW1hZ2VSZWdpc3RyeRIVCgRob3N0GAEgASgJQge6SARyAhABIkEKDVJlZ2lzdHJ5TG9naW4SDAoEaG9zdBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSKcAgobQ3JlYXRlVXBsb2FkTG9jYXRpb25SZXF1ZXN0EhgKB3Byb2plY3QYASABKAlCB7pIBHICEAESFwoGZG9tYWluGAIgASgJQge6SARyAhABEhAKCGZpbGVuYW1lGAMgASgJEi0KCmV4cGlyZXNfaW4YBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SHAoLY29udGVudF9tZDUYBSABKAxCB7pIBHoCaBASFQoNZmlsZW5hbWVfcm9vdBgGIAEoCRIgChhhZGRfY29udGVudF9tZDVfbWV0YWRhdGEYByABKAgSCwoDb3JnGAggASgJEhYKDmNvbnRlbnRfbGVuZ3RoGAkgASgDEg0KBXF1ZXVlGAogASgJIvcBChxDcmVhdGVVcGxvYWRMb2NhdGlvblJlc3BvbnNlEhIKCnNpZ25lZF91cmwYASABKAkSEgoKbmF0aXZlX3VybBgCIAEoCRIuCgpleHBpcmVzX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBJPCgdoZWFkZXJzGAQgAygLMj4uZmx5dGVpZGwyLmRhdGFwcm94eS5DcmVhdGVVcGxvYWRMb2NhdGlvblJlc3BvbnNlLkhlYWRlcnNFbnRyeRouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKWAwoTVXBsb2FkSW5wdXRzUmVxdWVzdBIxCgZydW5faWQYASABKAsyHy5mbHl0ZWlkbDIuY29tbW9uLlJ1bklkZW50aWZpZXJIABI5Cgpwcm9qZWN0X2lkGAIgASgLMiMuZmx5dGVpZGwyLmNvbW1vbi5Qcm9qZWN0SWRlbnRpZmllckgAEjEKB3Rhc2tfaWQYAyABKAsyHi5mbHl0ZWlkbDIudGFzay5UYXNrSWRlbnRpZmllckgBEi0KCXRhc2tfc3BlYxgEIAEoCzIYLmZseXRlaWRsMi50YXNrLlRhc2tTcGVjSAESNQoMdHJpZ2dlcl9uYW1lGAUgASgLMh0uZmx5dGVpZGwyLmNvbW1vbi5UcmlnZ2VyTmFtZUgBEiYKBmlucHV0cxgGIAEoCzIWLmZseXRlaWRsMi50YXNrLklucHV0cxIQCghiYXNlX2RpchgHIAEoCRINCgVxdWV1ZRgIIAEoCRITCgtmb3JfdHJpZ2dlchgJIAEoCEILCgJpZBIFukgCCAFCDQoEdGFzaxIFukgCCAEiWgoUVXBsb2FkSW5wdXRzUmVzcG9uc2USQgoUb2ZmbG9hZGVkX2lucHV0X2RhdGEYASABKAsyJC5mbHl0ZWlkbDIuY29tbW9uLk9mZmxvYWRlZElucHV0RGF0YSJTCg1QcmVTaWduZWRVUkxzEhIKCnNpZ25lZF91cmwYASADKAkSLgoKZXhwaXJlc19hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAixwIKGUNyZWF0ZURvd25sb2FkTGlua1JlcXVlc3QSQgoNYXJ0aWZhY3RfdHlwZRgBIAEoDjIhLmZseXRlaWRsMi5kYXRhcHJveHkuQXJ0aWZhY3RUeXBlQgi6SAWCAQIgABItCgpleHBpcmVzX2luGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEkYKEWFjdGlvbl9hdHRlbXB0X2lkGAMgASgLMikuZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25BdHRlbXB0SWRlbnRpZmllckgAEisKBmFwcF9pZBgEIAEoCzIZLmZseXRlaWRsMi5hcHAuSWRlbnRpZmllckgAEjEKB3Rhc2tfaWQYBSABKAsyHi5mbHl0ZWlkbDIudGFzay5UYXNrSWRlbnRpZmllckgAQg8KBnNvdXJjZRIFukgCCAEiWQoaQ3JlYXRlRG93bmxvYWRMaW5rUmVzcG9uc2USOwoPcHJlX3NpZ25lZF91cmxzGAEgASgLMiIuZmx5dGVpZGwyLmRhdGFwcm94eS5QcmVTaWduZWRVUkxzIogBChRHZXRBY3Rpb25EYXRhUmVxdWVzdBI9CglhY3Rpb25faWQYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXJCBrpIA8gBARIxCgpydW5fc291cmNlGAIgASgOMh0uZmx5dGVpZGwyLndvcmtmbG93LlJ1blNvdXJjZSKSAQoVR2V0QWN0aW9uRGF0YVJlc3BvbnNlEiYKBmlucHV0cxgBIAEoCzIWLmZseXRlaWRsMi50YXNrLklucHV0cxIoCgdvdXRwdXRzGAIgASgLMhcuZmx5dGVpZGwyLnRhc2suT3V0cHV0cxISCgppbnB1dHNfdXJpGAMgASgJEhMKC291dHB1dHNfdXJpGAQgASgJIvEBCg9UYWlsTG9nc1JlcXVlc3QSPQoJYWN0aW9uX2lkGAEgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25JZGVudGlmaWVyQga6SAPIAQESGAoHYXR0ZW1wdBgCIAEoDUIHukgEKgIgABIVCgtwcmltYXJ5X3BvZBgGIAEoCEgAEhIKCGFsbF9wb2RzGAUgASgISAASEgoIcG9kX25hbWUYAyABKAlIABIfChJjb25uZWN0b3JfZW5kcG9pbnQYBCABKAlIAYgBAUIOCgxwb2Rfc2VsZWN0b3JCFQoTX2Nvbm5lY3Rvcl9lbmRwb2ludCLIAQoQVGFpbExvZ3NSZXNwb25zZRI4CgRsb2dzGAEgAygLMiouZmx5dGVpZGwyLmRhdGFwcm94eS5UYWlsTG9nc1Jlc3BvbnNlLkxvZ3MaegoETG9ncxIwCgVsaW5lcxgBIAMoCzIhLmZseXRlaWRsMi5sb2dzLmRhdGFwbGFuZS5Mb2dMaW5lEkAKCWNvbnRhaW5lchgCIAEoCzItLmZseXRlaWRsMi5sb2dzLmRhdGFwbGFuZS5Db250YWluZXJJZGVudGlmaWVyKmYKDEFydGlmYWN0VHlwZRIdChlBUlRJRkFDVF9UWVBFX1VOU1BFQ0lGSUVEEAASGAoUQVJUSUZBQ1RfVFlQRV9SRVBPUlQQARIdChlBUlRJRkFDVF9UWVBFX0NPREVfQlVORExFEAIqcwoQQ3JlZGVudGlhbEFjY2VzcxIhCh1DUkVERU5USUFMX0FDQ0VTU19VTlNQRUNJRklFRBAAEhoKFkNSRURFTlRJQUxfQUNDRVNTX1JFQUQQARIgChxDUkVERU5USUFMX0FDQ0VTU19SRUFEX1dSSVRFEAIq4QEKDkNyZWRlbnRpYWxLaW5kEh8KG0NSRURFTlRJQUxfS0lORF9VTlNQRUNJRklFRBAAEh0KGUNSRURFTlRJQUxfS0lORF9BV1NfU0lHVjQQARIkCiBDUkVERU5USUFMX0tJTkRfR0NQX0FDQ0VTU19UT0tFThACEh0KGUNSRURFTlRJQUxfS0lORF9BWlVSRV9TQVMQAxImCiJDUkVERU5USUFMX0tJTkRfQVpVUkVfQUNDRVNTX1RPS0VOEAQSIgoeQ1JFREVOVElBTF9LSU5EX1JFR0lTVFJZX0xPR0lOEAUyugUKEERhdGFQcm94eVNlcnZpY2USfQoUQ3JlYXRlVXBsb2FkTG9jYXRpb24SMC5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWF0ZVVwbG9hZExvY2F0aW9uUmVxdWVzdBoxLmZseXRlaWRsMi5kYXRhcHJveHkuQ3JlYXRlVXBsb2FkTG9jYXRpb25SZXNwb25zZSIAEmUKDFVwbG9hZElucHV0cxIoLmZseXRlaWRsMi5kYXRhcHJveHkuVXBsb2FkSW5wdXRzUmVxdWVzdBopLmZseXRlaWRsMi5kYXRhcHJveHkuVXBsb2FkSW5wdXRzUmVzcG9uc2UiABJ3ChJDcmVhdGVEb3dubG9hZExpbmsSLi5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWF0ZURvd25sb2FkTGlua1JlcXVlc3QaLy5mbHl0ZWlkbDIuZGF0YXByb3h5LkNyZWF0ZURvd25sb2FkTGlua1Jlc3BvbnNlIgASawoNR2V0QWN0aW9uRGF0YRIpLmZseXRlaWRsMi5kYXRhcHJveHkuR2V0QWN0aW9uRGF0YVJlcXVlc3QaKi5mbHl0ZWlkbDIuZGF0YXByb3h5LkdldEFjdGlvbkRhdGFSZXNwb25zZSIDkAIBEl4KCFRhaWxMb2dzEiQuZmx5dGVpZGwyLmRhdGFwcm94eS5UYWlsTG9nc1JlcXVlc3QaJS5mbHl0ZWlkbDIuZGF0YXByb3h5LlRhaWxMb2dzUmVzcG9uc2UiA5ACATABEnoKE0dldENsb3VkQ3JlZGVudGlhbHMSLy5mbHl0ZWlkbDIuZGF0YXByb3h5LkdldENsb3VkQ3JlZGVudGlhbHNSZXF1ZXN0GjAuZmx5dGVpZGwyLmRhdGFwcm94eS5HZXRDbG91ZENyZWRlbnRpYWxzUmVzcG9uc2UiAELYAQoXY29tLmZseXRlaWRsMi5kYXRhcHJveHlCFURhdGFwcm94eVNlcnZpY2VQcm90b0gCUAFaN2dpdGh1Yi5jb20vZmx5dGVvcmcvZmx5dGUvdjIvZ2VuL2dvL2ZseXRlaWRsMi9kYXRhcHJveHmiAgNGRFiqAhNGbHl0ZWlkbDIuRGF0YXByb3h5ygITRmx5dGVpZGwyXERhdGFwcm94eeICH0ZseXRlaWRsMlxEYXRhcHJveHlcR1BCTWV0YWRhdGHqAhRGbHl0ZWlkbDI6OkRhdGFwcm94eWIGcHJvdG8z", [file_buf_validate_validate, file_flyteidl2_app_app_definition, file_flyteidl2_common_identifier, file_flyteidl2_common_run, file_flyteidl2_logs_dataplane_payload, file_flyteidl2_task_common, file_flyteidl2_task_task_definition, file_flyteidl2_workflow_run_definition, file_google_protobuf_duration, file_google_protobuf_timestamp]);
 
 /**
  * ProjectDataArea names the project/domain's own data area -- the same place
@@ -58,11 +58,17 @@ export const ProjectDataAreaSchema: GenMessage<ProjectDataArea> = /*@__PURE__*/
  * namespace before granting it, so a run created with an overridden base
  * directory cannot be used to reach another run's data.
  *
+ * With no run_name it names the whole store: every run in the request's scope,
+ * or, for a request naming an organization instead of a scope, every run of
+ * the organization. That is for the deployment's own components that act for
+ * many runs (a worker that serves an organization's tasks), never for a task:
+ * servers decide who may ask, and should refuse anyone else.
+ *
  * @generated from message flyteidl2.dataproxy.MetadataStore
  */
 export type MetadataStore = Message<"flyteidl2.dataproxy.MetadataStore"> & {
   /**
-   * +required
+   * +optional. Empty: the whole store (see above).
    *
    * @generated from field: string run_name = 1;
    */
@@ -71,7 +77,7 @@ export type MetadataStore = Message<"flyteidl2.dataproxy.MetadataStore"> & {
   /**
    * +optional. Narrows the metadata prefix to this action's own data
    * (<run metadata prefix>/<action_name>/). Raw data is not laid out by action
-   * and stays run-wide.
+   * and stays run-wide. Only with run_name.
    *
    * @generated from field: string action_name = 2;
    */
@@ -221,8 +227,8 @@ export const ArtifactVersionSchema: GenMessage<ArtifactVersion> = /*@__PURE__*/
  */
 export type GetCloudCredentialsRequest = Message<"flyteidl2.dataproxy.GetCloudCredentialsRequest"> & {
   /**
-   * The project/domain this is for: where authorization is answered. Unset
-   * for an organization_store, which names its organization itself.
+   * The project/domain this is for: where authorization is answered. Exactly
+   * one of scope and organization is set.
    *
    * It is NOT, for every resource, a containment boundary. A ProjectDataArea's
    * prefix is inside it. A Volume's chunk prefix is not and cannot be made so
@@ -231,11 +237,19 @@ export type GetCloudCredentialsRequest = Message<"flyteidl2.dataproxy.GetCloudCr
    * that the family was produced inside this scope: the grant reaches one
    * family's chunk prefix and one metadata prefix, and nothing else in the
    * store.
-   * +required
    *
    * @generated from field: flyteidl2.common.ProjectIdentifier scope = 1;
    */
   scope?: ProjectIdentifier;
+
+  /**
+   * The organization this is for, for a resource that is not inside one
+   * project: only a metadata_store with no run_name, the organization's whole
+   * store.
+   *
+   * @generated from field: flyteidl2.common.OrgIdentifier organization = 10;
+   */
+  organization?: OrgIdentifier;
 
   /**
    * Which resource inside the scope.
@@ -266,12 +280,6 @@ export type GetCloudCredentialsRequest = Message<"flyteidl2.dataproxy.GetCloudCr
      */
     value: ImageRegistry;
     case: "imageRegistry";
-  } | {
-    /**
-     * @generated from field: flyteidl2.dataproxy.OrganizationStore organization_store = 9;
-     */
-    value: OrganizationStore;
-    case: "organizationStore";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -423,41 +431,6 @@ export const ImageRegistrySchema: GenMessage<ImageRegistry> = /*@__PURE__*/
   messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 7);
 
 /**
- * OrganizationStore is the whole store an organization brought to a shared
- * queue, for the shared cluster serving it there, whose components act for
- * every run of the organization. Only that cluster's own application may ask,
- * and only for an organization holding a grant to a queue on the cluster's
- * pool. The request's scope is left unset: this resource names its
- * organization itself.
- *
- * @generated from message flyteidl2.dataproxy.OrganizationStore
- */
-export type OrganizationStore = Message<"flyteidl2.dataproxy.OrganizationStore"> & {
-  /**
-   * The organization whose store this is.
-   * +required
-   *
-   * @generated from field: string organization = 1;
-   */
-  organization: string;
-
-  /**
-   * The calling cluster, in the caller's own organization (the pool's owner).
-   * +required
-   *
-   * @generated from field: string cluster = 2;
-   */
-  cluster: string;
-};
-
-/**
- * Describes the message flyteidl2.dataproxy.OrganizationStore.
- * Use `create(OrganizationStoreSchema)` to create a new message.
- */
-export const OrganizationStoreSchema: GenMessage<OrganizationStore> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 8);
-
-/**
  * RegistryLogin is what docker login takes for a registry.
  *
  * @generated from message flyteidl2.dataproxy.RegistryLogin
@@ -486,7 +459,7 @@ export type RegistryLogin = Message<"flyteidl2.dataproxy.RegistryLogin"> & {
  * Use `create(RegistryLoginSchema)` to create a new message.
  */
 export const RegistryLoginSchema: GenMessage<RegistryLogin> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 9);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 8);
 
 /**
  * CreateUploadLocationRequest specifies the request for the CreateUploadLocation API.
@@ -591,7 +564,7 @@ export type CreateUploadLocationRequest = Message<"flyteidl2.dataproxy.CreateUpl
  * Use `create(CreateUploadLocationRequestSchema)` to create a new message.
  */
 export const CreateUploadLocationRequestSchema: GenMessage<CreateUploadLocationRequest> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 10);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 9);
 
 /**
  * CreateUploadLocationResponse specifies the response for the CreateUploadLocation API.
@@ -633,7 +606,7 @@ export type CreateUploadLocationResponse = Message<"flyteidl2.dataproxy.CreateUp
  * Use `create(CreateUploadLocationResponseSchema)` to create a new message.
  */
 export const CreateUploadLocationResponseSchema: GenMessage<CreateUploadLocationResponse> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 11);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 10);
 
 /**
  * @generated from message flyteidl2.dataproxy.UploadInputsRequest
@@ -736,7 +709,7 @@ export type UploadInputsRequest = Message<"flyteidl2.dataproxy.UploadInputsReque
  * Use `create(UploadInputsRequestSchema)` to create a new message.
  */
 export const UploadInputsRequestSchema: GenMessage<UploadInputsRequest> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 12);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 11);
 
 /**
  * @generated from message flyteidl2.dataproxy.UploadInputsResponse
@@ -753,7 +726,7 @@ export type UploadInputsResponse = Message<"flyteidl2.dataproxy.UploadInputsResp
  * Use `create(UploadInputsResponseSchema)` to create a new message.
  */
 export const UploadInputsResponseSchema: GenMessage<UploadInputsResponse> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 13);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 12);
 
 /**
  * PreSignedURLs contains a list of signed URLs for downloading artifacts.
@@ -781,7 +754,7 @@ export type PreSignedURLs = Message<"flyteidl2.dataproxy.PreSignedURLs"> & {
  * Use `create(PreSignedURLsSchema)` to create a new message.
  */
 export const PreSignedURLsSchema: GenMessage<PreSignedURLs> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 14);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 13);
 
 /**
  * CreateDownloadLinkRequest specifies the request for the CreateDownloadLink API.
@@ -839,7 +812,7 @@ export type CreateDownloadLinkRequest = Message<"flyteidl2.dataproxy.CreateDownl
  * Use `create(CreateDownloadLinkRequestSchema)` to create a new message.
  */
 export const CreateDownloadLinkRequestSchema: GenMessage<CreateDownloadLinkRequest> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 15);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 14);
 
 /**
  * CreateDownloadLinkResponse specifies the response for the CreateDownloadLink API.
@@ -860,7 +833,7 @@ export type CreateDownloadLinkResponse = Message<"flyteidl2.dataproxy.CreateDown
  * Use `create(CreateDownloadLinkResponseSchema)` to create a new message.
  */
 export const CreateDownloadLinkResponseSchema: GenMessage<CreateDownloadLinkResponse> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 16);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 15);
 
 /**
  * Request message for querying action data.
@@ -892,7 +865,7 @@ export type GetActionDataRequest = Message<"flyteidl2.dataproxy.GetActionDataReq
  * Use `create(GetActionDataRequestSchema)` to create a new message.
  */
 export const GetActionDataRequestSchema: GenMessage<GetActionDataRequest> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 17);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 16);
 
 /**
  * Response message for querying action data.
@@ -936,7 +909,7 @@ export type GetActionDataResponse = Message<"flyteidl2.dataproxy.GetActionDataRe
  * Use `create(GetActionDataResponseSchema)` to create a new message.
  */
 export const GetActionDataResponseSchema: GenMessage<GetActionDataResponse> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 18);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 17);
 
 /**
  * Request message for tailing logs.
@@ -1003,7 +976,7 @@ export type TailLogsRequest = Message<"flyteidl2.dataproxy.TailLogsRequest"> & {
  * Use `create(TailLogsRequestSchema)` to create a new message.
  */
 export const TailLogsRequestSchema: GenMessage<TailLogsRequest> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 19);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 18);
 
 /**
  * Reponse message for tailing logs.
@@ -1024,7 +997,7 @@ export type TailLogsResponse = Message<"flyteidl2.dataproxy.TailLogsResponse"> &
  * Use `create(TailLogsResponseSchema)` to create a new message.
  */
 export const TailLogsResponseSchema: GenMessage<TailLogsResponse> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 20);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 19);
 
 /**
  * A batch of logs.
@@ -1052,7 +1025,7 @@ export type TailLogsResponse_Logs = Message<"flyteidl2.dataproxy.TailLogsRespons
  * Use `create(TailLogsResponse_LogsSchema)` to create a new message.
  */
 export const TailLogsResponse_LogsSchema: GenMessage<TailLogsResponse_Logs> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 20, 0);
+  messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 19, 0);
 
 /**
  * ArtifactType defines the type of artifact to be downloaded.
