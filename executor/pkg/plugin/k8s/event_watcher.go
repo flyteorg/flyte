@@ -43,10 +43,10 @@ type eventInfo struct {
 	LastObservedAt time.Time
 }
 
-// objectEventWatcher lists the events cached for an object. The bounds filter on the time
+// ObjectEventWatcher lists the events cached for an object. The bounds filter on the time
 // the event was first created and recorded; a caller that cares about a repeating event
 // still happening now filters on LastObservedAt itself.
-type objectEventWatcher interface {
+type ObjectEventWatcher interface {
 	List(objectKey watchedObjectKey, createdAfter time.Time, recordedAfter time.Time) []*eventInfo
 }
 
@@ -62,7 +62,10 @@ type eventObjects struct {
 	evicted bool
 }
 
-func newControllerRuntimeEventWatcher(ctx context.Context, cache ctrlcache.Cache) (*controllerRuntimeEventWatcher, error) {
+// NewObjectEventWatcher registers one handler on the Event informer of the given cache and
+// returns a watcher over the events that handler records. Build it once per executor and
+// share it across every PluginManager, so each event is stored only once.
+func NewObjectEventWatcher(ctx context.Context, cache ctrlcache.Cache) (ObjectEventWatcher, error) {
 	informer, err := cache.GetInformer(ctx, &eventsv1.Event{})
 	if err != nil {
 		return nil, err
