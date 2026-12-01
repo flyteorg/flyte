@@ -2457,6 +2457,7 @@ func TestActionModelToDetails(t *testing.T) {
 			verify: func(t *testing.T, result *workflow.ActionDetails) {
 				require.NotNil(t, result.Metadata)
 				assert.Equal(t, workflow.ActionType_ACTION_TYPE_TASK, result.Metadata.ActionType)
+				assert.Equal(t, "my_func", result.Metadata.FunctionName)
 				assert.Equal(t, "my_func", result.Metadata.FuntionName)
 				assert.Equal(t, "parent-action", result.Metadata.Parent)
 				assert.Equal(t, "group-1", result.Metadata.Group)
@@ -2822,6 +2823,9 @@ func TestConvertNodeUpdateToEnrichedProto_ConditionMetadata(t *testing.T) {
 	})
 
 	require.NotNil(t, enriched)
+	// Both the new field and the deprecated field must carry the function name.
+	assert.Equal(t, "approve-item", enriched.GetAction().GetMetadata().GetFunctionName())
+	assert.Equal(t, "approve-item", enriched.GetAction().GetMetadata().GetFuntionName())
 	condMeta := enriched.GetAction().GetMetadata().GetCondition()
 	require.NotNil(t, condMeta, "condition metadata must be set, otherwise the console cannot classify the action")
 	assert.Equal(t, "approve-item", condMeta.GetName())
