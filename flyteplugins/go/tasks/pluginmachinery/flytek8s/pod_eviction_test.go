@@ -1,0 +1,248 @@
+package flytek8s
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	v1 "k8s.io/api/core/v1"
+
+	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
+)
+
+func sigkilledContainer(name string) v1.ContainerStatus {
+	return v1.ContainerStatus{
+		Name: name,
+		State: v1.ContainerState{
+			Terminated: &v1.ContainerStateTerminated{Reason: "Error", ExitCode: SIGKILL},
+		},
+	}
+}
+
+func terminationByKubelet(message string) v1.PodCondition {
+	return v1.PodCondition{
+		Type:    v1.DisruptionTarget,
+		Status:  v1.ConditionTrue,
+		Reason:  v1.PodReasonTerminationByKubelet,
+		Message: message,
+	}
+}
+
+func TestDemystifyFailureEviction(t *testing.T) {
+	ctx := context.TODO()
+	const (
+		// The status the kubelet (1.36) left on a pod with a 1Gi ephemeral-storage limit that wrote 2Gi.
+		podOverLimit       = "Pod ephemeral local storage usage exceeds the total limit of containers 1Gi. "
+		containerOverLimit = "Container primary exceeded its local ephemeral storage limit \"1Gi\". "
+		emptyDirOverLimit  = "Usage of EmptyDir volume \"scratch\" exceeds the limit \"1Gi\". "
+		nodeLowOnDisk      = "The node was low on resource: ephemeral-storage. Threshold quantity: 10%, available: 5%. " +
+			"Container primary was using 50Gi, request is 24Gi, has larger consumption of ephemeral-storage. "
+		nodeLowOnMemory = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. "
+		nodeRejected    = "The node had condition: [DiskPressure]. "
+	)
+
+	tests := []struct {
+		name         string
+		status       v1.PodStatus
+		wantCode     string
+		wantKind     core.ExecutionError_ErrorKind
+		wantCategory core.ExecutionError_Category
+	}{
+		{
+			name: "pod over its ephemeral storage limit",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: podOverLimit,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     EphemeralStorageLimitExceeded,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			name: "container over its ephemeral storage limit",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: containerOverLimit,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     EphemeralStorageLimitExceeded,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			name: "emptyDir over its size limit",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: emptyDirOverLimit,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     EphemeralStorageLimitExceeded,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			name: "node pressure, with the kubelet's disruption condition",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowOnDisk,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnDisk)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			// A kubelet with the PodDisruptionConditions gate off sets no condition.
+			name: "node pressure, without the disruption condition",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowOnMemory,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			// The condition outranks the message: a kubelet that words a limit eviction this way
+			// but also says it terminated the pod for the node's sake is believed on the latter.
+			name: "the disruption condition decides when the message disagrees",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: podOverLimit,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnDisk)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			// The pod never ran, so there is no container status at all.
+			name:         "rejected by a node under pressure",
+			status:       v1.PodStatus{Reason: "Evicted", Message: nodeRejected},
+			wantCode:     NodePressureRejected,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			// An eviction this package cannot place keeps the classification it had before.
+			name: "evicted with an unrecognised message",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: "Evicted for a reason nobody has written down yet.",
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     Interrupted,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			// A graceful node shutdown carries the same condition under another status reason.
+			name: "node shutdown is not an eviction",
+			status: v1.PodStatus{
+				Reason: "Terminated", Message: "Pod was terminated in response to imminent node shutdown.",
+				Conditions:        []v1.PodCondition{terminationByKubelet("Pod was terminated in response to imminent node shutdown.")},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     Interrupted,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			// So does a pod preempted to admit a critical pod.
+			name: "critical pod preemption is not an eviction",
+			status: v1.PodStatus{
+				Reason: "Preempting", Message: "Preempted in order to admit critical pod",
+				Conditions:        []v1.PodCondition{terminationByKubelet("Pod was preempted by Kubelet to accommodate a critical pod.")},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     Interrupted,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name: "OOM killed",
+			status: v1.PodStatus{
+				ContainerStatuses: []v1.ContainerStatus{{
+					Name: "primary",
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{Reason: OOMKilled, ExitCode: SIGKILL},
+					},
+				}},
+			},
+			wantCode:     OOMKilled,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			name: "an ordinary application failure has no category",
+			status: v1.PodStatus{
+				ContainerStatuses: []v1.ContainerStatus{{
+					Name: "primary",
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{Reason: "Error", ExitCode: 1},
+					},
+				}},
+			},
+			wantCode:     "Error",
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			phaseInfo, err := DemystifyFailure(ctx, tt.status, pluginsCore.TaskInfo{}, "primary")
+			assert.NoError(t, err)
+			assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+			assert.Equal(t, tt.wantCode, phaseInfo.Err().GetCode())
+			assert.Equal(t, tt.wantKind, phaseInfo.Err().GetKind())
+			assert.Equal(t, tt.wantCategory, phaseInfo.Err().GetCategory())
+		})
+	}
+
+	t.Run("the kubelet's message leads and the exit code follows as detail", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, v1.PodStatus{
+			Reason: "Evicted", Message: nodeLowOnDisk,
+			Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnDisk)},
+			ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+		}, pluginsCore.TaskInfo{}, "primary")
+		assert.NoError(t, err)
+		assert.Contains(t, phaseInfo.Err().GetMessage(), "Container primary was using 50Gi, request is 24Gi")
+		assert.Contains(t, phaseInfo.Err().GetMessage(), "[primary] terminated with exit code (137)")
+	})
+
+	// A controller that stopped the pod on purpose still names the failure, as it did before.
+	t.Run("an external controller's reason outranks the eviction", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, v1.PodStatus{
+			Reason: "Evicted", Message: podOverLimit,
+			Conditions: []v1.PodCondition{{
+				Type: TerminationTargetCondition, Status: v1.ConditionTrue, Reason: "WorkloadEvicted",
+			}},
+			ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+		}, pluginsCore.TaskInfo{}, "primary")
+		assert.NoError(t, err)
+		assert.Equal(t, "WorkloadEvicted", phaseInfo.Err().GetCode())
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().GetKind())
+		assert.Equal(t, core.ExecutionError_CATEGORY_UNSPECIFIED, phaseInfo.Err().GetCategory())
+	})
+}
+
+func TestOOMKilledIsAResourceFailure(t *testing.T) {
+	oomKilled := v1.ContainerStatus{
+		Name: "primary",
+		State: v1.ContainerState{
+			Terminated: &v1.ContainerStateTerminated{Reason: OOMKilled, ExitCode: SIGKILL},
+		},
+	}
+
+	t.Run("a pod that reported success", func(t *testing.T) {
+		phaseInfo, err := DemystifySuccess(v1.PodStatus{ContainerStatuses: []v1.ContainerStatus{oomKilled}}, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().GetKind())
+		assert.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, phaseInfo.Err().GetCategory())
+	})
+
+	t.Run("the primary container of a running pod", func(t *testing.T) {
+		phaseInfo := DeterminePrimaryContainerPhase(context.TODO(), "primary", []v1.ContainerStatus{oomKilled}, &pluginsCore.TaskInfo{})
+		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().GetKind())
+		assert.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, phaseInfo.Err().GetCategory())
+	})
+}

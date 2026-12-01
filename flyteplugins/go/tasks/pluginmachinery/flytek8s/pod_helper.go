@@ -1698,7 +1698,7 @@ func DemystifySuccess(status v1.PodStatus, info pluginsCore.TaskInfo) (pluginsCo
 	for _, status := range append(
 		append(status.InitContainerStatuses, status.ContainerStatuses...), status.EphemeralContainerStatuses...) {
 		if status.State.Terminated != nil && strings.Contains(status.State.Terminated.Reason, OOMKilled) {
-			return pluginsCore.PhaseInfoRetryableFailure(OOMKilled,
+			return pluginsCore.PhaseInfoResourceRetryableFailure(OOMKilled,
 				"Pod reported success despite being OOMKilled", &info), nil
 		}
 	}
@@ -1725,8 +1725,9 @@ func DeterminePrimaryContainerPhase(ctx context.Context, primaryContainerName st
 				var phaseInfo pluginsCore.PhaseInfo
 				switch {
 				case strings.Contains(s.State.Terminated.Reason, OOMKilled):
-					// OOMKilled typically results in a SIGKILL signal, but we classify it as a user error
-					phaseInfo = pluginsCore.PhaseInfoRetryableFailure(
+					// OOMKilled typically results in a SIGKILL signal, but the workload ran out of the
+					// memory it asked for: a resource failure, attributed to the user.
+					phaseInfo = pluginsCore.PhaseInfoResourceRetryableFailure(
 						s.State.Terminated.Reason, message, info)
 				case isTerminatedWithSigKill(s.State):
 					// If the primary container exited with SIGKILL, we treat it as a system-level error
@@ -1812,6 +1813,22 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		isSystemError = true
 	}
 
+	// The kubelet says why it evicted a pod, and its containers were SIGKILLed whatever the
+	// reason was. The eviction is the code; the exit codes below are only detail, and must not
+	// turn it into an interruption. A pod that used more than its limit, or that its node had to
+	// shed, did not fit its resources. A pod the node refused before it started did nothing.
+	var isResourceError, isEviction bool
+	if terminationTarget == nil {
+		switch classifyEviction(status) {
+		case evictedOverLimit:
+			code, isEviction, isResourceError = EphemeralStorageLimitExceeded, true, true
+		case evictedForNodePressure:
+			code, isEviction, isResourceError = NodePressureEviction, true, true
+		case rejectedForNodePressure:
+			code, isEviction, isSystemError = NodePressureRejected, true, true
+		}
+	}
+
 	//
 	// Handle known container statuses
 	//
@@ -1825,10 +1842,11 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		}
 		if containerState.Terminated != nil {
 			switch {
-			case terminationTarget != nil:
-				// The controller's reason stands; the exit code below is only detail.
+			case terminationTarget != nil, isEviction:
+				// The controller's or the kubelet's reason stands; the exit code below is only detail.
 			case strings.Contains(containerState.Terminated.Reason, OOMKilled):
 				code = OOMKilled
+				isResourceError = true
 			case isTerminatedWithSigKill(containerState):
 				// in some setups, node termination sends SIGKILL to all the containers running on that node. Capturing and
 				// tagging that correctly.
@@ -1889,6 +1907,11 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		// that information exists by the time the failure reaches them. The SIGKILL and
 		// vanished-node branches above set 'Interrupted' on purpose and still report it.
 		return pluginsCore.PhaseInfoSystemRetryableFailure(code, message, &info), nil
+	}
+
+	if isResourceError {
+		logger.Warnf(ctx, "Pod failed with a resource error. Code: %s, Message: %s", code, message)
+		return pluginsCore.PhaseInfoResourceRetryableFailure(code, message, &info), nil
 	}
 
 	logger.Warnf(ctx, "Pod failed with a user error. Code: %s, Message: %s", code, message)
