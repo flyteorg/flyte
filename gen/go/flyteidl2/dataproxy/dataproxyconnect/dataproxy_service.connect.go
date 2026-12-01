@@ -87,8 +87,8 @@ type DataProxyServiceClient interface {
 	//     -- a mounted Volume reads and writes thousands of chunk keys, so a
 	//     signed URL per object is not a workable shape.
 	//   - A signed URL when the platform must constrain the write (it binds
-	//     content_md5 and a size, which credentials cannot), or when the consumer
-	//     is a browser with no cloud SDK (see CreateDownloadLink).
+	//     content_md5, which credentials cannot), or when the consumer is a
+	//     browser with no cloud SDK (see CreateDownloadLink).
 	GetCloudCredentials(context.Context, *connect.Request[dataproxy.GetCloudCredentialsRequest]) (*connect.Response[dataproxy.GetCloudCredentialsResponse], error)
 }
 
@@ -206,8 +206,8 @@ type DataProxyServiceHandler interface {
 	//     -- a mounted Volume reads and writes thousands of chunk keys, so a
 	//     signed URL per object is not a workable shape.
 	//   - A signed URL when the platform must constrain the write (it binds
-	//     content_md5 and a size, which credentials cannot), or when the consumer
-	//     is a browser with no cloud SDK (see CreateDownloadLink).
+	//     content_md5, which credentials cannot), or when the consumer is a
+	//     browser with no cloud SDK (see CreateDownloadLink).
 	GetCloudCredentials(context.Context, *connect.Request[dataproxy.GetCloudCredentialsRequest]) (*connect.Response[dataproxy.GetCloudCredentialsResponse], error)
 }
 

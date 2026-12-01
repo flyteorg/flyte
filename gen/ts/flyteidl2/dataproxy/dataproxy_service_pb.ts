@@ -47,8 +47,8 @@ export const ProjectDataAreaSchema: GenMessage<ProjectDataArea> = /*@__PURE__*/
   messageDesc(file_flyteidl2_dataproxy_dataproxy_service, 0);
 
 /**
- * MetadataStore names the store a run's data lives in -- its inputs, outputs
- * and offloaded raw data -- by the run, never by path. Which store that is (the
+ * MetadataStore names the store a run's data lives in -- its metadata (the
+ * inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (the
  * organization's own store on a shared queue, or the deployment's) and where in
  * it the run's data sits are the server's to resolve from what it recorded when
  * the run was created; the caller only says which run.
@@ -57,6 +57,17 @@ export const ProjectDataAreaSchema: GenMessage<ProjectDataArea> = /*@__PURE__*/
  * which the server checks ends in the run's own <org>/<project>/<domain>/<run>
  * namespace before granting it, so a run created with an overridden base
  * directory cannot be used to reach another run's data.
+ *
+ * Not included: inputs a client offloaded before creating the run. Those are
+ * content-addressed and shared by every run with the same inputs, under
+ * <org>/<project>/<domain>/offloaded-inputs/, so a run's grant cannot reach them
+ * without reaching other runs' inputs; read them as before, through the URI the
+ * run recorded.
+ *
+ * The response names one bucket. When a run's metadata and raw data are in
+ * different buckets, the grant covers only the halves in that bucket, and
+ * granted_prefixes lists which; the server fails when neither half is in a store
+ * it serves.
  *
  * With no run_name it names the whole store: every run in the request's scope,
  * or, for a request naming an organization instead of a scope, every run of
@@ -1217,8 +1228,8 @@ export const DataProxyService: GenService<{
    *     -- a mounted Volume reads and writes thousands of chunk keys, so a
    *     signed URL per object is not a workable shape.
    *   * A signed URL when the platform must constrain the write (it binds
-   *     content_md5 and a size, which credentials cannot), or when the consumer
-   *     is a browser with no cloud SDK (see CreateDownloadLink).
+   *     content_md5, which credentials cannot), or when the consumer is a
+   *     browser with no cloud SDK (see CreateDownloadLink).
    *
    * @generated from rpc flyteidl2.dataproxy.DataProxyService.GetCloudCredentials
    */
