@@ -1555,6 +1555,21 @@
       },
       "title": "Primitive Types"
     },
+    "coreResourceRetryStrategy": {
+      "type": "object",
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Number of retries after a resource failure. 0 means a resource failure is\nnever retried. The number of retries must be less than or equal to 10."
+        },
+        "backoff": {
+          "$ref": "#/definitions/coreBackoff",
+          "description": "Optional backoff policy applied between resource retries. If unset,\nretries fire immediately back-to-back."
+        }
+      },
+      "description": "Retry policy for resource failures. See RetryStrategy.on_resource_error."
+    },
     "coreResourceType": {
       "type": "string",
       "enum": [
@@ -1600,6 +1615,10 @@
         "backoff": {
           "$ref": "#/definitions/coreBackoff",
           "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nsystem retries are governed by platform recovery policy."
+        },
+        "on_resource_error": {
+          "$ref": "#/definitions/coreResourceRetryStrategy",
+          "description": "Policy for resource failures, the ones ExecutionError.category marks\nCATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage\nlimit, or was evicted because its node ran low on a resource. Resource\nretries have their own budget and do not consume `retries`.\nIf unset, a resource failure is handled as a user failure: it consumes\n`retries` and is paced by `backoff`."
         }
       },
       "description": "Retry strategy associated with an executable unit."
