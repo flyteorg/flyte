@@ -20,7 +20,6 @@ import (
 	freecacheStore "github.com/eko/gocache/store/freecache/v4"
 	redisStore "github.com/eko/gocache/store/redis/v4"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
@@ -45,22 +44,19 @@ func (f Factory) Type() Type {
 type SecretManager = redisconfig.SecretManager
 
 // NewRedisClient initializes a new redis client with the given options.
-func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretManager, scope promutils.Scope) (redis.UniversalClient, error) {
+func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretManager) (redis.UniversalClient, error) {
 	redisClient, err := cfg.NewClient(ctx, redisconfig.WithSecretManager(secretManager))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get redis options: %w", err)
 	}
 
-	redisClientScope := scope.NewSubScope("redis")
-	collector := redisprometheus.NewCollector(redisClientScope.CurrentScope(), "", redisClient)
-	prometheus.MustRegister(collector)
-	redisClient.AddHook(NewRedisInstrumentationHook(redisClientScope))
+	redisClient.AddHook(redisErrorLoggingHook{})
 
 	return redisClient, nil
 }
 
 // NewFactory initializes a new cache factory that should be used whenever typed caches are created.
-func NewFactory(ctx context.Context, c *Config, secretManager SecretManager, scope promutils.Scope) (Factory, error) {
+func NewFactory(ctx context.Context, c *Config, secretManager SecretManager) (Factory, error) {
 	f := Factory{
 		cfg: c,
 		inMemoryCache: freecacheStore.NewFreecache(freecache.NewCache(
@@ -71,7 +67,7 @@ func NewFactory(ctx context.Context, c *Config, secretManager SecretManager, sco
 	switch c.Type {
 	case TypeInMemoryFixedSize:
 	case TypeRedis:
-		redisClient, err := NewRedisClient(ctx, c.Redis.Options, secretManager, scope)
+		redisClient, err := NewRedisClient(ctx, c.Redis.Options, secretManager)
 		if err != nil {
 			return Factory{}, fmt.Errorf("failed to create redis client: %w", err)
 		}

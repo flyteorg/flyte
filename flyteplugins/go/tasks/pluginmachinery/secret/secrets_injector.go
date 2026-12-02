@@ -121,8 +121,7 @@ func newSecretsInjector(
 		secretFetchers = append(secretFetchers, secretFetcher)
 
 		cacheConfig := stdlibCache.GetConfig()
-		cacheFactory, err := stdlibCache.NewFactory(ctx, cacheConfig,
-			nil, scope.NewSubScope("secret_cache"))
+		cacheFactory, err := stdlibCache.NewFactory(ctx, cacheConfig, nil)
 		if err != nil {
 			logger.Errorf(ctx, "Failed to create cache factory: %v", err)
 			return nil, fmt.Errorf("failed to create cache factory: %w", err)
