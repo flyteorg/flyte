@@ -39,7 +39,10 @@ func TestDemystifyFailureEviction(t *testing.T) {
 		nodeLowOnDisk      = "The node was low on resource: ephemeral-storage. Threshold quantity: 10%, available: 5%. " +
 			"Container primary was using 50Gi, request is 24Gi, has larger consumption of ephemeral-storage. "
 		nodeLowOnMemory = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. "
-		nodeRejected    = "The node had condition: [DiskPressure]. "
+		// Kubernetes 1.36 words the clause this way when resources are set at pod level.
+		nodeLowPodOverRequest = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
+			"Pod task-pod was using 6Gi, request is 1Gi, has larger consumption of memory. "
+		nodeRejected = "The node had condition: [DiskPressure]. "
 	)
 
 	tests := []struct {
@@ -80,7 +83,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
 		},
 		{
-			name: "node pressure, with the kubelet's disruption condition",
+			name: "node pressure, a container over its request",
 			status: v1.PodStatus{
 				Reason: "Evicted", Message: nodeLowOnDisk,
 				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnDisk)},
@@ -91,10 +94,10 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
 		},
 		{
-			// A kubelet with the PodDisruptionConditions gate off sets no condition.
-			name: "node pressure, without the disruption condition",
+			name: "node pressure, the pod over its pod-level request",
 			status: v1.PodStatus{
-				Reason: "Evicted", Message: nodeLowOnMemory,
+				Reason: "Evicted", Message: nodeLowPodOverRequest,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodOverRequest)},
 				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
 			},
 			wantCode:     NodePressureEviction,
@@ -102,17 +105,52 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
 		},
 		{
-			// The condition outranks the message: a kubelet that words a limit eviction this way
-			// but also says it terminated the pod for the node's sake is believed on the latter.
-			name: "the disruption condition decides when the message disagrees",
+			// A kubelet with the PodDisruptionConditions gate off sets no condition.
+			name: "node pressure, over its request, without the disruption condition",
 			status: v1.PodStatus{
-				Reason: "Evicted", Message: podOverLimit,
-				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnDisk)},
+				Reason: "Evicted", Message: nodeLowOnDisk,
 				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
 			},
 			wantCode:     NodePressureEviction,
 			wantKind:     core.ExecutionError_USER,
 			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			// The kubelet names nobody: the pod kept within its request and something else, a
+			// neighbour or another tenant's workload, filled the node.
+			name: "node pressure, a bystander",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowOnMemory,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowOnMemory)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name: "node pressure, a bystander, without the disruption condition",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowOnMemory,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			// The condition outranks the message: a kubelet that words a limit eviction this way
+			// but also says it terminated the pod for the node's sake is believed on the latter,
+			// and nothing says the pod was over its request.
+			name: "the disruption condition decides when the message disagrees",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: podOverLimit,
+				Conditions:        []v1.PodCondition{terminationByKubelet("")},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
 		},
 		{
 			// The pod never ran, so there is no container status at all.

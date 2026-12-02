@@ -1815,15 +1815,19 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 
 	// The kubelet says why it evicted a pod, and its containers were SIGKILLed whatever the
 	// reason was. The eviction is the code; the exit codes below are only detail, and must not
-	// turn it into an interruption. A pod that used more than its limit, or that its node had to
-	// shed, did not fit its resources. A pod the node refused before it started did nothing.
+	// turn it into an interruption. A pod that used more than its limit, or more than it requested
+	// on a node that then ran short, did not fit its resources. A pod that kept within its request
+	// and was shed anyway, or that the node refused before it started, did nothing: on a node
+	// shared between tenants the pressure may not even be its owner's.
 	var isResourceError, isEviction bool
 	if terminationTarget == nil {
 		switch classifyEviction(status) {
 		case evictedOverLimit:
 			code, isEviction, isResourceError = EphemeralStorageLimitExceeded, true, true
-		case evictedForNodePressure:
+		case evictedOverRequest:
 			code, isEviction, isResourceError = NodePressureEviction, true, true
+		case evictedAsBystander:
+			code, isEviction, isSystemError = NodePressureEviction, true, true
 		case rejectedForNodePressure:
 			code, isEviction, isSystemError = NodePressureRejected, true, true
 		}

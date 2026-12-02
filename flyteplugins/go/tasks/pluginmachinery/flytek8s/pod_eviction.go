@@ -12,7 +12,8 @@ const (
 	// own limit allows.
 	EphemeralStorageLimitExceeded = "EphemeralStorageLimitExceeded"
 	// NodePressureEviction is the error code for a running pod the kubelet evicted to relieve a
-	// node that ran low on memory, disk or process IDs.
+	// node that ran low on memory, disk or process IDs. Whether the failure is the workload's
+	// depends on whether the pod was using more than it requested.
 	NodePressureEviction = "NodePressureEviction"
 	// NodePressureRejected is the error code for a pod the kubelet refused to start because the
 	// node was already under resource pressure.
@@ -30,6 +31,10 @@ const (
 	emptyDirLimitMessagePrefix        = "Usage of EmptyDir volume"
 	nodeLowOnResourceMessagePrefix    = "The node was low on resource:"
 	nodeHadConditionMessagePrefix     = "The node had condition:"
+	// Ends the clause the kubelet adds for each container, or for the pod itself when resources
+	// are set at pod level, that was using more of the starved resource than it requested:
+	// "Container %s was using %s, request is %s, has larger consumption of %v. ".
+	overRequestMessageInfix = ", has larger consumption of "
 )
 
 // eviction is how the kubelet's eviction manager ended a pod.
@@ -42,10 +47,13 @@ const (
 	// evictedOverLimit is a pod that exceeded its own ephemeral storage limit. Its node was not
 	// short of anything, so the same pod exceeds the same limit wherever it runs.
 	evictedOverLimit
-	// evictedForNodePressure is a running pod removed because its node ran low on a resource. The
-	// kubelet picks the pods that use the most over their requests first, so the pod is usually a
-	// cause of the pressure, though it can also be a bystander.
-	evictedForNodePressure
+	// evictedOverRequest is a running pod removed because its node ran low on a resource the pod
+	// was using more of than it requested. The kubelet removes such pods first, and says so.
+	evictedOverRequest
+	// evictedAsBystander is a running pod removed because its node ran low on a resource, with no
+	// word from the kubelet that the pod was using more than it requested. Whatever filled the
+	// node, a neighbour or another tenant's workload, this pod is not known to be it.
+	evictedAsBystander
 	// rejectedForNodePressure is a pod that was never started: the node was under pressure when
 	// the pod arrived, so nothing the pod did caused it.
 	rejectedForNodePressure
@@ -63,16 +71,23 @@ const (
 //
 // The condition alone does not mean an eviction: the kubelet also sets it on a pod it terminated
 // for a node shutdown or to admit a critical pod, under other status reasons.
+//
+// A node-pressure eviction is the pod's own doing only when the kubelet reports it over its
+// request. The report can miss a pod that filled an emptyDir volume, which the kubelet counts
+// when choosing whom to evict but not when writing the message; such a pod is taken for a
+// bystander, which is how every eviction was treated before these cases were told apart.
 func classifyEviction(status v1.PodStatus) eviction {
 	if status.Reason != evictedReason {
 		return notEvicted
 	}
 
 	terminatedByKubelet := false
+	conditionMessage := ""
 	for _, c := range status.Conditions {
 		if c.Type == v1.DisruptionTarget && c.Status == v1.ConditionTrue &&
 			c.Reason == v1.PodReasonTerminationByKubelet {
 			terminatedByKubelet = true
+			conditionMessage = c.Message
 			break
 		}
 	}
@@ -80,7 +95,11 @@ func classifyEviction(status v1.PodStatus) eviction {
 	message := status.Message
 	switch {
 	case terminatedByKubelet, strings.HasPrefix(message, nodeLowOnResourceMessagePrefix):
-		return evictedForNodePressure
+		// The kubelet writes the same sentence to the status and to the condition.
+		if strings.Contains(message, overRequestMessageInfix) || strings.Contains(conditionMessage, overRequestMessageInfix) {
+			return evictedOverRequest
+		}
+		return evictedAsBystander
 	case strings.HasPrefix(message, nodeHadConditionMessagePrefix):
 		return rejectedForNodePressure
 	case strings.HasPrefix(message, podStorageLimitMessagePrefix),
