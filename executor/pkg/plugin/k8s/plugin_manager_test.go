@@ -1557,7 +1557,7 @@ func TestCheckResourcePhase_CacheMissAsksTheAPIServer(t *testing.T) {
 			plugin := &k8sMocks.Plugin{}
 			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).
 				Return(pluginsCore.PhaseInfoRunning(0, nil), nil).Maybe()
-			pm := NewPluginManager("test-plugin", plugin, kubeClient)
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
 
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
 			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name)).Maybe()
