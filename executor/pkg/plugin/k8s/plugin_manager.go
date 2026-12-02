@@ -223,7 +223,7 @@ func (pm *PluginManager) getResource(ctx context.Context, tCtx pluginsCore.TaskE
 func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCore.TaskExecutionContext, o client.Object, k8sPluginState *k8s.PluginState) (pluginsCore.Transition, error) {
 	nsName := k8stypes.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}
 
-	if err := pm.kubeClient.GetClient().Get(ctx, nsName, o); err != nil {
+	if err := pm.getResourceState(ctx, nsName, o); err != nil {
 		if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) || k8serrors.IsResourceExpired(err) {
 			logger.Warningf(ctx, "Failed to find the Resource with name: %v. Error: %v", nsName, err)
 			failureReason := fmt.Sprintf("resource not found, name [%s]. reason: %s", nsName.String(), err.Error())
@@ -303,6 +303,31 @@ func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCor
 	}
 
 	return pluginsCore.DoTransition(p), nil
+}
+
+// apiReaderProvider is implemented by KubeClients that can bypass the cache, such as the
+// controller-runtime manager.
+type apiReaderProvider interface {
+	GetAPIReader() client.Reader
+}
+
+// getResourceState reads o from the cache, falling back to the API server on a miss. The cache
+// can lag behind a just-created resource or be mid re-list, and treating that as a deletion
+// relaunches the resource in a loop until the system retries run out. If the API read is
+// forbidden, the cache result is used.
+func (pm *PluginManager) getResourceState(ctx context.Context, nsName k8stypes.NamespacedName, o client.Object) error {
+	err := pm.kubeClient.GetClient().Get(ctx, nsName, o)
+	if !k8serrors.IsNotFound(err) && !k8serrors.IsGone(err) && !k8serrors.IsResourceExpired(err) {
+		return err
+	}
+	apiReader, ok := pm.kubeClient.(apiReaderProvider)
+	if !ok {
+		return err
+	}
+	if apiErr := apiReader.GetAPIReader().Get(ctx, nsName, o); !k8serrors.IsForbidden(apiErr) {
+		return apiErr
+	}
+	return err
 }
 
 func declaresOutputs(ctx context.Context, tCtx pluginsCore.TaskExecutionContext) (bool, error) {
