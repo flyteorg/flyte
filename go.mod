@@ -52,7 +52,7 @@ require (
 	github.com/pkg/errors v0.9.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/common v0.74.0
-	github.com/ray-project/kuberay/ray-operator v1.6.2
+	github.com/ray-project/kuberay/ray-operator v1.8.0
 	github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.0
 	github.com/redis/go-redis/extra/redisotel/v9 v9.23.0
 	github.com/redis/go-redis/extra/redisprometheus/v9 v9.23.0
