@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/jaeger" // nolint:staticcheck
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
@@ -30,6 +32,10 @@ const (
 	BlobstoreClientTracer = "blobstore-client"
 	K8sClientTracer       = "k8s-client"
 )
+
+// Shared client-go instruments are created before service startup. The global
+// provider connects these instruments to the first configured service (shared in all-in-one mode).
+var defaultMeterOnce sync.Once
 
 var tracerProviders = make(map[string]*trace.TracerProvider)
 var meterProviders = make(map[string]*sdkmetric.MeterProvider)
@@ -130,6 +136,7 @@ func RegisterProvidersWithContext(ctx context.Context, serviceName string, confi
 
 	meterProvider := newMeterProvider(metricExporter, telemetryResource)
 	meterProviders[serviceName] = meterProvider
+	defaultMeterOnce.Do(func() { otel.SetMeterProvider(meterProvider) })
 	return nil
 }
 
@@ -197,6 +204,14 @@ func GetMeterProvider(serviceName string) rawmetric.MeterProvider {
 	}
 
 	return noopMeterProvider
+}
+
+// FlushMetrics exports pending measurements before a short-lived process exits.
+func FlushMetrics(ctx context.Context, serviceName string) error {
+	if provider := meterProviders[serviceName]; provider != nil {
+		return provider.ForceFlush(ctx)
+	}
+	return nil
 }
 
 // NewSpan creates a new span with the given service name and span name.

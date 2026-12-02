@@ -12,16 +12,16 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sync"
 
 	"github.com/coocood/freecache"
 	"github.com/eko/gocache/lib/v4/cache"
-	promMetrics "github.com/eko/gocache/lib/v4/metrics"
+	"github.com/eko/gocache/lib/v4/codec"
 	"github.com/eko/gocache/lib/v4/store"
 	freecacheStore "github.com/eko/gocache/store/freecache/v4"
 	redisStore "github.com/eko/gocache/store/redis/v4"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
@@ -46,14 +46,12 @@ type SecretManager = redisconfig.SecretManager
 
 // NewRedisClient initializes a new redis client with the given options.
 func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretManager, scope promutils.Scope) (redis.UniversalClient, error) {
-	redisClient, err := cfg.NewClient(ctx, redisconfig.WithSecretManager(secretManager))
+	redisClient, err := cfg.NewClient(ctx, redisconfig.WithSecretManager(secretManager), redisconfig.WithMeterProvider(otel.GetMeterProvider()))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get redis options: %w", err)
 	}
 
 	redisClientScope := scope.NewSubScope("redis")
-	collector := redisprometheus.NewCollector(redisClientScope.CurrentScope(), "", redisClient)
-	prometheus.MustRegister(collector)
 	redisClient.AddHook(NewRedisInstrumentationHook(redisClientScope))
 
 	return redisClient, nil
@@ -98,10 +96,8 @@ func (f Factory) New[T any](name string, cacheType Type, loadFunc cache.LoadFunc
 		cacheManager = cache.NewChain[any](inMemoryStoreCache, redisStoreCache)
 	}
 
-	promMetrics := promMetrics.NewPrometheus(name,
-		promMetrics.WithRegisterer(prometheus.DefaultRegisterer),
-		promMetrics.WithNamespace(scope.CurrentScope()))
-	cacheManager = cache.NewMetric[any](promMetrics, cacheManager)
+	stats := &cacheStats{name: name, values: scope.MustNewGaugeVec("collector", "Cumulative cache operation statistics", "service", "store", "metric")}
+	cacheManager = cache.NewMetric[any](stats, cacheManager)
 
 	var marshalerCache *Marshaler
 	if reflect.TypeOf(new(T)).Elem().Implements(reflect.TypeOf((*proto.Message)(nil)).Elem()) {
@@ -116,4 +112,27 @@ func (f Factory) New[T any](name string, cacheType Type, loadFunc cache.LoadFunc
 	}
 
 	return namespacedCache, nil
+}
+
+type cacheStats struct {
+	mu     sync.Mutex
+	name   string
+	values *promutils.GaugeVec
+}
+
+func (c *cacheStats) RecordFromCodec(codec codec.CodecInterface) {
+	// Publish snapshots in read order when concurrent cache requests complete.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	stats := codec.GetStats()
+	store := codec.GetStore().GetType()
+	record := func(metric string, value int) { c.values.WithLabelValues(c.name, store, metric).Set(float64(value)) }
+	record("hit_count", stats.Hits)
+	record("miss_count", stats.Miss)
+	record("set_success", stats.SetSuccess)
+	record("set_error", stats.SetError)
+	record("delete_success", stats.DeleteSuccess)
+	record("delete_error", stats.DeleteError)
+	record("invalidate_success", stats.InvalidateSuccess)
+	record("invalidate_error", stats.InvalidateError)
 }

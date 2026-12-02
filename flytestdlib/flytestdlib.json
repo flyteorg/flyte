@@ -18,7 +18,7 @@
     },
     "homepage": "https://godoc.org/github.com/lyft/flytestdlib",
     "license": "Apache-2.0",
-    "description": "Common Go utilities (Typed-Config, PFlags, Prometheus Metrics,... more).",
+    "description": "Common Go utilities (Typed-Config, PFlags, OpenTelemetry Metrics,... more).",
     "persist": [
         "data",
         "config.toml"

@@ -8,7 +8,6 @@ import (
 
 	"github.com/golang/protobuf/proto" //nolint: staticcheck
 	errs "github.com/pkg/errors"
-	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
@@ -20,10 +19,10 @@ type protoMetrics struct {
 	FetchLatency                 promutils.StopWatch
 	MarshalTime                  promutils.StopWatch
 	UnmarshalTime                promutils.StopWatch
-	MarshalFailure               prometheus.Counter
-	UnmarshalFailure             prometheus.Counter
-	WriteFailureUnrelatedToCache prometheus.Counter
-	ReadFailureUnrelatedToCache  prometheus.Counter
+	MarshalFailure               promutils.Counter
+	UnmarshalFailure             promutils.Counter
+	WriteFailureUnrelatedToCache promutils.Counter
+	ReadFailureUnrelatedToCache  promutils.Counter
 }
 
 // Implements ProtobufStore to marshal and unmarshal protobufs to/from a RawStore

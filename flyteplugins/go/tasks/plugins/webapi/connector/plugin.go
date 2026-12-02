@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,6 +27,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	connectorPb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
 	flyteIdl "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
@@ -81,7 +81,7 @@ func (r Registry) getSupportedTaskTypes() []string {
 }
 
 type Plugin struct {
-	getTaskPhase *prometheus.CounterVec
+	getTaskPhase *promutils.CounterVec
 	cfg          *Config
 	cs           *ClientSet
 	registry     Registry

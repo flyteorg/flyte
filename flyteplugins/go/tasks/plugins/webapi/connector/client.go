@@ -19,7 +19,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
-	"github.com/flyteorg/flyte/v2/flytestdlib/grpcutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
@@ -118,14 +117,11 @@ func (cs *ClientSet) getGrpcConnection(ctx context.Context, connector *Deploymen
 		opts = append(opts, grpc.WithDefaultServiceConfig(connector.DefaultServiceConfig))
 	}
 
-	clientMetrics := grpcutils.GrpcClientMetrics()
 	opts = append(opts,
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler(
 			otelgrpc.WithTracerProvider(cs.tracerProvider),
 			otelgrpc.WithPropagators(otelutils.RPCPropagator()),
 		)),
-		grpc.WithChainUnaryInterceptor(clientMetrics.UnaryClientInterceptor()),
-		grpc.WithChainStreamInterceptor(clientMetrics.StreamClientInterceptor()),
 		// Keepalive lets gRPC notice a dead/half-open transport within seconds
 		// (via HTTP/2 PINGs during active RPCs) instead of relying on the OS TCP
 		// timeout.

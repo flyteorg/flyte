@@ -75,7 +75,7 @@ func setupRuns(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	sc.DB = db
 
 	setMetricKeys()
-	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewTestScope())
+	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("runs:storage"))
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}

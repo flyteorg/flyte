@@ -55,7 +55,7 @@ This library consists of:
 
 - promutils
 
-  Exposes a Scope instance that's a more convenient way to construct prometheus metrics and scope them per component.
+  Creates OpenTelemetry counters, gauges, and histograms scoped per component. Former summaries and stopwatches export histogram observations through the configured meter provider.
 
 - atomic
 

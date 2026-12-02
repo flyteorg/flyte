@@ -188,7 +188,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return nil
 	})
 
-	executorScope := promutils.NewScope("executor")
+	executorScope := promutils.NewScopeWithProvider("executor", otelutils.GetMeterProvider(otelServiceName))
 
 	podMutator, err := webhookPkg.Setup(ctx, kubeClient, wCfg, podNamespace, executorScope.NewSubScope("webhook"), mgr)
 	if err != nil {
@@ -202,7 +202,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		})
 	}
 
-	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("executor:storage"))
+	dataStore, err := storage.NewDataStore(storage.GetConfig(), executorScope.NewSubScope("storage"))
 	if err != nil {
 		return fmt.Errorf("executor: failed to create data store: %w", err)
 	}
@@ -243,7 +243,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	eventsClient := workflowconnect.NewEventsProxyServiceClient(eventsHTTPClient, eventsServiceCfg.URL, connect.WithInterceptors(otelInterceptor))
 	catalogCfg := catalog.GetConfig()
 	cacheClient := cachecatalog.NewClient(cacheHTTPClient, dataStore, cacheServiceCfg.URL, catalogCfg.MaxCacheAge.Duration, connect.WithInterceptors(otelInterceptor))
-	asyncCatalogClient, err := catalog.NewAsyncClient(cacheClient, *catalogCfg, promutils.NewScope("executor:catalog"))
+	asyncCatalogClient, err := catalog.NewAsyncClient(cacheClient, *catalogCfg, executorScope.NewSubScope("catalog"))
 	if err != nil {
 		return fmt.Errorf("executor: failed to create catalog cache client: %w", err)
 	}

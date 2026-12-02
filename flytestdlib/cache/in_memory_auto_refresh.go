@@ -8,7 +8,6 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru"
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/clock"
 
@@ -20,12 +19,12 @@ import (
 )
 
 type metrics struct {
-	SyncErrors  prometheus.Counter
-	Evictions   prometheus.Counter
+	SyncErrors  promutils.Counter
+	Evictions   promutils.Counter
 	SyncLatency promutils.StopWatch
-	CacheHit    prometheus.Counter
-	CacheMiss   prometheus.Counter
-	Size        prometheus.Gauge
+	CacheHit    promutils.Counter
+	CacheMiss   promutils.Counter
+	Size        promutils.Gauge
 	scope       promutils.Scope
 }
 
@@ -41,7 +40,7 @@ func newMetrics(scope promutils.Scope) metrics {
 	}
 }
 
-func getEvictionFunction(counter prometheus.Counter) func(key interface{}, value interface{}) {
+func getEvictionFunction(counter promutils.Counter) func(key interface{}, value interface{}) {
 	return func(_ interface{}, _ interface{}) {
 		counter.Inc()
 	}

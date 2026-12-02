@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	lru "github.com/hashicorp/golang-lru"
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/client-go/util/workqueue"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
@@ -94,9 +93,9 @@ func (w workItemWrapper) Clone() workItemWrapper {
 }
 
 type metrics struct {
-	CacheHit        prometheus.Counter
-	CacheMiss       prometheus.Counter
-	ProcessorErrors prometheus.Counter
+	CacheHit        promutils.Counter
+	CacheMiss       promutils.Counter
+	ProcessorErrors promutils.Counter
 	Scope           promutils.Scope
 }
 

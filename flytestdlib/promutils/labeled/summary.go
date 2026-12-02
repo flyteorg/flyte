@@ -3,7 +3,6 @@ package labeled
 import (
 	"context"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
@@ -13,9 +12,9 @@ import (
 // Summary represents a summary labeled with values from the context. See labeled.SetMetricsKeys for information about
 // how to configure that.
 type Summary struct {
-	*prometheus.SummaryVec
+	*promutils.SummaryVec
 
-	prometheus.Summary
+	promutils.Summary
 	labels []contextutils.Key
 }
 

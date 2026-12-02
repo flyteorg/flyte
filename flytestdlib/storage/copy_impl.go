@@ -7,7 +7,6 @@ import (
 	"time"
 
 	errs "github.com/pkg/errors"
-	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
@@ -23,8 +22,8 @@ type copyImpl struct {
 type copyMetrics struct {
 	CopyLatency                  labeled.StopWatch
 	ComputeLengthLatency         labeled.StopWatch
-	WriteFailureUnrelatedToCache prometheus.Counter
-	ReadFailureUnrelatedToCache  prometheus.Counter
+	WriteFailureUnrelatedToCache promutils.Counter
+	ReadFailureUnrelatedToCache  promutils.Counter
 }
 
 // CopyRaw is a naiive implementation for copy that reads all data locally then writes them to destination.

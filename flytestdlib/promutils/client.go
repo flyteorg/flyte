@@ -5,72 +5,36 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"k8s.io/client-go/tools/metrics"
 )
 
 func init() {
-	requestMetrics := newRequestMetricsProvider()
-	rateLimiterMetrics := newRateLimiterMetricsAdapter()
+	meter := otel.Meter("github.com/flyteorg/flyte/v2/flytestdlib/client-go")
+	latency := func(name, description string) clientLatency {
+		h, err := meter.Float64Histogram(name, metric.WithDescription(description), metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.0005, .001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))
+		panicIfError(err)
+		return clientLatency{h}
+	}
+	result, err := meter.Int64Counter("v2.k8s_client_request_total", metric.WithDescription("Kubernetes client request total"))
+	panicIfError(err)
 	metrics.Register(metrics.RegisterOpts{
-		RequestLatency:     &requestMetrics,
-		RequestResult:      &requestMetrics,
-		RateLimiterLatency: &rateLimiterMetrics,
+		RequestLatency:     latency("v2.k8s_client_request_latency", "Kubernetes client request latency"),
+		RateLimiterLatency: latency("v2.k8s_client_rate_limiter_latency", "Kubernetes client rate limiter latency"),
+		RequestResult:      clientRequests{result},
 	})
 }
 
-var (
-	scope          = NewScope("v2")
-	latencyBuckets = []float64{.0005, .001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}
-)
+type clientLatency struct{ histogram metric.Float64Histogram }
 
-type requestMetricsProvider struct {
-	requestLatency *prometheus.HistogramVec
-	requestResult  *prometheus.CounterVec
+func (m clientLatency) Observe(ctx context.Context, verb string, _ url.URL, latency time.Duration) {
+	m.histogram.Record(ctx, latency.Seconds(), metric.WithAttributes(attribute.String("verb", verb)))
 }
 
-func (r *requestMetricsProvider) Observe(ctx context.Context, verb string, _ url.URL, latency time.Duration) {
-	r.requestLatency.WithLabelValues(verb).Observe(latency.Seconds())
-}
+type clientRequests struct{ counter metric.Int64Counter }
 
-func (r *requestMetricsProvider) Increment(ctx context.Context, code string, method string, _ string) {
-	r.requestResult.WithLabelValues(code, method).Inc()
-}
-
-func newRequestMetricsProvider() requestMetricsProvider {
-	requestLatency := scope.MustNewHistogramVecWithOptions(
-		"k8s_client_request_latency",
-		"Kubernetes client request latency in seconds",
-		HistogramOptions{Buckets: latencyBuckets},
-		"verb",
-	)
-	requestResult := scope.MustNewCounterVec(
-		"k8s_client_request_total",
-		"Kubernetes client request total",
-		"code", "method",
-	)
-	return requestMetricsProvider{
-		requestLatency,
-		requestResult,
-	}
-}
-
-type rateLimiterMetricsProvider struct {
-	rateLimiterLatency *prometheus.HistogramVec
-}
-
-func (r *rateLimiterMetricsProvider) Observe(ctx context.Context, verb string, _ url.URL, latency time.Duration) {
-	r.rateLimiterLatency.WithLabelValues(verb).Observe(latency.Seconds())
-}
-
-func newRateLimiterMetricsAdapter() rateLimiterMetricsProvider {
-	rateLimiterLatency := scope.MustNewHistogramVecWithOptions(
-		"k8s_client_rate_limiter_latency",
-		"Kubernetes client rate limiter latency in seconds",
-		HistogramOptions{Buckets: latencyBuckets},
-		"verb",
-	)
-	return rateLimiterMetricsProvider{
-		rateLimiterLatency,
-	}
+func (m clientRequests) Increment(ctx context.Context, code, method, _ string) {
+	m.counter.Add(ctx, 1, metric.WithAttributes(attribute.String("code", code), attribute.String("method", method)))
 }

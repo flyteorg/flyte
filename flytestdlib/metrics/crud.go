@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
-
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
@@ -38,8 +36,8 @@ func (a API) Start(ctx context.Context) APITimer {
 
 type OperationTimer struct {
 	Start   time.Time
-	Success prometheus.Observer
-	Failure prometheus.Observer
+	Success promutils.Observer
+	Failure promutils.Observer
 }
 
 func (o OperationTimer) Stop(err *error) {
@@ -52,8 +50,8 @@ func (o OperationTimer) Stop(err *error) {
 }
 
 type Operation struct {
-	Success *prometheus.HistogramVec
-	Failure *prometheus.HistogramVec
+	Success *promutils.HistogramVec
+	Failure *promutils.HistogramVec
 }
 
 func (o Operation) Start(values ...string) OperationTimer {
@@ -84,9 +82,6 @@ func NewAPI(scope promutils.Scope) API {
 // NewOperationHistogram creates 2 histogram metrics for tracking success & failure durations.
 //
 // The resulting operations requires len(labels) + 1 labels, where the last label is the respective "operation".
-//
-// Histograms have higher performance impact on Prometheus server when calculating quantiles:
-// https://prometheus.io/docs/practices/histograms/#quantiles
 func NewOperationHistogram(scope promutils.Scope, labels ...string) Operation {
 	labelSlice := append(labels, "operation")
 	return Operation{

@@ -17,6 +17,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/config/viper"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
@@ -79,6 +80,9 @@ func NewDataCommand() *cobra.Command {
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if err := rootOpts.initConfig(cmd, args); err != nil {
 				return err
+			}
+			if err := otelutils.RegisterProvidersWithContext(cmd.Context(), cmd.Root().Name(), otelutils.GetConfig()); err != nil {
+				return fmt.Errorf("initialize telemetry: %w", err)
 			}
 			rootOpts.Scope = promutils.NewScope("flyte:data")
 			cfg := storage.GetConfig()

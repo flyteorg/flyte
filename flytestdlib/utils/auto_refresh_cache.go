@@ -5,7 +5,6 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru"
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
@@ -53,7 +52,7 @@ const (
 type CacheSyncItem func(ctx context.Context, obj CacheItem) (
 	newItem CacheItem, result CacheSyncAction, err error)
 
-func getEvictionFunction(counter prometheus.Counter) func(key interface{}, value interface{}) {
+func getEvictionFunction(counter promutils.Counter) func(key interface{}, value interface{}) {
 	return func(_ interface{}, _ interface{}) {
 		counter.Inc()
 	}

@@ -3,7 +3,6 @@ package labeled
 import (
 	"context"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
@@ -13,9 +12,9 @@ import (
 // Counter represents a counter labeled with values from the context. See labeled.SetMetricsKeys for information about to
 // configure that.
 type Counter struct {
-	*prometheus.CounterVec
+	*promutils.CounterVec
 
-	prometheus.Counter
+	promutils.Counter
 	labels []contextutils.Key
 }
 

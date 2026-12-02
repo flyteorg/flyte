@@ -13,10 +13,7 @@ import (
 type StopWatch struct {
 	*promutils.StopWatchVec
 
-	// We use SummaryVec for emitting StopWatchVec, this computes percentiles per metric tags combination on the client-
-	// side. This makes it impossible to aggregate percentiles across tags (e.g. to have system-wide view). When enabled
-	// through a flag in the constructor, we initialize this additional untagged stopwatch to compute percentiles
-	// across tags.
+	// Optional aggregate across all attribute values.
 	promutils.StopWatch
 
 	labels []contextutils.Key

@@ -1,11 +1,14 @@
 package promutils
 
 import (
+	"context"
 	"testing"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"k8s.io/apimachinery/pkg/util/rand"
 )
 
@@ -53,82 +56,23 @@ func TestNewScope(t *testing.T) {
 }
 
 func TestMetricsScope(t *testing.T) {
-	s := NewScope("test")
-	const description = "some x"
-	if !assert.NotNil(t, prometheus.DefaultRegisterer) {
-		assert.Fail(t, "Prometheus registrar failed")
-	}
-	t.Run("Counter", func(t *testing.T) {
-		m := s.MustNewCounter("xc", description)
-		assert.Equal(t, `Desc{fqName: "test:xc", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, m.Desc().String())
-		mv := s.MustNewCounterVec("xcv", description)
-		assert.NotNil(t, mv)
-		assert.Panics(t, func() {
-			_ = s.MustNewCounter("xc", description)
-		})
-		assert.Panics(t, func() {
-			_ = s.MustNewCounterVec("xcv", description)
-		})
-	})
-
-	t.Run("Histogram", func(t *testing.T) {
-		m := s.MustNewHistogram("xh", description)
-		assert.Equal(t, `Desc{fqName: "test:xh", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, m.Desc().String())
-		mv := s.MustNewHistogramVec("xhv", description)
-		assert.NotNil(t, mv)
-		assert.Panics(t, func() {
-			_ = s.MustNewHistogram("xh", description)
-		})
-		assert.Panics(t, func() {
-			_ = s.MustNewHistogramVec("xhv", description)
-		})
-		buckets := []float64{1.0, 2.0, 3.0, 4.0, 5.0, 6.0}
-		mvo := s.MustNewHistogramVecWithOptions("xho", description, HistogramOptions{Buckets: buckets})
-		assert.NotNil(t, mvo)
-		assert.Panics(t, func() {
-			_ = s.MustNewHistogramVecWithOptions("xho", description, HistogramOptions{Buckets: buckets})
-		})
-	})
-
-	t.Run("Summary", func(t *testing.T) {
-		m := s.MustNewSummary("xs", description)
-		assert.Equal(t, `Desc{fqName: "test:xs", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, m.Desc().String())
-		mco, err := s.NewSummaryWithOptions("xsco", description, SummaryOptions{Objectives: map[float64]float64{0.5: 0.05, 1.0: 0.0}})
-		assert.Nil(t, err)
-		assert.Equal(t, `Desc{fqName: "test:xsco", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, mco.Desc().String())
-		mv := s.MustNewSummaryVec("xsv", description)
-		assert.NotNil(t, mv)
-		assert.Panics(t, func() {
-			_ = s.MustNewSummary("xs", description)
-		})
-		assert.Panics(t, func() {
-			_ = s.MustNewSummaryVec("xsv", description)
-		})
-	})
-
-	t.Run("Gauge", func(t *testing.T) {
-		m := s.MustNewGauge("xg", description)
-		assert.Equal(t, `Desc{fqName: "test:xg", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, m.Desc().String())
-		mv := s.MustNewGaugeVec("xgv", description)
-		assert.NotNil(t, mv)
-		assert.Panics(t, func() {
-			m = s.MustNewGauge("xg", description)
-		})
-		assert.Panics(t, func() {
-			_ = s.MustNewGaugeVec("xgv", description)
-		})
-	})
-
-	t.Run("Timer", func(t *testing.T) {
-		m := s.MustNewStopWatch("xt", description, time.Second)
-		asDesc, ok := m.Observer.(prometheus.Metric)
-		assert.True(t, ok)
-		assert.Equal(t, `Desc{fqName: "test:xt_s", help: "some x", unit: "", constLabels: {}, variableLabels: {}}`, asDesc.Desc().String())
-		assert.Panics(t, func() {
-			_ = s.MustNewStopWatch("xt", description, time.Second)
-		})
-	})
-
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
+	scope := NewScopeWithProvider("root", provider).NewSubScope("child")
+	h := scope.MustNewHistogramVecWithOptions("latency", "Latency", HistogramOptions{Buckets: []float64{1, 5}}, "method")
+	h.WithLabelValues("get").Observe(2)
+	_, err := h.GetMetricWith(map[string]string{"wrong": "get"})
+	require.Error(t, err)
+	var data metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &data))
+	require.Len(t, data.ScopeMetrics, 1)
+	require.Len(t, data.ScopeMetrics[0].Metrics, 1)
+	m := data.ScopeMetrics[0].Metrics[0]
+	require.Equal(t, "root.child.latency", m.Name)
+	points := m.Data.(metricdata.Histogram[float64]).DataPoints
+	require.Len(t, points, 1)
+	require.Equal(t, []uint64{0, 1, 0}, points[0].BucketCounts)
 }
 
 func TestStopWatch_Start(t *testing.T) {

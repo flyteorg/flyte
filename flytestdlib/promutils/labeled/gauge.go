@@ -3,7 +3,6 @@ package labeled
 import (
 	"context"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
@@ -12,9 +11,9 @@ import (
 
 // Gauge represents a gauge labeled with values from the context. See labeled.SetMetricsKeys for more information
 type Gauge struct {
-	*prometheus.GaugeVec
+	*promutils.GaugeVec
 
-	prometheus.Gauge
+	promutils.Gauge
 	labels []contextutils.Key
 }
 
@@ -90,7 +89,7 @@ func (g Gauge) Sub(ctx context.Context, v float64) {
 
 // SetToCurrentTime sets the Gauge to the current Unix time in seconds.
 func (g Gauge) SetToCurrentTime(ctx context.Context) {
-	gauge, err := g.GetMetricWith(contextutils.Values(ctx, metricKeys...))
+	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
 	}

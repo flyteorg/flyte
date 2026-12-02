@@ -1,14 +1,12 @@
 package metrics
 
 import (
-	"github.com/prometheus/client_golang/prometheus"
-
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
 type SuccessAndFailureCounter struct {
-	success prometheus.Counter
-	failure prometheus.Counter
+	success promutils.Counter
+	failure promutils.Counter
 }
 
 func (c SuccessAndFailureCounter) Inc(err *error) {
@@ -27,11 +25,11 @@ func NewSuccessAndFailureCounter(scope promutils.Scope) SuccessAndFailureCounter
 }
 
 type SuccessAndFailureCounterVec struct {
-	success *prometheus.CounterVec
-	failure *prometheus.CounterVec
+	success *promutils.CounterVec
+	failure *promutils.CounterVec
 }
 
-func (c SuccessAndFailureCounterVec) Inc(err *error, labels prometheus.Labels) {
+func (c SuccessAndFailureCounterVec) Inc(err *error, labels map[string]string) {
 	if err != nil && *err != nil {
 		c.failure.With(labels).Inc()
 	} else {

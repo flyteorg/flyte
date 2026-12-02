@@ -24,6 +24,11 @@ Metrics only reach Prometheus if flyte2 exports them, so the deployment needs an
 `otel` config section pointing at a collector, and the collector's Prometheus
 exporter needs to be scraped.
 
+Flyte also exports its storage, cache, and task plugin metrics through this pipeline.
+Nested scopes use dots in OTLP instrument names (for example, `executor.storage`).
+Former summaries export as histograms. Dashboards that used a summary’s
+`quantile` label should compute percentiles from histogram buckets.
+
 ## Using it
 
 **Devbox** — bundled, nothing to do:

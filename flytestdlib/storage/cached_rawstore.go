@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/coocood/freecache"
-	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
@@ -21,9 +20,9 @@ const neverExpire = 0
 
 // TODO Freecache has bunch of metrics it calculates. Lets write a prom collector to publish these metrics
 type cacheMetrics struct {
-	CacheHit        prometheus.Counter
-	CacheMiss       prometheus.Counter
-	CacheWriteError prometheus.Counter
+	CacheHit        promutils.Counter
+	CacheMiss       promutils.Counter
+	CacheWriteError promutils.Counter
 	FetchLatency    promutils.StopWatch
 }
 
