@@ -48,8 +48,8 @@ export const ProjectDataAreaSchema: GenMessage<ProjectDataArea> = /*@__PURE__*/
 
 /**
  * MetadataStore names the store a run's data lives in -- its metadata (the
- * inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (the
- * organization's own store on a shared queue, or the deployment's) and where in
+ * inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (a
+ * store the organization brought for its runs, or the deployment's) and where in
  * it the run's data sits are the server's to resolve from what it recorded when
  * the run was created; the caller only says which run.
  *
@@ -352,8 +352,8 @@ export type GetCloudCredentialsResponse = Message<"flyteidl2.dataproxy.GetCloudC
   /**
    * The AWS session token, or -- for the other kinds -- the OAuth2 access
    * token, the Entra ID access token or the SAS query string. Empty for an AWS
-   * key that is not a session (a store whose organization gave Union a
-   * long-lived key the server cannot exchange); expiration then says when to
+   * key that is not a session (a store whose organization gave the deployment
+   * a long-lived key the server cannot exchange); expiration then says when to
    * ask again.
    *
    * @generated from field: string session_token = 4;

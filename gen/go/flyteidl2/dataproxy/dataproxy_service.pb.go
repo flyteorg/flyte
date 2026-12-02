@@ -246,8 +246,8 @@ func (*ProjectDataArea) Descriptor() ([]byte, []int) {
 }
 
 // MetadataStore names the store a run's data lives in -- its metadata (the
-// inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (the
-// organization's own store on a shared queue, or the deployment's) and where in
+// inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (a
+// store the organization brought for its runs, or the deployment's) and where in
 // it the run's data sits are the server's to resolve from what it recorded when
 // the run was created; the caller only says which run.
 //
@@ -758,8 +758,8 @@ type GetCloudCredentialsResponse struct {
 	SecretAccessKey string         `protobuf:"bytes,3,opt,name=secret_access_key,json=secretAccessKey,proto3" json:"secret_access_key,omitempty"`
 	// The AWS session token, or -- for the other kinds -- the OAuth2 access
 	// token, the Entra ID access token or the SAS query string. Empty for an AWS
-	// key that is not a session (a store whose organization gave Union a
-	// long-lived key the server cannot exchange); expiration then says when to
+	// key that is not a session (a store whose organization gave the deployment
+	// a long-lived key the server cannot exchange); expiration then says when to
 	// ask again.
 	SessionToken string `protobuf:"bytes,4,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
 	// When these stop working. A client that cannot parse this cannot refresh,
