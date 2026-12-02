@@ -95,6 +95,60 @@ func TestRoutingStore_RedisDialsReferenceHostWithoutAddr(t *testing.T) {
 	assert.Equal(t, "meta", got)
 }
 
+// TestRoutingStore_RedisReferenceCredentials covers the same fallback against a server that requires
+// a password: the credentials in the reference's userinfo must be used to authenticate, and a listing
+// must hand back references that can be read again.
+func TestRoutingStore_RedisReferenceCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		userinfo string
+		setup    func(mr *miniredis.Miniredis)
+	}{
+		{name: "password only", userinfo: ":s3cret", setup: func(mr *miniredis.Miniredis) { mr.RequireAuth("s3cret") }},
+		{name: "user and password", userinfo: "flyte:s3cret", setup: func(mr *miniredis.Miniredis) {
+			mr.RequireUserAuth("flyte", "s3cret")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mr := miniredis.RunT(t)
+			tc.setup(mr)
+			ds, err := NewDataStore(&Config{Type: TypeMemory}, promutils.NewTestScope())
+			require.NoError(t, err)
+			ctx := context.TODO()
+
+			ref := DataReference(fmt.Sprintf("redis://%s@%s/meta/inputs.pb", tc.userinfo, mr.Addr()))
+			require.NoError(t, ds.WriteRaw(ctx, ref, 4, Options{}, bytes.NewReader([]byte("meta"))))
+			got, err := mr.Get("meta/inputs.pb")
+			require.NoError(t, err)
+			assert.Equal(t, "meta", got)
+
+			prefix := DataReference(fmt.Sprintf("redis://%s@%s/meta", tc.userinfo, mr.Addr()))
+			listed, _, err := ds.List(ctx, prefix, 10, NewCursorAtStart())
+			require.NoError(t, err)
+			require.Equal(t, []DataReference{ref}, listed)
+			reader, err := ds.ReadRaw(ctx, listed[0])
+			require.NoError(t, err)
+			data, err := io.ReadAll(reader)
+			require.NoError(t, err)
+			assert.Equal(t, []byte("meta"), data)
+		})
+	}
+
+	// The same host with different credentials must not share a client: the second reference
+	// carries a wrong password and must be refused, not served by the first one's authenticated client.
+	t.Run("credentials are part of the backend identity", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.RequireAuth("s3cret")
+		ds, err := NewDataStore(&Config{Type: TypeMemory}, promutils.NewTestScope())
+		require.NoError(t, err)
+		good := DataReference(fmt.Sprintf("redis://:s3cret@%s/k", mr.Addr()))
+		bad := DataReference(fmt.Sprintf("redis://:wrong@%s/k", mr.Addr()))
+		require.NoError(t, ds.WriteRaw(context.TODO(), good, 1, Options{}, bytes.NewReader([]byte("v"))))
+		_, err = ds.ReadRaw(context.TODO(), bad)
+		require.Error(t, err)
+	})
+}
+
 func TestRoutingStore_DeleteRoutes(t *testing.T) {
 	ds, mr := newRoutingDataStore(t)
 	ref := DataReference(fmt.Sprintf("redis://%s/meta/doomed.pb", mr.Addr()))

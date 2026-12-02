@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -40,6 +41,7 @@ type RedisStore struct {
 	copyImpl
 	client       redis.UniversalClient
 	baseRef      DataReference
+	container    string // the container of baseRef, userinfo included
 	addr         string
 	warnMismatch sync.Once
 }
@@ -173,14 +175,9 @@ func (s *RedisStore) List(ctx context.Context, reference DataReference, maxItems
 		end = min(offset+maxItems, len(keys))
 	}
 
-	_, container, _, err := s.baseRef.Split()
-	if err != nil {
-		return nil, NewCursorAtEnd(), err
-	}
-
 	results := make([]DataReference, 0, end-offset)
 	for _, k := range keys[offset:end] {
-		results = append(results, NewDataReference(TypeRedis, container, k))
+		results = append(results, NewDataReference(TypeRedis, s.container, k))
 	}
 
 	if end >= len(keys) {
@@ -285,14 +282,21 @@ func NewRedisRawStore(ctx context.Context, cfg *Config, metrics *dataStoreMetric
 
 // buildRedisStore constructs a RedisStore from a resolved RedisConfig.
 func buildRedisStore(ctx context.Context, cfg RedisConfig, metrics *dataStoreMetrics) (*RedisStore, error) {
+	return buildRedisStoreWithContainer(ctx, cfg, cfg.Addresses()[0], metrics)
+}
+
+// buildRedisStoreWithContainer is buildRedisStore with the container the store's references carry
+// (its base reference and the references List returns).
+func buildRedisStoreWithContainer(ctx context.Context, cfg RedisConfig, container string, metrics *dataStoreMetrics) (*RedisStore, error) {
 	client, err := cfg.NewClient(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get redis options: %w", err)
 	}
 	self := &RedisStore{
-		client:  client,
-		baseRef: DataReference(fmt.Sprintf("%s://%s", TypeRedis, cfg.Addresses()[0])),
-		addr:    cfg.Addresses()[0],
+		client:    client,
+		baseRef:   DataReference(fmt.Sprintf("%s://%s", TypeRedis, container)),
+		container: container,
+		addr:      cfg.Addresses()[0],
 	}
 
 	self.copyImpl = newCopyImpl(self, metrics.copyMetrics)
@@ -314,17 +318,46 @@ func redisFactory(ctx context.Context, _ string, ref DataReference, cfg *Config,
 	}
 
 	if len(redisCfg.Addresses()) == 0 {
-		_, host, _, err := ref.Split()
+		u, err := url.Parse(ref.String())
 		if err != nil {
 			return nil, err
 		}
-		if host == "" {
-			return nil, fmt.Errorf("cannot resolve a redis address for reference [%v]: set redis.addr or include a host in the reference", ref)
+		if u.Host == "" {
+			return nil, fmt.Errorf("cannot resolve a redis address for reference [%v]: set redis.addr or include a host in the reference", redactedReference(ref))
 		}
-		redisCfg.Addr = host
+		redisCfg.Addr = u.Host
+		// redis://[user:password@]host: credentials in the reference authenticate the connection, as
+		// they do for go-redis's own ParseURL. A reference without userinfo keeps whatever the
+		// per-scheme override configured.
+		if u.User != nil {
+			redisCfg.Username = u.User.Username()
+			redisCfg.Password, _ = u.User.Password()
+			redisCfg.PasswordSecretName = ""
+			redisCfg.PasswordPath = ""
+		}
+		// Keep the userinfo on the references this store hands back (List), so they can be read again.
+		return buildRedisStoreWithContainer(ctx, redisCfg, redisReferenceContainer(u), metrics)
 	}
 
 	return buildRedisStore(ctx, redisCfg, metrics)
+}
+
+// redisReferenceContainer is the container part of a redis:// reference: its host, with the userinfo
+// in front when the reference carries one.
+func redisReferenceContainer(u *url.URL) string {
+	if u.User == nil {
+		return u.Host
+	}
+	return u.User.String() + "@" + u.Host
+}
+
+// redactedReference is reference with any password in it masked, for errors and logs.
+func redactedReference(reference DataReference) string {
+	u, err := url.Parse(reference.String())
+	if err != nil {
+		return reference.String()
+	}
+	return u.Redacted()
 }
 
 // redisAddrConfigured reports whether a redis address is configured, meaning redisFactory will NOT

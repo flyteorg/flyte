@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 )
 
@@ -35,7 +36,7 @@ type routingStore struct {
 	registry     map[string]backendFactory
 	primary      string
 	primaryStore RawStore
-	live         sync.Map // cacheKey -> RawStore (key is the scheme, or "redis://<host>"; see cacheKey)
+	live         sync.Map // cacheKey -> RawStore (key is the scheme, or "redis://[userinfo@]<host>"; see cacheKey)
 	createMu     sync.Mutex
 }
 
@@ -89,10 +90,12 @@ func (s *routingStore) getOrCreate(ctx context.Context, scheme string, reference
 // the wrong server. When a redis address IS configured it is authoritative and the reference host is
 // advisory (see RedisStore), so a single per-scheme backend is correct; this also keeps the eagerly
 // seeded primary (Type: redis always has a configured addr) reachable under its scheme key.
+// The reference's userinfo is part of the key, because redisFactory authenticates with it: two
+// references to one host with different credentials must not share a connection.
 func (s *routingStore) cacheKey(scheme string, reference DataReference) string {
 	if scheme == TypeRedis && !redisAddrConfigured(s.cfg) {
-		if _, host, _, err := reference.Split(); err == nil && host != "" {
-			return scheme + "://" + host
+		if u, err := url.Parse(reference.String()); err == nil && u.Host != "" {
+			return scheme + "://" + redisReferenceContainer(u)
 		}
 	}
 	return scheme
