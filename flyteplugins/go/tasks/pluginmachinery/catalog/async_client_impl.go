@@ -10,7 +10,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/workqueue"
 	"github.com/flyteorg/flyte/v2/flytestdlib/bitarray"
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -151,7 +151,7 @@ func (c AsyncClientImpl) Start(ctx context.Context) error {
 	return nil
 }
 
-func NewAsyncClient(client Client, cfg Config, scope promutils.Scope) (AsyncClientImpl, error) {
+func NewAsyncClient(client Client, cfg Config, scope metrics.Scope) (AsyncClientImpl, error) {
 	readerWorkQueue, err := workqueue.NewIndexedWorkQueue("reader", NewReaderProcessor(client), cfg.ReaderWorkqueueConfig,
 		scope.NewSubScope("reader"))
 	if err != nil {

@@ -20,9 +20,8 @@ import (
 	stdlibapp "github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/database"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
 	"github.com/flyteorg/flyte/v2/flytestdlib/redis"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/runs"
@@ -75,7 +74,7 @@ func setupRuns(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	sc.DB = db
 
 	setMetricKeys()
-	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("runs:storage"))
+	dataStore, err := storage.NewDataStore(storage.GetConfig(), flytemetrics.NewScope("runs:storage"))
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
@@ -88,7 +87,7 @@ func setupActions(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	cfg := actionsconfig.GetConfig()
 	sc.Host = cfg.Server.Host
 	sc.Port = cfg.Server.Port
-	sc.Scope = promutils.NewScope("actions-service")
+	sc.Scope = flytemetrics.NewScope("actions-service")
 
 	if err := actionsk8s.InitScheme(); err != nil {
 		return fmt.Errorf("failed to initialize Kubernetes scheme: %w", err)
@@ -147,7 +146,7 @@ func setupCache(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	sc.DB = db
 
 	setMetricKeys()
-	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("cache-service"))
+	dataStore, err := storage.NewDataStore(storage.GetConfig(), flytemetrics.NewScope("cache-service"))
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
@@ -198,7 +197,7 @@ func setupDataproxy(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	sc.K8sConfig = k8sConfig
 
 	setMetricKeys()
-	dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("dataproxy-service"))
+	dataStore, err := storage.NewDataStore(storage.GetConfig(), flytemetrics.NewScope("dataproxy-service"))
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
@@ -258,7 +257,7 @@ func setupAll(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	}
 	sc.K8sClient = k8sClient
 	sc.K8sConfig = k8sConfig
-	sc.Scope = promutils.NewScope("flyte")
+	sc.Scope = flytemetrics.NewScope("flyte")
 
 	setMetricKeys()
 	dataStore, err := storage.NewDataStore(storage.GetConfig(), sc.Scope.NewSubScope("storage"))
@@ -295,7 +294,7 @@ func setupAll(ctx context.Context, sc *stdlibapp.SetupContext) error {
 }
 
 func setMetricKeys() {
-	labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+	flytemetrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

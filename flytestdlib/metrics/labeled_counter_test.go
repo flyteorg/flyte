@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"testing"
@@ -11,7 +11,7 @@ import (
 
 func TestLabeledCounter(t *testing.T) {
 	ctx, scope, reader := newMetricTest(t)
-	m := NewCounter("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
+	m := NewLabeledCounter("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
 	m.Inc(ctx)
 	m.Add(ctx, 2)
 	for _, m := range collectMetricPair(t, reader) {

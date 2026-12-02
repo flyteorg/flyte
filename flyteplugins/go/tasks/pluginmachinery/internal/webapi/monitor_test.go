@@ -16,7 +16,7 @@ import (
 	internalMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/internal/webapi/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
 	"github.com/flyteorg/flyte/v2/flytestdlib/autorefreshcache"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -46,7 +46,7 @@ func Test_monitor(t *testing.T) {
 				Action: autorefreshcache.Update,
 			},
 		}, nil
-	}, workqueue.DefaultTypedControllerRateLimiter[*autorefreshcache.Batch](), time.Second, 1, 10, promutils.NewTestScope())
+	}, workqueue.DefaultTypedControllerRateLimiter[*autorefreshcache.Batch](), time.Second, 1, 10, metrics.NewTestScope())
 	assert.NoError(t, err)
 
 	assert.NoError(t, cacheObj.Start(ctx))

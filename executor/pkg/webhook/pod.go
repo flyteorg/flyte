@@ -20,7 +20,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // secretsWebhookName is the MutatingWebhook name of the secrets mutator.
@@ -74,7 +74,7 @@ func WithSecretFetchers(fetchers ...secret.SecretFetcher) Option {
 
 // NewWebhook builds the secrets handler plus any extra handlers.
 func NewWebhook(ctx context.Context, cfg *webhookConfig.Config, podNamespace string, scheme *runtime.Scheme,
-	scope promutils.Scope, opts ...Option) (*Webhook, error) {
+	scope metrics.Scope, opts ...Option) (*Webhook, error) {
 
 	o := options{}
 	for _, opt := range opts {

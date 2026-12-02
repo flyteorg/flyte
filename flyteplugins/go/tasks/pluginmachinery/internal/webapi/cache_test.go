@@ -13,14 +13,14 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
 	"github.com/flyteorg/flyte/v2/flytestdlib/autorefreshcache"
 	cacheMocks "github.com/flyteorg/flyte/v2/flytestdlib/autorefreshcache/mocks"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func TestNewResourceCache(t *testing.T) {
 	t.Run("Simple", func(t *testing.T) {
 		c, err := NewResourceCache(context.Background(), "Cache1", &mocks.Client{}, webapi.CachingConfig{
 			Size: 10,
-		}, webapi.RateLimiterConfig{QPS: 1, Burst: 1}, promutils.NewTestScope())
+		}, webapi.RateLimiterConfig{QPS: 1, Burst: 1}, metrics.NewTestScope())
 		assert.NoError(t, err)
 		assert.NotNil(t, c)
 	})
@@ -28,7 +28,7 @@ func TestNewResourceCache(t *testing.T) {
 	t.Run("Error", func(t *testing.T) {
 		_, err := NewResourceCache(context.Background(), "Cache1", &mocks.Client{}, webapi.CachingConfig{},
 			webapi.RateLimiterConfig{},
-			promutils.NewTestScope())
+			metrics.NewTestScope())
 		assert.Error(t, err)
 	})
 }

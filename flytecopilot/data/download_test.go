@@ -12,14 +12,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
 func TestHandleBlobMultipart(t *testing.T) {
 	t.Run("Successful Query", func(t *testing.T) {
-		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		// Create one file at root level and another in a nested folder
@@ -72,7 +72,7 @@ func TestHandleBlobMultipart(t *testing.T) {
 	})
 
 	t.Run("Sibling Sharing The Prefix Is Not Downloaded", func(t *testing.T) {
-		mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 		s := storage.NewCompositeDataStore(mem.ReferenceConstructor, rawPrefixListStore{mem.ComposedProtobufStore})
 
@@ -109,7 +109,7 @@ func TestHandleBlobMultipart(t *testing.T) {
 	})
 
 	t.Run("No Items", func(t *testing.T) {
-		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		d := Downloader{store: s}
@@ -184,7 +184,7 @@ func TestHandleBlobMultipartListReturnsHTTPURLs(t *testing.T) {
 	defer srv.Close()
 
 	ctx := context.Background()
-	base, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	base, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	files := map[string]string{
 		"info.json":            `{"k": 31}`,
@@ -216,7 +216,7 @@ func TestHandleBlobMultipartListReturnsHTTPURLs(t *testing.T) {
 }
 
 func TestHandleBlobSinglePart(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	ref := storage.DataReference("mem://container/file")
 	err = s.WriteRaw(context.Background(), ref, 0, storage.Options{}, bytes.NewReader([]byte{}))
@@ -265,7 +265,7 @@ func collectionLit(lits ...*core.Literal) *core.Literal {
 }
 
 func TestNamedDirLayoutPreservesExtensions(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	d := Downloader{store: s, layout: core.DataLoadingConfig_NAMED_DIR}
 
@@ -294,7 +294,7 @@ func unionLit(value *core.Literal) *core.Literal {
 }
 
 func TestNamedDirLayoutStagesOptionalFileLikeFile(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	d := Downloader{store: s, layout: core.DataLoadingConfig_NAMED_DIR}
 
@@ -320,7 +320,7 @@ func TestNamedDirLayoutStagesOptionalFileLikeFile(t *testing.T) {
 }
 
 func TestNamedDirLayoutDedupesCollidingBasenames(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	d := Downloader{store: s, layout: core.DataLoadingConfig_NAMED_DIR}
 
@@ -344,7 +344,7 @@ func TestNamedDirLayoutDedupesCollidingBasenames(t *testing.T) {
 }
 
 func TestDirectLayoutIsUnchanged(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	d := Downloader{store: s} // layout defaults to DIRECT
 
@@ -371,7 +371,7 @@ func TestDirectLayoutIsUnchanged(t *testing.T) {
 }
 
 func TestHandleBlobHTTP(t *testing.T) {
-	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	d := Downloader{store: s}
 
@@ -404,7 +404,7 @@ func TestHandleBlobHTTP(t *testing.T) {
 
 func TestRecursiveDownload(t *testing.T) {
 	t.Run("OffloadedMetadataContainsCollectionOfStrings", func(t *testing.T) {
-		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		d := Downloader{store: s}
@@ -482,7 +482,7 @@ func TestRecursiveDownload(t *testing.T) {
 	})
 
 	t.Run("OffloadedMetadataContainsMapOfStringString", func(t *testing.T) {
-		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		s, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		d := Downloader{store: s}
@@ -653,7 +653,7 @@ func TestHandleBlobMultipartHTTPListingSkipsPrefixSibling(t *testing.T) {
 	// S3 lists by raw key prefix and reports items as https://<host>/<bucket>/<key>:
 	// the sibling ".../index_info.json" must still be left out.
 	ctx := context.Background()
-	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	for _, key := range []string{"sm/run-n0-0/index/part.bin", "sm/run-n0-0/index_info.json"} {
 		err = mem.WriteRaw(ctx, storage.DataReference("mem://container/"+key), 0, storage.Options{}, bytes.NewReader([]byte(key)))

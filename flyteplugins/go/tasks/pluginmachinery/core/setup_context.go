@@ -1,7 +1,7 @@
 package core
 
 import (
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // When a change is observed, the owning entity can be triggered for re-validation
@@ -16,7 +16,7 @@ type SetupContext interface {
 	// provides a k8s specific owner kind
 	OwnerKind() string
 	// a metrics scope to publish stats under
-	MetricsScope() promutils.Scope
+	MetricsScope() flytemetrics.Scope
 	// A kubernetes client to the bound cluster
 	KubeClient() KubeClient
 	// Returns a secret manager that can retrieve configured secrets for this plugin

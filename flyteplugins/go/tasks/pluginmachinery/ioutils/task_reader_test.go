@@ -10,8 +10,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -27,7 +26,7 @@ func TestLazyUploadingTaskReader_Happy(t *testing.T) {
 
 	ds, err := storage.NewDataStore(&storage.Config{
 		Type: storage.TypeMemory,
-	}, promutils.NewTestScope())
+	}, metrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ltr := NewLazyUploadingTaskReader(tr, dummyPath, ds)
@@ -80,7 +79,7 @@ func TestLazyUploadingTaskReader_TaskReadFailure(t *testing.T) {
 
 	ds, err := storage.NewDataStore(&storage.Config{
 		Type: storage.TypeMemory,
-	}, promutils.NewTestScope())
+	}, metrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ltr := NewLazyUploadingTaskReader(tr, dummyPath, ds)
@@ -99,5 +98,5 @@ func TestLazyUploadingTaskReader_TaskReadFailure(t *testing.T) {
 }
 
 func init() {
-	labeled.SetMetricKeys(contextutils.ExecIDKey)
+	metrics.SetMetricKeys(contextutils.ExecIDKey)
 }

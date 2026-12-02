@@ -6,13 +6,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
 func TestRemoteFileOutputWriter(t *testing.T) {
 	ctx := context.TODO()
-	memStore, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	memStore, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.Nil(t, err)
 
 	outputPrefix := storage.DataReference("output")

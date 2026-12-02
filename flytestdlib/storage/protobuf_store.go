@@ -11,18 +11,18 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
 type protoMetrics struct {
-	FetchLatency                 promutils.StopWatch
-	MarshalTime                  promutils.StopWatch
-	UnmarshalTime                promutils.StopWatch
-	MarshalFailure               promutils.Counter
-	UnmarshalFailure             promutils.Counter
-	WriteFailureUnrelatedToCache promutils.Counter
-	ReadFailureUnrelatedToCache  promutils.Counter
+	FetchLatency                 flytemetrics.StopWatch
+	MarshalTime                  flytemetrics.StopWatch
+	UnmarshalTime                flytemetrics.StopWatch
+	MarshalFailure               flytemetrics.Counter
+	UnmarshalFailure             flytemetrics.Counter
+	WriteFailureUnrelatedToCache flytemetrics.Counter
+	ReadFailureUnrelatedToCache  flytemetrics.Counter
 }
 
 // Implements ProtobufStore to marshal and unmarshal protobufs to/from a RawStore
@@ -86,7 +86,7 @@ func (s DefaultProtobufStore) WriteProtobuf(ctx context.Context, reference DataR
 	return nil
 }
 
-func newProtoMetrics(scope promutils.Scope) *protoMetrics {
+func newProtoMetrics(scope flytemetrics.Scope) *protoMetrics {
 	return &protoMetrics{
 		FetchLatency:                 scope.MustNewStopWatch("proto_fetch", "Time to read data before unmarshalling", time.Millisecond),
 		MarshalTime:                  scope.MustNewStopWatch("marshal", "Time incurred in marshalling data before writing", time.Millisecond),
@@ -98,7 +98,7 @@ func newProtoMetrics(scope promutils.Scope) *protoMetrics {
 	}
 }
 
-func NewDefaultProtobufStore(store RawStore, scope promutils.Scope) DefaultProtobufStore {
+func NewDefaultProtobufStore(store RawStore, scope flytemetrics.Scope) DefaultProtobufStore {
 	return NewDefaultProtobufStoreWithMetrics(store, newProtoMetrics(scope))
 }
 

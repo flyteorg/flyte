@@ -10,7 +10,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	core0 "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	mock "github.com/stretchr/testify/mock"
@@ -3122,19 +3122,19 @@ func (_c *SetupContext_KubeClient_Call) RunAndReturn(run func() core0.KubeClient
 }
 
 // MetricsScope provides a mock function for the type SetupContext
-func (_mock *SetupContext) MetricsScope() promutils.Scope {
+func (_mock *SetupContext) MetricsScope() metrics.Scope {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for MetricsScope")
 	}
 
-	var r0 promutils.Scope
-	if returnFunc, ok := ret.Get(0).(func() promutils.Scope); ok {
+	var r0 metrics.Scope
+	if returnFunc, ok := ret.Get(0).(func() metrics.Scope); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(promutils.Scope)
+			r0 = ret.Get(0).(metrics.Scope)
 		}
 	}
 	return r0
@@ -3157,12 +3157,12 @@ func (_c *SetupContext_MetricsScope_Call) Run(run func()) *SetupContext_MetricsS
 	return _c
 }
 
-func (_c *SetupContext_MetricsScope_Call) Return(scope promutils.Scope) *SetupContext_MetricsScope_Call {
+func (_c *SetupContext_MetricsScope_Call) Return(scope metrics.Scope) *SetupContext_MetricsScope_Call {
 	_c.Call.Return(scope)
 	return _c
 }
 
-func (_c *SetupContext_MetricsScope_Call) RunAndReturn(run func() promutils.Scope) *SetupContext_MetricsScope_Call {
+func (_c *SetupContext_MetricsScope_Call) RunAndReturn(run func() metrics.Scope) *SetupContext_MetricsScope_Call {
 	_c.Call.Return(run)
 	return _c
 }

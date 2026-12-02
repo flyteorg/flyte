@@ -13,7 +13,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secretmanager"
 	secretUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -170,13 +170,13 @@ func WithSecretFetchers(fetchers ...SecretFetcher) Option {
 
 // NewSecretsMutator creates a new SecretsMutator with all available plugins.
 // It is equivalent to NewSecretsMutatorWithOptions with no options.
-func NewSecretsMutator(ctx context.Context, cfg *config.Config, podNamespace string, scope promutils.Scope) (*SecretsPodMutator, error) {
+func NewSecretsMutator(ctx context.Context, cfg *config.Config, podNamespace string, scope metrics.Scope) (*SecretsPodMutator, error) {
 	return NewSecretsMutatorWithOptions(ctx, cfg, podNamespace, scope)
 }
 
 // NewSecretsMutatorWithOptions creates a new SecretsMutator with all available plugins.
 func NewSecretsMutatorWithOptions(
-	ctx context.Context, cfg *config.Config, podNamespace string, scope promutils.Scope, opts ...Option,
+	ctx context.Context, cfg *config.Config, podNamespace string, scope metrics.Scope, opts ...Option,
 ) (*SecretsPodMutator, error) {
 	o := mutatorOptions{}
 	for _, opt := range opts {

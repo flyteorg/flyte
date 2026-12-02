@@ -31,8 +31,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/tasklog"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/plugins"
@@ -1560,7 +1559,7 @@ func newPluginContext(pluginState k8s.PluginState) *k8smocks.PluginContext {
 }
 
 func init() {
-	labeled.SetMetricKeys(contextutils.NamespaceKey)
+	metrics.SetMetricKeys(contextutils.NamespaceKey)
 
 	f := defaultConfig
 	f.Logs = logs.LogConfig{
@@ -2299,7 +2298,7 @@ func rayPluginContext(pluginState k8s.PluginState) *k8smocks.PluginContext {
 // non-nil errorDoc is written to the task's error.pb path so GetTaskPhase can read it back; a nil
 // errorDoc leaves the store empty, modeling a task that produced no error file.
 func wireErrorFile(pluginCtx *k8smocks.PluginContext, errorDoc *core.ErrorDocument) {
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	if err != nil {
 		panic(err)
 	}

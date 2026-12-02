@@ -1,12 +1,8 @@
 package metrics
 
-import (
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-)
-
 type SuccessAndFailureCounter struct {
-	success promutils.Counter
-	failure promutils.Counter
+	success Counter
+	failure Counter
 }
 
 func (c SuccessAndFailureCounter) Inc(err *error) {
@@ -17,7 +13,7 @@ func (c SuccessAndFailureCounter) Inc(err *error) {
 	}
 }
 
-func NewSuccessAndFailureCounter(scope promutils.Scope) SuccessAndFailureCounter {
+func NewSuccessAndFailureCounter(scope Scope) SuccessAndFailureCounter {
 	return SuccessAndFailureCounter{
 		success: scope.MustNewCounter("success", "Number of successful events handled"),
 		failure: scope.MustNewCounter("failure", "Number of failed events handled"),
@@ -25,8 +21,8 @@ func NewSuccessAndFailureCounter(scope promutils.Scope) SuccessAndFailureCounter
 }
 
 type SuccessAndFailureCounterVec struct {
-	success *promutils.CounterVec
-	failure *promutils.CounterVec
+	success *CounterVec
+	failure *CounterVec
 }
 
 func (c SuccessAndFailureCounterVec) Inc(err *error, labels map[string]string) {
@@ -37,7 +33,7 @@ func (c SuccessAndFailureCounterVec) Inc(err *error, labels map[string]string) {
 	}
 }
 
-func NewSuccessAndFailureCounterVec(scope promutils.Scope, labels ...string) SuccessAndFailureCounterVec {
+func NewSuccessAndFailureCounterVec(scope Scope, labels ...string) SuccessAndFailureCounterVec {
 	return SuccessAndFailureCounterVec{
 		success: scope.MustNewCounterVec("success", "Number of successful events handled", labels...),
 		failure: scope.MustNewCounterVec("failure", "Number of failed events handled", labels...),

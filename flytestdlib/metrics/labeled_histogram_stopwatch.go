@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"context"
@@ -7,18 +7,17 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
-type HistogramStopWatch struct {
-	*promutils.HistogramStopWatchVec
-	promutils.HistogramStopWatch
+type LabeledHistogramStopWatch struct {
+	*HistogramStopWatchVec
+	HistogramStopWatch
 
 	labels []contextutils.Key
 }
 
-// Start creates a new Instance of the HistogramStopWatch called a Timer that is closeable/stoppable.
-func (c HistogramStopWatch) Start(ctx context.Context) Timer {
+// Start creates a new Instance of the LabeledHistogramStopWatch called a StoppableTimer that is closeable/stoppable.
+func (c LabeledHistogramStopWatch) Start(ctx context.Context) StoppableTimer {
 	w, err := c.GetMetricWith(contextutils.Values(ctx, c.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -29,7 +28,7 @@ func (c HistogramStopWatch) Start(ctx context.Context) Timer {
 	}
 
 	return timer{
-		Timers: []Timer{
+		Timers: []StoppableTimer{
 			w.Start(),
 			c.HistogramStopWatch.Start(),
 		},
@@ -37,8 +36,8 @@ func (c HistogramStopWatch) Start(ctx context.Context) Timer {
 }
 
 // Observe observes specified duration between the start and end time. The data point will be labeled with values from context.
-// See labeled.SetMetricsKeys for information about how to configure that.
-func (c HistogramStopWatch) Observe(ctx context.Context, start, end time.Time) {
+// See SetMetricKeys for information about how to configure that.
+func (c LabeledHistogramStopWatch) Observe(ctx context.Context, start, end time.Time) {
 	w, err := c.GetMetricWith(contextutils.Values(ctx, c.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -50,25 +49,25 @@ func (c HistogramStopWatch) Observe(ctx context.Context, start, end time.Time) {
 	}
 }
 
-// Time observes the elapsed duration since the creation of the timer. The timer is created using a StopWatch.
-// The data point will be labeled with values from context. See labeled.SetMetricsKeys for information about to
+// Time observes the elapsed duration since the creation of the timer. The timer is created using a LabeledStopWatch.
+// The data point will be labeled with values from context. See SetMetricKeys for information about to
 // configure that.
-func (c HistogramStopWatch) Time(ctx context.Context, f func()) {
+func (c LabeledHistogramStopWatch) Time(ctx context.Context, f func()) {
 	t := c.Start(ctx)
 	f()
 	t.Stop()
 }
 
-// NewHistogramStopWatch creates a new labeled HistogramStopWatch. Label keys must be set before instantiating a counter. See labeled.SetMetricsKeys
+// NewLabeledHistogramStopWatch creates a new labeled LabeledHistogramStopWatch. Label keys must be set before instantiating a counter. See SetMetricKeys
 // for information about how to configure that.
-func NewHistogramStopWatch(name, description string, scope promutils.Scope, opts ...MetricOption) HistogramStopWatch {
+func NewLabeledHistogramStopWatch(name, description string, scope Scope, opts ...MetricOption) LabeledHistogramStopWatch {
 	if len(metricKeys) == 0 {
 		panic(ErrNeverSet)
 	}
 
-	sw := HistogramStopWatch{}
+	sw := LabeledHistogramStopWatch{}
 
-	name = promutils.SanitizeMetricName(name)
+	name = SanitizeMetricName(name)
 	for _, opt := range opts {
 		if _, emitUnableMetric := opt.(EmitUnlabeledMetricOption); emitUnableMetric {
 			sw.HistogramStopWatch = scope.MustNewHistogramStopWatch(GetUnlabeledMetricName(name), description)

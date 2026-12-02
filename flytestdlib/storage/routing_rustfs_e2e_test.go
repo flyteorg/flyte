@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // TestRoutingStore_RustFSLazyDial is a devbox e2e test for the multi-scheme DataStore. It
@@ -54,7 +54,7 @@ func TestRoutingStore_RustFSLazyDial(t *testing.T) {
 		},
 	}
 
-	ds, err := NewDataStore(cfg, promutils.NewTestScope())
+	ds, err := NewDataStore(cfg, flytemetrics.NewTestScope())
 	require.NoError(t, err)
 
 	ctx := context.Background()

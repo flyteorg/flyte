@@ -14,7 +14,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secretmanager"
 	stdlibCache "github.com/flyteorg/flyte/v2/flytestdlib/cache"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -32,7 +32,7 @@ func newSecretsInjector(
 	podNamespace string,
 	limitNamespace string,
 	extraFetchers []SecretFetcher,
-	scope promutils.Scope,
+	scope metrics.Scope,
 ) (SecretsInjector, error) {
 	switch secretManagerType {
 	case config.SecretManagerTypeGlobal:

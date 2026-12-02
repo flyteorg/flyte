@@ -12,18 +12,18 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
 const neverExpire = 0
 
 // TODO Freecache has bunch of metrics it calculates. Lets write a prom collector to publish these metrics
 type cacheMetrics struct {
-	CacheHit        promutils.Counter
-	CacheMiss       promutils.Counter
-	CacheWriteError promutils.Counter
-	FetchLatency    promutils.StopWatch
+	CacheHit        flytemetrics.Counter
+	CacheMiss       flytemetrics.Counter
+	CacheWriteError flytemetrics.Counter
+	FetchLatency    flytemetrics.StopWatch
 }
 
 type cachedRawStore struct {
@@ -120,7 +120,7 @@ func (s *cachedRawStore) Delete(ctx context.Context, reference DataReference) er
 	return s.RawStore.Delete(ctx, reference)
 }
 
-func newCacheMetrics(scope promutils.Scope) *cacheMetrics {
+func newCacheMetrics(scope flytemetrics.Scope) *cacheMetrics {
 	return &cacheMetrics{
 		FetchLatency:    scope.MustNewStopWatch("remote_fetch", "Total Time to read from remote metastore", time.Millisecond),
 		CacheHit:        scope.MustNewCounter("cache_hit", "Number of times metadata was found in cache"),

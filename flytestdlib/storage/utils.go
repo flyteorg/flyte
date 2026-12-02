@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	stdErrs "github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/stow"
 )
 
@@ -75,7 +75,7 @@ func MergeMaps(dst map[string]string, src ...map[string]string) {
 	}
 }
 
-func incFailureCounterForError(ctx context.Context, counter labeled.Counter, err error) {
+func incFailureCounterForError(ctx context.Context, counter flytemetrics.LabeledCounter, err error) {
 	errCode, found := stdErrs.GetErrorCode(err)
 	if found {
 		counter.Inc(context.WithValue(ctx, FailureTypeLabel, errCode))

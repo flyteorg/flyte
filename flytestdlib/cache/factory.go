@@ -24,7 +24,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	redisconfig "github.com/flyteorg/flyte/v2/flytestdlib/redis"
 )
 
@@ -45,7 +45,7 @@ func (f Factory) Type() Type {
 type SecretManager = redisconfig.SecretManager
 
 // NewRedisClient initializes a new redis client with the given options.
-func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretManager, scope promutils.Scope) (redis.UniversalClient, error) {
+func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretManager, scope flytemetrics.Scope) (redis.UniversalClient, error) {
 	redisClient, err := cfg.NewClient(ctx, redisconfig.WithSecretManager(secretManager), redisconfig.WithMeterProvider(otel.GetMeterProvider()))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get redis options: %w", err)
@@ -58,7 +58,7 @@ func NewRedisClient(ctx context.Context, cfg RedisOptions, secretManager SecretM
 }
 
 // NewFactory initializes a new cache factory that should be used whenever typed caches are created.
-func NewFactory(ctx context.Context, c *Config, secretManager SecretManager, scope promutils.Scope) (Factory, error) {
+func NewFactory(ctx context.Context, c *Config, secretManager SecretManager, scope flytemetrics.Scope) (Factory, error) {
 	f := Factory{
 		cfg: c,
 		inMemoryCache: freecacheStore.NewFreecache(freecache.NewCache(
@@ -83,7 +83,7 @@ func NewFactory(ctx context.Context, c *Config, secretManager SecretManager, sco
 }
 
 // New creates a new cache with the given name and load function.
-func (f Factory) New[T any](name string, cacheType Type, loadFunc cache.LoadFunction[T], scope promutils.Scope) (cache.CacheInterface[T], error) {
+func (f Factory) New[T any](name string, cacheType Type, loadFunc cache.LoadFunction[T], scope flytemetrics.Scope) (cache.CacheInterface[T], error) {
 	scope = scope.NewSubScope(name)
 	var cacheManager cache.CacheInterface[any]
 	inMemoryStoreCache := cache.New[any](f.inMemoryCache)
@@ -117,7 +117,7 @@ func (f Factory) New[T any](name string, cacheType Type, loadFunc cache.LoadFunc
 type cacheStats struct {
 	mu     sync.Mutex
 	name   string
-	values *promutils.GaugeVec
+	values *flytemetrics.GaugeVec
 }
 
 func (c *cacheStats) RecordFromCodec(codec codec.CodecInterface) {

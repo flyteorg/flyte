@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func TestSecretInformerNamespaces(t *testing.T) {
@@ -99,14 +99,14 @@ func TestNewSecretsMutatorWithOptions(t *testing.T) {
 	// an API server.
 	cfg := &config.Config{SecretManagerTypes: []config.SecretManagerType{config.SecretManagerTypeK8s}}
 
-	m, err := NewSecretsMutatorWithOptions(context.Background(), cfg, "flyte", promutils.NewTestScope(),
+	m, err := NewSecretsMutatorWithOptions(context.Background(), cfg, "flyte", metrics.NewTestScope(),
 		WithLimitNamespace("tasks"))
 	require.NoError(t, err)
 	assert.Equal(t,
 		[]config.SecretManagerType{config.SecretManagerTypeGlobal, config.SecretManagerTypeK8s},
 		m.enabledSecretManagerTypes)
 
-	legacy, err := NewSecretsMutator(context.Background(), cfg, "flyte", promutils.NewTestScope())
+	legacy, err := NewSecretsMutator(context.Background(), cfg, "flyte", metrics.NewTestScope())
 	require.NoError(t, err)
 	assert.Equal(t, m.enabledSecretManagerTypes, legacy.enabledSecretManagerTypes)
 

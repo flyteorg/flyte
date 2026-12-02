@@ -9,7 +9,7 @@ import (
 	"k8s.io/client-go/util/workqueue"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 type ExampleItemStatus string
@@ -91,7 +91,7 @@ func ExampleNewAutoRefreshCache() {
 	// since cache refreshes itself asynchronously, it may not notice that an object has been deleted immediately,
 	// so users of the cache should have the delete logic aware of this shortcoming (eg. not-exists may be a valid
 	// error during removal if based on status in cache).
-	cache, err := NewAutoRefreshCache("my-cache", syncItemCb, rateLimiter, resyncPeriod, 10, 100, promutils.NewTestScope())
+	cache, err := NewAutoRefreshCache("my-cache", syncItemCb, rateLimiter, resyncPeriod, 10, 100, flytemetrics.NewTestScope())
 	if err != nil {
 		panic(err)
 	}

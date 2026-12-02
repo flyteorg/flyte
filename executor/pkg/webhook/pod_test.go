@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func newTestWebhook(t *testing.T, cfg *webhookConfig.Config, opts ...Option) *Webhook {
@@ -27,7 +27,7 @@ func newTestWebhook(t *testing.T, cfg *webhookConfig.Config, opts ...Option) *We
 	if cfg.ServicePort == 0 {
 		cfg.ServicePort = 443
 	}
-	w, err := NewWebhook(context.Background(), cfg, "flyte", clientgoscheme.Scheme, promutils.NewTestScope(), opts...)
+	w, err := NewWebhook(context.Background(), cfg, "flyte", clientgoscheme.Scheme, metrics.NewTestScope(), opts...)
 	require.NoError(t, err)
 	return w
 }
@@ -138,7 +138,7 @@ func TestCustomHandlerNameAndDuplicatePaths(t *testing.T) {
 	assert.Equal(t, "managed-image-webhook.example.com", mutateConfig.Webhooks[1].Name)
 
 	cfg := &webhookConfig.Config{CertDir: t.TempDir()}
-	_, err = NewWebhook(context.Background(), cfg, "flyte", clientgoscheme.Scheme, promutils.NewTestScope(),
+	_, err = NewWebhook(context.Background(), cfg, "flyte", clientgoscheme.Scheme, metrics.NewTestScope(),
 		WithPodMutators(labelPod{id: "a"}, labelPod{id: "a"}))
 	assert.ErrorContains(t, err, "duplicate path")
 }

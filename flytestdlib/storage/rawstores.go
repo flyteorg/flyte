@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 type dataStoreCreateFn func(ctx context.Context, cfg *Config, metrics *dataStoreMetrics) (RawStore, error)
@@ -78,7 +78,7 @@ type dataStoreMetrics struct {
 }
 
 // newDataStoreMetrics initialises all metrics required for DataStore
-func newDataStoreMetrics(scope promutils.Scope) *dataStoreMetrics {
+func newDataStoreMetrics(scope flytemetrics.Scope) *dataStoreMetrics {
 	return &dataStoreMetrics{
 		cacheMetrics: newCacheMetrics(scope),
 		protoMetrics: newProtoMetrics(scope),
@@ -88,12 +88,12 @@ func newDataStoreMetrics(scope promutils.Scope) *dataStoreMetrics {
 }
 
 // NewDataStore creates a new Data Store with the supplied config.
-func NewDataStore(cfg *Config, scope promutils.Scope) (s *DataStore, err error) {
+func NewDataStore(cfg *Config, scope flytemetrics.Scope) (s *DataStore, err error) {
 	return NewDataStoreWithContext(context.Background(), cfg, scope)
 }
 
 // NewDataStoreWithContext creates a new Data Store with the supplied config and context.
-func NewDataStoreWithContext(ctx context.Context, cfg *Config, scope promutils.Scope) (s *DataStore, err error) {
+func NewDataStoreWithContext(ctx context.Context, cfg *Config, scope flytemetrics.Scope) (s *DataStore, err error) {
 	ds := &DataStore{metrics: newDataStoreMetrics(scope)}
 	return ds, ds.RefreshConfig(ctx, cfg)
 }

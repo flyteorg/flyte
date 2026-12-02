@@ -7,8 +7,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	flyteMetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // A hook that adds metrics around redis operations.
@@ -18,7 +17,7 @@ import (
 //	redisClient := redis.NewClient(...)
 //	redisClient.AddHook(NewRedisInstrumentationHook(scope.NewSubScope("redis_client")))
 type RedisInstrumentationHook struct {
-	operation flyteMetrics.Operation
+	operation flytemetrics.Operation
 }
 
 func (hook RedisInstrumentationHook) DialHook(next redis.DialHook) redis.DialHook {
@@ -42,7 +41,7 @@ func (hook RedisInstrumentationHook) ProcessPipelineHook(next redis.ProcessPipel
 	}
 }
 
-func stopRedisTimer(ctx context.Context, timer flyteMetrics.OperationTimer, command string, err *error) {
+func stopRedisTimer(ctx context.Context, timer flytemetrics.OperationTimer, command string, err *error) {
 	realError := *err
 	if *err == redis.Nil {
 		realError = nil
@@ -55,8 +54,8 @@ func stopRedisTimer(ctx context.Context, timer flyteMetrics.OperationTimer, comm
 	timer.Stop(&realError)
 }
 
-func NewRedisInstrumentationHook(scope promutils.Scope) *RedisInstrumentationHook {
+func NewRedisInstrumentationHook(scope flytemetrics.Scope) *RedisInstrumentationHook {
 	return &RedisInstrumentationHook{
-		operation: flyteMetrics.NewOperationHistogram(scope),
+		operation: flytemetrics.NewOperationHistogram(scope),
 	}
 }

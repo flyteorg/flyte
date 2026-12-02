@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // newRoutingDataStore builds a DataStore whose primary backend is the in-memory store and whose
@@ -23,7 +23,7 @@ func newRoutingDataStore(t *testing.T) (*DataStore, *miniredis.Miniredis) {
 	ds, err := NewDataStore(&Config{
 		Type:  TypeMemory,
 		Redis: RedisConfig{Addr: mr.Addr()},
-	}, promutils.NewTestScope())
+	}, flytemetrics.NewTestScope())
 	require.NoError(t, err)
 	return ds, mr
 }
@@ -84,7 +84,7 @@ func TestRoutingStore_BaseContainerIsPrimaryStore(t *testing.T) {
 // from the host portion of the reference itself and "just works".
 func TestRoutingStore_RedisDialsReferenceHostWithoutAddr(t *testing.T) {
 	mr := miniredis.RunT(t)
-	ds, err := NewDataStore(&Config{Type: TypeMemory}, promutils.NewTestScope())
+	ds, err := NewDataStore(&Config{Type: TypeMemory}, flytemetrics.NewTestScope())
 	require.NoError(t, err)
 
 	ref := DataReference(fmt.Sprintf("redis://%s/meta/inputs.pb", mr.Addr()))

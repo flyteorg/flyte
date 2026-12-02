@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"testing"
@@ -18,7 +18,7 @@ func (f *fakeTimer) Stop() float64 {
 func TestTimerStop(t *testing.T) {
 	ft := &fakeTimer{}
 	tim := timer{
-		Timers: []Timer{
+		Timers: []StoppableTimer{
 			ft, ft, ft,
 		},
 	}

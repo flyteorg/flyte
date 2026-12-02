@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func newTestRedisStore(t *testing.T) (RawStore, *miniredis.Miniredis) {
@@ -225,7 +225,7 @@ func TestRedisStore_CreateSignedURLUnsupported(t *testing.T) {
 func TestRedisStore_ThroughDataStore(t *testing.T) {
 	// End to end through NewDataStore: type selection, reference construction, copy and raw IO.
 	mr := miniredis.RunT(t)
-	testScope := promutils.NewTestScope()
+	testScope := flytemetrics.NewTestScope()
 	ds, err := NewDataStore(&Config{
 		Type:  TypeRedis,
 		Redis: RedisConfig{Addr: mr.Addr()},

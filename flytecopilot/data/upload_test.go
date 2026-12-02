@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -47,7 +47,7 @@ func TestUploader_RecursiveUpload(t *testing.T) {
 		assert.NoError(t, os.WriteFile(path.Join(tmpDir, "x"), data, os.ModePerm)) // #nosec G306
 		fmt.Printf("Written to %s ", path.Join(tmpDir, "x"))
 
-		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		outputRef := storage.DataReference("output")
@@ -104,7 +104,7 @@ func TestUploader_RecursiveUpload(t *testing.T) {
 			},
 		}
 
-		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 		assert.NoError(t, err)
 
 		outputRef := storage.DataReference("output")
@@ -180,7 +180,7 @@ func TestUploader_RecursiveUpload_BoundsConcurrentFileUploads(t *testing.T) {
 		}
 	}
 
-	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	counter := &countingRawStore{ComposedProtobufStore: mem.ComposedProtobufStore}
 	store := storage.NewCompositeDataStore(mem.ReferenceConstructor, counter)
@@ -231,7 +231,7 @@ func TestUploader_RecursiveUpload_ContainerErrorDocument(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NoError(t, os.WriteFile(path.Join(tmpDir, "error"), raw, os.ModePerm)) // #nosec G306
 
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	u := NewUploader(context.TODO(), store, core.DataLoadingConfig_JSON, core.IOStrategy_UPLOAD_ON_EXIT, "error")
 
@@ -264,7 +264,7 @@ func TestUploader_RecursiveUpload_ContainerErrorDocumentFromAnotherEncoder(t *te
 	raw = protowire.AppendBytes(raw, containerError)
 	assert.NoError(t, os.WriteFile(path.Join(tmpDir, "error"), raw, os.ModePerm)) // #nosec G306
 
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	u := NewUploader(context.TODO(), store, core.DataLoadingConfig_JSON, core.IOStrategy_UPLOAD_ON_EXIT, "error")
 
@@ -289,7 +289,7 @@ func TestUploader_RecursiveUpload_ContainerErrorMessage(t *testing.T) {
 
 	assert.NoError(t, os.WriteFile(path.Join(tmpDir, "error"), []byte("failed"), os.ModePerm)) // #nosec G306
 
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	u := NewUploader(context.TODO(), store, core.DataLoadingConfig_JSON, core.IOStrategy_UPLOAD_ON_EXIT, "error")
 

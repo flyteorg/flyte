@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/stow"
 	"github.com/flyteorg/stow/azure"
 	"github.com/flyteorg/stow/google"
@@ -484,7 +484,7 @@ func TestStowStore_List(t *testing.T) {
 }
 
 func TestNewLocalStore(t *testing.T) {
-	labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+	flytemetrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
 	t.Run("Valid config", func(t *testing.T) {
 		store, err := newStowRawStore(context.TODO(), &Config{
 			Stow: StowConfig{
@@ -727,7 +727,7 @@ func TestLoadContainer(t *testing.T) {
 }
 
 func TestStowStore_WriteRaw(t *testing.T) {
-	labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+	flytemetrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
 	const container = "container"
 	fn := fQNFn["s3"]
 	// newStore returns a store whose configured container fails every Put with putErr, and the

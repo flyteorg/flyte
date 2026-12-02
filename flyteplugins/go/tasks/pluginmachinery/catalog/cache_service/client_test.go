@@ -17,8 +17,7 @@ import (
 	ioMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
 	contextutils "github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	mem "github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	cacheservicepb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/cacheservice"
 	cacheservicev2 "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/cacheservice/v2"
@@ -27,7 +26,7 @@ import (
 )
 
 func init() {
-	labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+	metrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
 }
 
 type stubCacheService struct {
@@ -268,7 +267,7 @@ func newTestDataStore(t *testing.T) *mem.DataStore {
 
 	store, err := mem.NewDataStore(&mem.Config{
 		Type: mem.TypeMemory,
-	}, promutils.NewTestScope())
+	}, metrics.NewTestScope())
 	require.NoError(t, err)
 	return store
 }

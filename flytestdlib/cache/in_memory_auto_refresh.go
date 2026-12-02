@@ -15,20 +15,20 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 type metrics struct {
-	SyncErrors  promutils.Counter
-	Evictions   promutils.Counter
-	SyncLatency promutils.StopWatch
-	CacheHit    promutils.Counter
-	CacheMiss   promutils.Counter
-	Size        promutils.Gauge
-	scope       promutils.Scope
+	SyncErrors  flytemetrics.Counter
+	Evictions   flytemetrics.Counter
+	SyncLatency flytemetrics.StopWatch
+	CacheHit    flytemetrics.Counter
+	CacheMiss   flytemetrics.Counter
+	Size        flytemetrics.Gauge
+	scope       flytemetrics.Scope
 }
 
-func newMetrics(scope promutils.Scope) metrics {
+func newMetrics(scope flytemetrics.Scope) metrics {
 	return metrics{
 		SyncErrors:  scope.MustNewCounter("sync_errors", "Counter for sync errors."),
 		Evictions:   scope.MustNewCounter("lru_evictions", "Counter for evictions from LRU."),
@@ -40,7 +40,7 @@ func newMetrics(scope promutils.Scope) metrics {
 	}
 }
 
-func getEvictionFunction(counter promutils.Counter) func(key interface{}, value interface{}) {
+func getEvictionFunction(counter flytemetrics.Counter) func(key interface{}, value interface{}) {
 	return func(_ interface{}, _ interface{}) {
 		counter.Inc()
 	}
@@ -123,7 +123,7 @@ func NewInMemoryAutoRefresh(
 	resyncPeriod time.Duration,
 	parallelizm uint,
 	size uint,
-	scope promutils.Scope,
+	scope flytemetrics.Scope,
 	options ...Option,
 ) (*InMemoryAutoRefresh, error) {
 	opts := defaultOptions()
@@ -404,13 +404,13 @@ func (w *InMemoryAutoRefresh) inProcessing(key interface{}) bool {
 
 // Instantiates a new AutoRefresh Cache that syncs items in batches.
 func NewAutoRefreshBatchedCache(name string, createBatches CreateBatchesFunc, syncCb SyncFunc, syncRateLimiter workqueue.TypedRateLimiter[*Batch],
-	resyncPeriod time.Duration, parallelizm, size uint, scope promutils.Scope) (AutoRefresh, error) {
+	resyncPeriod time.Duration, parallelizm, size uint, scope flytemetrics.Scope) (AutoRefresh, error) {
 	return NewInMemoryAutoRefresh(name, syncCb, syncRateLimiter, resyncPeriod, parallelizm, size, scope, WithCreateBatchesFunc(createBatches))
 }
 
 // Instantiates a new AutoRefresh Cache that syncs items periodically.
 func NewAutoRefreshCache(name string, syncCb SyncFunc, syncRateLimiter workqueue.TypedRateLimiter[*Batch], resyncPeriod time.Duration,
-	parallelizm, size uint, scope promutils.Scope) (AutoRefresh, error) {
+	parallelizm, size uint, scope flytemetrics.Scope) (AutoRefresh, error) {
 	return NewAutoRefreshBatchedCache(name, SingleItemBatches, syncCb, syncRateLimiter, resyncPeriod, parallelizm, size, scope)
 }
 

@@ -5,13 +5,11 @@ import (
 	"time"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
 )
 
 type APITimer struct {
-	Success labeled.Timer
-	Failure labeled.Timer
+	Success StoppableTimer
+	Failure StoppableTimer
 }
 
 func (a APITimer) Stop(err *error) {
@@ -23,8 +21,8 @@ func (a APITimer) Stop(err *error) {
 }
 
 type API struct {
-	Success labeled.StopWatch
-	Failure labeled.StopWatch
+	Success LabeledStopWatch
+	Failure LabeledStopWatch
 }
 
 func (a API) Start(ctx context.Context) APITimer {
@@ -36,8 +34,8 @@ func (a API) Start(ctx context.Context) APITimer {
 
 type OperationTimer struct {
 	Start   time.Time
-	Success promutils.Observer
-	Failure promutils.Observer
+	Success Observer
+	Failure Observer
 }
 
 func (o OperationTimer) Stop(err *error) {
@@ -50,8 +48,8 @@ func (o OperationTimer) Stop(err *error) {
 }
 
 type Operation struct {
-	Success *promutils.HistogramVec
-	Failure *promutils.HistogramVec
+	Success *HistogramVec
+	Failure *HistogramVec
 }
 
 func (o Operation) Start(values ...string) OperationTimer {
@@ -72,17 +70,17 @@ type CRUD struct {
 	Count    API
 }
 
-func NewAPI(scope promutils.Scope) API {
+func NewAPI(scope Scope) API {
 	return API{
-		Success: labeled.NewStopWatch("success", "api succeeded", time.Millisecond, scope),
-		Failure: labeled.NewStopWatch("failure", "api failed", time.Millisecond, scope),
+		Success: NewLabeledStopWatch("success", "api succeeded", time.Millisecond, scope),
+		Failure: NewLabeledStopWatch("failure", "api failed", time.Millisecond, scope),
 	}
 }
 
 // NewOperationHistogram creates 2 histogram metrics for tracking success & failure durations.
 //
 // The resulting operations requires len(labels) + 1 labels, where the last label is the respective "operation".
-func NewOperationHistogram(scope promutils.Scope, labels ...string) Operation {
+func NewOperationHistogram(scope Scope, labels ...string) Operation {
 	labelSlice := append(labels, "operation")
 	return Operation{
 		Success: scope.MustNewHistogramVec("success", "operation succeeded", labelSlice...),
@@ -90,7 +88,7 @@ func NewOperationHistogram(scope promutils.Scope, labels ...string) Operation {
 	}
 }
 
-func NewCRUD(scope promutils.Scope) CRUD {
+func NewCRUD(scope Scope) CRUD {
 	return CRUD{
 		Create:   NewAPI(scope.NewSubScope("create")),
 		Read:     NewAPI(scope.NewSubScope("read")),

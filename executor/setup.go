@@ -39,8 +39,8 @@ import (
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	connectorplugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/plugins/webapi/connector"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect"
@@ -188,7 +188,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return nil
 	})
 
-	executorScope := promutils.NewScopeWithProvider("executor", otelutils.GetMeterProvider(otelServiceName))
+	executorScope := flytemetrics.NewScopeWithProvider("executor", otelutils.GetMeterProvider(otelServiceName))
 
 	podMutator, err := webhookPkg.Setup(ctx, kubeClient, wCfg, podNamespace, executorScope.NewSubScope("webhook"), mgr)
 	if err != nil {

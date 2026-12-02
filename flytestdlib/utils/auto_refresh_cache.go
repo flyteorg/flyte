@@ -8,7 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // AutoRefreshCache with regular GetOrCreate and Delete along with background asynchronous refresh. Caller provides
@@ -52,7 +52,7 @@ const (
 type CacheSyncItem func(ctx context.Context, obj CacheItem) (
 	newItem CacheItem, result CacheSyncAction, err error)
 
-func getEvictionFunction(counter promutils.Counter) func(key interface{}, value interface{}) {
+func getEvictionFunction(counter metrics.Counter) func(key interface{}, value interface{}) {
 	return func(_ interface{}, _ interface{}) {
 		counter.Inc()
 	}
@@ -60,7 +60,7 @@ func getEvictionFunction(counter promutils.Counter) func(key interface{}, value 
 
 // Deprecated: This utility is deprecated, it has been refactored and moved into `cache` package.
 func NewAutoRefreshCache(syncCb CacheSyncItem, syncRateLimiter RateLimiter, resyncPeriod time.Duration,
-	size int, scope promutils.Scope) (AutoRefreshCache, error) {
+	size int, scope metrics.Scope) (AutoRefreshCache, error) {
 
 	// If a scope is specified, we'll add a function to log a metric when an object gets evicted
 	var evictionFunction func(key interface{}, value interface{})
@@ -95,7 +95,7 @@ type autoRefreshCache struct {
 	lruMap          *lru.Cache
 	syncRateLimiter RateLimiter
 	resyncPeriod    time.Duration
-	scope           promutils.Scope
+	scope           metrics.Scope
 }
 
 func (w *autoRefreshCache) Start(ctx context.Context) {

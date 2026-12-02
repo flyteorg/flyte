@@ -15,12 +15,11 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func init() {
-	labeled.SetMetricKeys(contextutils.NamespaceKey)
+	flytemetrics.SetMetricKeys(contextutils.NamespaceKey)
 }
 
 func newPluginWithProperties(properties webapi.PluginConfig) *mocks.AsyncPlugin {
@@ -31,7 +30,7 @@ func newPluginWithProperties(properties webapi.PluginConfig) *mocks.AsyncPlugin 
 
 func Test_allocateToken(t *testing.T) {
 	ctx := context.Background()
-	metrics := newMetrics(promutils.NewTestScope())
+	metrics := newMetrics(flytemetrics.NewTestScope())
 
 	tNow := time.Now()
 	clck := testing2.NewFakeClock(tNow)
@@ -112,7 +111,7 @@ func Test_allocateToken(t *testing.T) {
 
 func Test_releaseToken(t *testing.T) {
 	ctx := context.Background()
-	metrics := newMetrics(promutils.NewTestScope())
+	metrics := newMetrics(flytemetrics.NewTestScope())
 
 	clck := testing2.NewFakeClock(time.Now())
 

@@ -53,7 +53,7 @@ This library consists of:
 
   Starts an http server that serves /metrics (exposes prometheus metrics), /healthcheck and /version endpoints.
 
-- promutils
+- metrics
 
   Creates OpenTelemetry counters, gauges, and histograms scoped per component. Former summaries and stopwatches export histogram observations through the configured meter provider.
 

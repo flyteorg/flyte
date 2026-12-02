@@ -1,8 +1,7 @@
-package labeled
+package metrics
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -10,11 +9,10 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 )
 
-func TestLabeledHistogramStopWatch(t *testing.T) {
+func TestLabeledSummary(t *testing.T) {
 	ctx, scope, reader := newMetricTest(t)
-	m := NewHistogramStopWatch("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
-	now := time.Now()
-	m.Observe(ctx, now, now.Add(3*time.Second))
+	m := NewLabeledSummary("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
+	m.Observe(ctx, 3)
 	for _, m := range collectMetricPair(t, reader) {
 		points := m.Data.(metricdata.Histogram[float64]).DataPoints
 		require.Len(t, points, 1)

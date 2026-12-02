@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"context"
@@ -7,20 +7,19 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
-type StopWatch struct {
-	*promutils.StopWatchVec
+type LabeledStopWatch struct {
+	*StopWatchVec
 
 	// Optional aggregate across all attribute values.
-	promutils.StopWatch
+	StopWatch
 
 	labels []contextutils.Key
 }
 
-// Start creates a new Instance of the StopWatch called a Timer that is closeable/stoppable.
-func (c StopWatch) Start(ctx context.Context) Timer {
+// Start creates a new Instance of the LabeledStopWatch called a StoppableTimer that is closeable/stoppable.
+func (c LabeledStopWatch) Start(ctx context.Context) StoppableTimer {
 	w, err := c.GetMetricWith(contextutils.Values(ctx, c.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -31,7 +30,7 @@ func (c StopWatch) Start(ctx context.Context) Timer {
 	}
 
 	return timer{
-		Timers: []Timer{
+		Timers: []StoppableTimer{
 			w.Start(),
 			c.StopWatch.Start(),
 		},
@@ -39,8 +38,8 @@ func (c StopWatch) Start(ctx context.Context) Timer {
 }
 
 // Observe observes specified duration between the start and end time. The data point will be labeled with values from context.
-// See labeled.SetMetricsKeys for information about how to configure that.
-func (c StopWatch) Observe(ctx context.Context, start, end time.Time) {
+// See SetMetricKeys for information about how to configure that.
+func (c LabeledStopWatch) Observe(ctx context.Context, start, end time.Time) {
 	w, err := c.GetMetricWith(contextutils.Values(ctx, c.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -52,25 +51,25 @@ func (c StopWatch) Observe(ctx context.Context, start, end time.Time) {
 	}
 }
 
-// Time observes the elapsed duration since the creation of the timer. The timer is created using a StopWatch.
-// The data point will be labeled with values from context. See labeled.SetMetricsKeys for information about to
+// Time observes the elapsed duration since the creation of the timer. The timer is created using a LabeledStopWatch.
+// The data point will be labeled with values from context. See SetMetricKeys for information about to
 // configure that.
-func (c StopWatch) Time(ctx context.Context, f func()) {
+func (c LabeledStopWatch) Time(ctx context.Context, f func()) {
 	t := c.Start(ctx)
 	f()
 	t.Stop()
 }
 
-// NewStopWatch creates a new labeled stopwatch. Label keys must be set before instantiating a counter. See labeled.SetMetricsKeys
+// NewLabeledStopWatch creates a new labeled stopwatch. Label keys must be set before instantiating a counter. See SetMetricKeys
 // for information about how to configure that.
-func NewStopWatch(name, description string, scale time.Duration, scope promutils.Scope, opts ...MetricOption) StopWatch {
+func NewLabeledStopWatch(name, description string, scale time.Duration, scope Scope, opts ...MetricOption) LabeledStopWatch {
 	if len(metricKeys) == 0 {
 		panic(ErrNeverSet)
 	}
 
-	sw := StopWatch{}
+	sw := LabeledStopWatch{}
 
-	name = promutils.SanitizeMetricName(name)
+	name = SanitizeMetricName(name)
 	for _, opt := range opts {
 		if _, emitUnableMetric := opt.(EmitUnlabeledMetricOption); emitUnableMetric {
 			sw.StopWatch = scope.MustNewStopWatch(GetUnlabeledMetricName(name), description, scale)

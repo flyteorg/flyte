@@ -13,7 +13,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/mocks"
 	stdlibErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 var (
@@ -22,7 +22,7 @@ var (
 )
 
 func SetupGCPTest() {
-	scope = promutils.NewTestScope()
+	scope = metrics.NewTestScope()
 	ctx = context.Background()
 	gcpClient = &mocks.GCPSecretManagerClient{}
 	gcpProject = "project"

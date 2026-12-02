@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"testing"

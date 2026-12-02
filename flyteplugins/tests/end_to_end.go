@@ -26,7 +26,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
 	ioMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/workqueue"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	idlCore "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -60,7 +60,7 @@ func RunPluginEndToEndTest(t *testing.T, executor pluginCore.Plugin, template *i
 
 	ctx := context.Background()
 
-	ds, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	ds, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 
 	execID := rand.String(3)
@@ -230,7 +230,7 @@ func RunPluginEndToEndTest(t *testing.T, executor pluginCore.Plugin, template *i
 			Workers:            2,
 			IndexCacheMaxItems: 100,
 		},
-	}, promutils.NewTestScope())
+	}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	assert.NoError(t, cat.Start(ctx))
 

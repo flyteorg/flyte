@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
@@ -30,7 +30,7 @@ func TestErrOutputNameDefaultMatchesReader(t *testing.T) {
 // error carrying the real cause -- not fall through to a missing outputs.pb.
 func TestUploadErrorIsReadBackAsRecoverable(t *testing.T) {
 	ctx := context.TODO()
-	scope := promutils.NewTestScope()
+	scope := metrics.NewTestScope()
 	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, scope.NewSubScope("storage"))
 	require.NoError(t, err)
 

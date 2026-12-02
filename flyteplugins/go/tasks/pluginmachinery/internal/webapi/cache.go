@@ -13,7 +13,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/autorefreshcache"
 	stdErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 const (
@@ -166,7 +166,7 @@ func ToPluginPhase(s core.Phase) (webapi.Phase, error) {
 
 func NewResourceCache(ctx context.Context, name string, client Client, cfg webapi.CachingConfig,
 	rateCfg webapi.RateLimiterConfig,
-	scope promutils.Scope) (ResourceCache, error) {
+	scope metrics.Scope) (ResourceCache, error) {
 
 	q := ResourceCache{
 		client: client,

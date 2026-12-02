@@ -7,12 +7,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func TestReadAll(t *testing.T) {
 	r := bytes.NewReader([]byte("hello"))
-	s := promutils.NewTestScope()
+	s := metrics.NewTestScope()
 	w, e := s.NewStopWatch("x", "empty", time.Millisecond)
 	assert.NoError(t, e)
 	b, err := ReadAll(r, w.Start())

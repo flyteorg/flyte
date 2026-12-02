@@ -36,7 +36,7 @@ import (
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 
 	// Register the pod plugin so the registry can resolve container/python task types.
@@ -116,7 +116,7 @@ var _ = BeforeSuite(func() {
 	setupCtx := plugin.NewSetupContext(
 		mgr, nil, nil, nil, nil,
 		"TaskAction",
-		promutils.NewScope("test"),
+		flytemetrics.NewScope("test"),
 	)
 	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
 	Expect(pluginRegistry.Initialize(ctx)).To(Succeed())
@@ -125,7 +125,7 @@ var _ = BeforeSuite(func() {
 	ensureTestMetricKeys()
 
 	By("creating in-memory data store")
-	dataStore, err = storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewScope("test:storage"))
+	dataStore, err = storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, flytemetrics.NewScope("test:storage"))
 	Expect(err).NotTo(HaveOccurred())
 })
 

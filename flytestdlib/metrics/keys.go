@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 var (
 	ErrAlreadySet = fmt.Errorf("cannot set metric keys more than once")
 	ErrEmpty      = fmt.Errorf("cannot set metric keys to an empty set")
-	ErrNeverSet   = fmt.Errorf("must call SetMetricKeys prior to using labeled package")
+	ErrNeverSet   = fmt.Errorf("must call SetMetricKeys before constructing a labeled metric")
 
 	// Metric Keys to label metrics with. These keys get pulled from context if they are present. Use contextutils to fill
 	// them in.

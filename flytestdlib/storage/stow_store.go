@@ -19,8 +19,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/stow"
 	"github.com/flyteorg/stow/azure"
 	"github.com/flyteorg/stow/google"
@@ -208,28 +207,28 @@ func awsBucketAlreadyExists(err error) bool {
 
 // Metrics for Stow store
 type stowMetrics struct {
-	BadReference labeled.Counter
-	BadContainer labeled.Counter
+	BadReference flytemetrics.LabeledCounter
+	BadContainer flytemetrics.LabeledCounter
 
-	HeadFailure     labeled.Counter
-	HeadLatency     labeled.StopWatch
-	HeadLatencyHist labeled.HistogramStopWatch
+	HeadFailure     flytemetrics.LabeledCounter
+	HeadLatency     flytemetrics.LabeledStopWatch
+	HeadLatencyHist flytemetrics.LabeledHistogramStopWatch
 
-	ListFailure     labeled.Counter
-	ListLatency     labeled.StopWatch
-	ListLatencyHist labeled.HistogramStopWatch
+	ListFailure     flytemetrics.LabeledCounter
+	ListLatency     flytemetrics.LabeledStopWatch
+	ListLatencyHist flytemetrics.LabeledHistogramStopWatch
 
-	ReadFailure         labeled.Counter
-	ReadOpenLatency     labeled.StopWatch
-	ReadOpenLatencyHist labeled.HistogramStopWatch
+	ReadFailure         flytemetrics.LabeledCounter
+	ReadOpenLatency     flytemetrics.LabeledStopWatch
+	ReadOpenLatencyHist flytemetrics.LabeledHistogramStopWatch
 
-	WriteFailure     labeled.Counter
-	WriteLatency     labeled.StopWatch
-	WriteLatencyHist labeled.HistogramStopWatch
+	WriteFailure     flytemetrics.LabeledCounter
+	WriteLatency     flytemetrics.LabeledStopWatch
+	WriteLatencyHist flytemetrics.LabeledHistogramStopWatch
 
-	DeleteFailure     labeled.Counter
-	DeleteLatency     labeled.StopWatch
-	DeleteLatencyHist labeled.HistogramStopWatch
+	DeleteFailure     flytemetrics.LabeledCounter
+	DeleteLatency     flytemetrics.LabeledStopWatch
+	DeleteLatencyHist flytemetrics.LabeledHistogramStopWatch
 }
 
 // StowMetadata that will be returned
@@ -699,31 +698,31 @@ func NewStowRawStore(baseContainerFQN DataReference, loc, signedURLLoc stow.Loca
 	return self, nil
 }
 
-func newStowMetrics(scope promutils.Scope) *stowMetrics {
-	failureTypeOption := labeled.AdditionalLabelsOption{Labels: []string{FailureTypeLabel.String()}}
+func newStowMetrics(scope flytemetrics.Scope) *stowMetrics {
+	failureTypeOption := flytemetrics.AdditionalLabelsOption{Labels: []string{FailureTypeLabel.String()}}
 	return &stowMetrics{
-		BadReference: labeled.NewCounter("bad_key", "Indicates the provided storage reference/key is incorrectly formatted", scope, labeled.EmitUnlabeledMetric),
-		BadContainer: labeled.NewCounter("bad_container", "Indicates request for a container that has not been initialized", scope, labeled.EmitUnlabeledMetric),
+		BadReference: flytemetrics.NewLabeledCounter("bad_key", "Indicates the provided storage reference/key is incorrectly formatted", scope, flytemetrics.EmitUnlabeledMetric),
+		BadContainer: flytemetrics.NewLabeledCounter("bad_container", "Indicates request for a container that has not been initialized", scope, flytemetrics.EmitUnlabeledMetric),
 
-		HeadFailure:     labeled.NewCounter("head_failure", "Indicates failure in HEAD for a given reference", scope, labeled.EmitUnlabeledMetric),
-		HeadLatency:     labeled.NewStopWatch("head", "Indicates time to fetch metadata using the Head API", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		HeadLatencyHist: labeled.NewHistogramStopWatch("head", "Indicates time to fetch metadata using the Head API", scope, labeled.EmitUnlabeledMetric),
+		HeadFailure:     flytemetrics.NewLabeledCounter("head_failure", "Indicates failure in HEAD for a given reference", scope, flytemetrics.EmitUnlabeledMetric),
+		HeadLatency:     flytemetrics.NewLabeledStopWatch("head", "Indicates time to fetch metadata using the Head API", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		HeadLatencyHist: flytemetrics.NewLabeledHistogramStopWatch("head", "Indicates time to fetch metadata using the Head API", scope, flytemetrics.EmitUnlabeledMetric),
 
-		ListFailure:     labeled.NewCounter("list_failure", "Indicates failure in item listing for a given reference", scope, labeled.EmitUnlabeledMetric),
-		ListLatency:     labeled.NewStopWatch("list", "Indicates time to fetch item listing using the List API", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		ListLatencyHist: labeled.NewHistogramStopWatch("list", "Indicates time to fetch item listing using the List API", scope, labeled.EmitUnlabeledMetric),
+		ListFailure:     flytemetrics.NewLabeledCounter("list_failure", "Indicates failure in item listing for a given reference", scope, flytemetrics.EmitUnlabeledMetric),
+		ListLatency:     flytemetrics.NewLabeledStopWatch("list", "Indicates time to fetch item listing using the List API", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		ListLatencyHist: flytemetrics.NewLabeledHistogramStopWatch("list", "Indicates time to fetch item listing using the List API", scope, flytemetrics.EmitUnlabeledMetric),
 
-		ReadFailure:         labeled.NewCounter("read_failure", "Indicates failure in GET for a given reference", scope, labeled.EmitUnlabeledMetric, failureTypeOption),
-		ReadOpenLatency:     labeled.NewStopWatch("read_open", "Indicates time to first byte when reading", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		ReadOpenLatencyHist: labeled.NewHistogramStopWatch("read_open", "Indicates time to first byte when reading", scope, labeled.EmitUnlabeledMetric),
+		ReadFailure:         flytemetrics.NewLabeledCounter("read_failure", "Indicates failure in GET for a given reference", scope, flytemetrics.EmitUnlabeledMetric, failureTypeOption),
+		ReadOpenLatency:     flytemetrics.NewLabeledStopWatch("read_open", "Indicates time to first byte when reading", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		ReadOpenLatencyHist: flytemetrics.NewLabeledHistogramStopWatch("read_open", "Indicates time to first byte when reading", scope, flytemetrics.EmitUnlabeledMetric),
 
-		WriteFailure:     labeled.NewCounter("write_failure", "Indicates failure in storing/PUT for a given reference", scope, labeled.EmitUnlabeledMetric, failureTypeOption),
-		WriteLatency:     labeled.NewStopWatch("write", "Time to write an object irrespective of size", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		WriteLatencyHist: labeled.NewHistogramStopWatch("write", "Time to write an object irrespective of size", scope, labeled.EmitUnlabeledMetric),
+		WriteFailure:     flytemetrics.NewLabeledCounter("write_failure", "Indicates failure in storing/PUT for a given reference", scope, flytemetrics.EmitUnlabeledMetric, failureTypeOption),
+		WriteLatency:     flytemetrics.NewLabeledStopWatch("write", "Time to write an object irrespective of size", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		WriteLatencyHist: flytemetrics.NewLabeledHistogramStopWatch("write", "Time to write an object irrespective of size", scope, flytemetrics.EmitUnlabeledMetric),
 
-		DeleteFailure:     labeled.NewCounter("delete_failure", "Indicates failure in removing/DELETE for a given reference", scope, labeled.EmitUnlabeledMetric, failureTypeOption),
-		DeleteLatency:     labeled.NewStopWatch("delete", "Time to delete an object irrespective of size", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		DeleteLatencyHist: labeled.NewHistogramStopWatch("delete", "Time to delete an object irrespective of size", scope, labeled.EmitUnlabeledMetric),
+		DeleteFailure:     flytemetrics.NewLabeledCounter("delete_failure", "Indicates failure in removing/DELETE for a given reference", scope, flytemetrics.EmitUnlabeledMetric, failureTypeOption),
+		DeleteLatency:     flytemetrics.NewLabeledStopWatch("delete", "Time to delete an object irrespective of size", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		DeleteLatencyHist: flytemetrics.NewLabeledHistogramStopWatch("delete", "Time to delete an object irrespective of size", scope, flytemetrics.EmitUnlabeledMetric),
 	}
 }
 

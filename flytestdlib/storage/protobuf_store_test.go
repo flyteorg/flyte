@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/stow/s3"
 )
 
@@ -48,7 +48,7 @@ func (mockBigDataProtoMessage) ProtoMessage() {
 
 func TestDefaultProtobufStore(t *testing.T) {
 	t.Run("Read after Write", func(t *testing.T) {
-		testScope := promutils.NewTestScope()
+		testScope := flytemetrics.NewTestScope()
 		s, err := NewDataStore(&Config{Type: TypeMemory}, testScope)
 		assert.NoError(t, err)
 
@@ -62,7 +62,7 @@ func TestDefaultProtobufStore(t *testing.T) {
 	})
 
 	t.Run("RefreshConfig", func(t *testing.T) {
-		testScope := promutils.NewTestScope()
+		testScope := flytemetrics.NewTestScope()
 		s, err := NewDataStore(&Config{Type: TypeMemory}, testScope)
 		require.NoError(t, err)
 		require.IsType(t, DefaultProtobufStore{}, s.ComposedProtobufStore)
@@ -96,7 +96,7 @@ func TestDefaultProtobufStore(t *testing.T) {
 	})
 
 	t.Run("invalid type", func(t *testing.T) {
-		testScope := promutils.NewTestScope()
+		testScope := flytemetrics.NewTestScope()
 
 		_, err := NewDataStore(&Config{Type: "invalid"}, testScope)
 
@@ -104,7 +104,7 @@ func TestDefaultProtobufStore(t *testing.T) {
 	})
 
 	t.Run("coudln't create store", func(t *testing.T) {
-		testScope := promutils.NewTestScope()
+		testScope := flytemetrics.NewTestScope()
 
 		_, err := NewDataStore(&Config{Type: TypeS3}, testScope)
 
@@ -114,7 +114,7 @@ func TestDefaultProtobufStore(t *testing.T) {
 
 func TestDefaultProtobufStore_BigDataReadAfterWrite(t *testing.T) {
 	t.Run("Read after Write with Big Data", func(t *testing.T) {
-		testScope := promutils.NewTestScope()
+		testScope := flytemetrics.NewTestScope()
 
 		s, err := NewDataStore(
 			&Config{

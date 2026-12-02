@@ -11,7 +11,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 //go:generate enumer --type=WorkStatus
@@ -93,10 +93,10 @@ func (w workItemWrapper) Clone() workItemWrapper {
 }
 
 type metrics struct {
-	CacheHit        promutils.Counter
-	CacheMiss       promutils.Counter
-	ProcessorErrors promutils.Counter
-	Scope           promutils.Scope
+	CacheHit        flytemetrics.Counter
+	CacheMiss       flytemetrics.Counter
+	ProcessorErrors flytemetrics.Counter
+	Scope           flytemetrics.Scope
 }
 
 type queue struct {
@@ -249,7 +249,7 @@ func (q *queue) Start(ctx context.Context) error {
 	return nil
 }
 
-func newMetrics(scope promutils.Scope) metrics {
+func newMetrics(scope flytemetrics.Scope) metrics {
 	return metrics{
 		CacheHit:        scope.MustNewCounter("cache_hit", "Counter for cache hits."),
 		CacheMiss:       scope.MustNewCounter("cache_miss", "Counter for cache misses."),
@@ -259,7 +259,7 @@ func newMetrics(scope promutils.Scope) metrics {
 }
 
 // Instantiates a new Indexed Work queue.
-func NewIndexedWorkQueue(name string, processor Processor, cfg Config, metricsScope promutils.Scope) (IndexedWorkQueue, error) {
+func NewIndexedWorkQueue(name string, processor Processor, cfg Config, metricsScope flytemetrics.Scope) (IndexedWorkQueue, error) {
 	cache, err := lru.New(cfg.IndexCacheMaxItems)
 	if err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 // Defines extra set of options to customize the emitted metric.
 type MetricOption interface {

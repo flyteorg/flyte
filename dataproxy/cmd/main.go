@@ -9,8 +9,7 @@ import (
 	dataproxyconfig "github.com/flyteorg/flyte/v2/dataproxy/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
@@ -23,8 +22,8 @@ func main() {
 			sc.Host = cfg.Server.Host
 			sc.Port = cfg.Server.Port
 
-			labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
-			dataStore, err := storage.NewDataStore(storage.GetConfig(), promutils.NewScope("dataproxy:storage"))
+			metrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+			dataStore, err := storage.NewDataStore(storage.GetConfig(), metrics.NewScope("dataproxy:storage"))
 			if err != nil {
 				return fmt.Errorf("failed to initialize storage: %w", err)
 			}

@@ -14,7 +14,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flyteidl2/clients/go/coreutils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -54,7 +54,7 @@ func TestDownloadOptions_Download(t *testing.T) {
 		}()
 		dopts.localDirectoryPath = tmpDir
 
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 		dopts.RootOptions = &RootOptions{
@@ -76,7 +76,7 @@ func TestDownloadOptions_Download(t *testing.T) {
 		}()
 		dopts.localDirectoryPath = tmpDir
 
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 		dopts.RootOptions = &RootOptions{
@@ -102,7 +102,7 @@ func TestDownloadOptions_Download(t *testing.T) {
 		}()
 		dopts.localDirectoryPath = tmpDir
 
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 		dopts.RootOptions = &RootOptions{
@@ -146,7 +146,7 @@ func TestDownloadOptions_Download(t *testing.T) {
 		}()
 		dopts.localDirectoryPath = tmpDir
 
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 		dopts.RootOptions = &RootOptions{

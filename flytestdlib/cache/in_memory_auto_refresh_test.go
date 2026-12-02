@@ -14,7 +14,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/atomic"
 	"github.com/flyteorg/flyte/v2/flytestdlib/errors"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 const fakeCacheItemValueLimit = 10
@@ -81,7 +81,7 @@ func TestCacheFour(t *testing.T) {
 	t.Run("normal operation", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
 		// the size of the cache is at least as large as the number of items we're storing
-		cache, err := NewInMemoryAutoRefresh("fake1", syncFakeItem, rateLimiter, testResyncPeriod, 10, 10, promutils.NewTestScope(), WithClock(fakeClock))
+		cache, err := NewInMemoryAutoRefresh("fake1", syncFakeItem, rateLimiter, testResyncPeriod, 10, 10, flytemetrics.NewTestScope(), WithClock(fakeClock))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -113,7 +113,7 @@ func TestCacheFour(t *testing.T) {
 
 	t.Run("disable sync on create", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
-		cache, err := NewInMemoryAutoRefresh("fake1", syncFakeItem, rateLimiter, testResyncPeriod, 10, 10, promutils.NewTestScope(), WithClock(fakeClock), WithSyncOnCreate(false))
+		cache, err := NewInMemoryAutoRefresh("fake1", syncFakeItem, rateLimiter, testResyncPeriod, 10, 10, flytemetrics.NewTestScope(), WithClock(fakeClock), WithSyncOnCreate(false))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -146,7 +146,7 @@ func TestCacheFour(t *testing.T) {
 	t.Run("Not Found", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
 		// the size of the cache is at least as large as the number of items we're storing
-		cache, err := NewInMemoryAutoRefresh("fake2", syncFakeItem, rateLimiter, testResyncPeriod, 10, 2, promutils.NewTestScope(), WithClock(fakeClock))
+		cache, err := NewInMemoryAutoRefresh("fake2", syncFakeItem, rateLimiter, testResyncPeriod, 10, 2, flytemetrics.NewTestScope(), WithClock(fakeClock))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -175,7 +175,7 @@ func TestCacheFour(t *testing.T) {
 
 	t.Run("Enqueue nothing", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
-		cache, err := NewInMemoryAutoRefresh("fake3", syncTerminalItem, rateLimiter, testResyncPeriod, 10, 2, promutils.NewTestScope(), WithClock(fakeClock))
+		cache, err := NewInMemoryAutoRefresh("fake3", syncTerminalItem, rateLimiter, testResyncPeriod, 10, 2, flytemetrics.NewTestScope(), WithClock(fakeClock))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -219,7 +219,7 @@ func TestCacheFour(t *testing.T) {
 
 	t.Run("Test update and delete cache", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
-		cache, err := NewInMemoryAutoRefresh("fake3", syncTerminalItem, rateLimiter, testResyncPeriod, 10, 2, promutils.NewTestScope(), WithClock(fakeClock))
+		cache, err := NewInMemoryAutoRefresh("fake3", syncTerminalItem, rateLimiter, testResyncPeriod, 10, 2, flytemetrics.NewTestScope(), WithClock(fakeClock))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -262,7 +262,7 @@ func TestCacheFour(t *testing.T) {
 	t.Run("Test panic on sync and shutdown", func(t *testing.T) {
 		fakeClock := testingclock.NewFakeClock(time.Now())
 		syncer := &panickingSyncer{}
-		cache, err := NewInMemoryAutoRefresh("fake3", syncer.sync, rateLimiter, testResyncPeriod, 10, 2, promutils.NewTestScope(), WithClock(fakeClock))
+		cache, err := NewInMemoryAutoRefresh("fake3", syncer.sync, rateLimiter, testResyncPeriod, 10, 2, flytemetrics.NewTestScope(), WithClock(fakeClock))
 		assert.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -307,7 +307,7 @@ func TestQueueBuildUp(t *testing.T) {
 	}
 
 	size := uint(100)
-	cache, err := NewInMemoryAutoRefresh("fake2", alwaysFailing, rateLimiter, testResyncPeriod, 10, size, promutils.NewTestScope(), WithClock(fakeClock))
+	cache, err := NewInMemoryAutoRefresh("fake2", alwaysFailing, rateLimiter, testResyncPeriod, 10, size, flytemetrics.NewTestScope(), WithClock(fakeClock))
 	assert.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -335,7 +335,7 @@ func TestInProcessing(t *testing.T) {
 	syncPeriod := time.Millisecond
 	rateLimiter := workqueue.DefaultTypedControllerRateLimiter[*Batch]()
 	fakeClock := testingclock.NewFakeClock(time.Now())
-	cache, err := NewInMemoryAutoRefresh("fake3", syncer.sync, rateLimiter, syncPeriod, 10, 2, promutils.NewTestScope(), WithClock(fakeClock))
+	cache, err := NewInMemoryAutoRefresh("fake3", syncer.sync, rateLimiter, syncPeriod, 10, 2, flytemetrics.NewTestScope(), WithClock(fakeClock))
 	assert.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -360,7 +360,7 @@ func TestEnqueueBatches_MarksSingleItemBatchHead(t *testing.T) {
 	rateLimiter := workqueue.DefaultTypedControllerRateLimiter[*Batch]()
 	fakeClock := testingclock.NewFakeClock(time.Now())
 	cache, err := NewInMemoryAutoRefresh("head", syncFakeItem, rateLimiter, 5*time.Second, 10, 10,
-		promutils.NewTestScope(), WithClock(fakeClock), WithSyncOnCreate(false))
+		flytemetrics.NewTestScope(), WithClock(fakeClock), WithSyncOnCreate(false))
 	assert.NoError(t, err)
 
 	_, err = cache.GetOrCreate("item-1", fakeCacheItem{val: 1})

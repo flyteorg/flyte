@@ -12,7 +12,7 @@ import (
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
@@ -45,7 +45,7 @@ type PluginEntry struct {
 // PluginSetupContext is the interface made available to the plugin loader when initializing the plugin.
 type PluginSetupContext interface {
 	// a metrics scope to publish stats under
-	MetricsScope() promutils.Scope
+	MetricsScope() flytemetrics.Scope
 }
 
 type TaskExecutionContextReader interface {

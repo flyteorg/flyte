@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"testing"
@@ -11,7 +11,7 @@ import (
 
 func TestLabeledGauge(t *testing.T) {
 	ctx, scope, reader := newMetricTest(t)
-	m := NewGauge("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
+	m := NewLabeledGauge("value", "test measurement", scope, EmitUnlabeledMetric, AdditionalLabelsOption{Labels: []string{contextutils.DomainKey.String()}})
 	m.Set(ctx, 4)
 	m.Inc(ctx)
 	m.Sub(ctx, 2)

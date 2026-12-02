@@ -10,8 +10,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/ioutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 type copyImpl struct {
@@ -20,10 +19,10 @@ type copyImpl struct {
 }
 
 type copyMetrics struct {
-	CopyLatency                  labeled.StopWatch
-	ComputeLengthLatency         labeled.StopWatch
-	WriteFailureUnrelatedToCache promutils.Counter
-	ReadFailureUnrelatedToCache  promutils.Counter
+	CopyLatency                  flytemetrics.LabeledStopWatch
+	ComputeLengthLatency         flytemetrics.LabeledStopWatch
+	WriteFailureUnrelatedToCache flytemetrics.Counter
+	ReadFailureUnrelatedToCache  flytemetrics.Counter
 }
 
 // CopyRaw is a naiive implementation for copy that reads all data locally then writes them to destination.
@@ -63,10 +62,10 @@ func (c copyImpl) CopyRaw(ctx context.Context, source, destination DataReference
 	return nil
 }
 
-func newCopyMetrics(scope promutils.Scope) *copyMetrics {
+func newCopyMetrics(scope flytemetrics.Scope) *copyMetrics {
 	return &copyMetrics{
-		CopyLatency:                  labeled.NewStopWatch("overall", "Overall copy latency", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
-		ComputeLengthLatency:         labeled.NewStopWatch("length", "Latency involved in computing length of content before writing.", time.Millisecond, scope, labeled.EmitUnlabeledMetric),
+		CopyLatency:                  flytemetrics.NewLabeledStopWatch("overall", "Overall copy latency", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
+		ComputeLengthLatency:         flytemetrics.NewLabeledStopWatch("length", "Latency involved in computing length of content before writing.", time.Millisecond, scope, flytemetrics.EmitUnlabeledMetric),
 		WriteFailureUnrelatedToCache: scope.MustNewCounter("write_failure_unrelated_to_cache", "Raw store write failures that are not caused by ErrFailedToWriteCache"),
 		ReadFailureUnrelatedToCache:  scope.MustNewCounter("read_failure_unrelated_to_cache", "Raw store read failures that are not caused by ErrFailedToWriteCache"),
 	}

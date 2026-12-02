@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"context"
@@ -6,20 +6,19 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
-// Summary represents a summary labeled with values from the context. See labeled.SetMetricsKeys for information about
+// LabeledSummary represents a summary labeled with values from the context. See SetMetricKeys for information about
 // how to configure that.
-type Summary struct {
-	*promutils.SummaryVec
+type LabeledSummary struct {
+	*SummaryVec
 
-	promutils.Summary
+	Summary
 	labels []contextutils.Key
 }
 
 // Observe adds a single observation to the summary.
-func (s Summary) Observe(ctx context.Context, v float64) {
+func (s LabeledSummary) Observe(ctx context.Context, v float64) {
 	summary, err := s.GetMetricWith(contextutils.Values(ctx, s.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -31,15 +30,15 @@ func (s Summary) Observe(ctx context.Context, v float64) {
 	}
 }
 
-// NewSummary creates a new labeled summary. Label keys must be set before instantiating. If the unlabeled option is
+// NewLabeledSummary creates a new labeled summary. Label keys must be set before instantiating. If the unlabeled option is
 // given, this object will also instantiate and emit another summary with the given name with an _unlabeled suffix.
-// See labeled.SetMetricsKeys for information about how to configure that.
-func NewSummary(name, description string, scope promutils.Scope, opts ...MetricOption) Summary {
+// See SetMetricKeys for information about how to configure that.
+func NewLabeledSummary(name, description string, scope Scope, opts ...MetricOption) LabeledSummary {
 	if len(metricKeys) == 0 {
 		panic(ErrNeverSet)
 	}
 
-	s := Summary{}
+	s := LabeledSummary{}
 	for _, opt := range opts {
 		if _, emitUnlabeledMetric := opt.(EmitUnlabeledMetricOption); emitUnlabeledMetric {
 			s.Summary = scope.MustNewSummary(GetUnlabeledMetricName(name), description)

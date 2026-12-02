@@ -10,8 +10,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/profutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
@@ -62,7 +62,7 @@ type SetupContext struct {
 	BaseURL string
 
 	// Scope is the metrics scope.
-	Scope promutils.Scope
+	Scope metrics.Scope
 
 	// Middleware wraps the final HTTP handler (e.g. CORS).
 	Middleware func(http.Handler) http.Handler

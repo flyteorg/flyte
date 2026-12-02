@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func TestDataReference_New(t *testing.T) {
@@ -82,7 +82,7 @@ func TestDataReference_Split(t *testing.T) {
 }
 
 func ExampleNewDataStore() {
-	testScope := promutils.NewTestScope()
+	testScope := flytemetrics.NewTestScope()
 	ctx := context.Background()
 	fmt.Println("Creating in memory data store.")
 	store, err := NewDataStore(&Config{

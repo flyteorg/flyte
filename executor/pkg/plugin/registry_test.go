@@ -17,7 +17,7 @@ import (
 	pluginsCoreMock "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
 	k8sPlugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
 	k8sMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s/mocks"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // mockCorePlugin is a minimal pluginsCore.Plugin for use in tests.
@@ -59,7 +59,7 @@ func coreEntry(id string, taskTypes ...string) pluginsCore.PluginEntry {
 }
 
 func newTestRegistry(reg PluginRegistryIface) *Registry {
-	setupCtx := NewSetupContext(nil, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
+	setupCtx := NewSetupContext(nil, nil, nil, nil, nil, "TaskAction", metrics.NewTestScope())
 	return NewRegistry(setupCtx, reg)
 }
 
@@ -174,7 +174,7 @@ func TestRegistry_K8sPluginsShareOneEventWatcher(t *testing.T) {
 			{ID: "dask", RegisteredTaskTypes: []string{"dask"}, Plugin: &k8sMocks.Plugin{}},
 		},
 	}
-	setupCtx := NewSetupContext(kubeClient, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
+	setupCtx := NewSetupContext(kubeClient, nil, nil, nil, nil, "TaskAction", metrics.NewTestScope())
 	r := NewRegistry(setupCtx, reg)
 	require.NoError(t, r.Initialize(context.Background()))
 

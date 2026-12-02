@@ -13,7 +13,7 @@ import (
 
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 const (
@@ -25,7 +25,7 @@ const (
 // HTTP handlers. It is called before mgr.Start() so that the webhook server is ready to receive requests.
 // The returned Webhook owns the secret cache and can be used to invalidate it.
 func Setup(ctx context.Context, kubeClient kubernetes.Interface, cfg *webhookConfig.Config,
-	defaultNamespace string, scope promutils.Scope, mgr manager.Manager, opts ...Option) (*Webhook, error) {
+	defaultNamespace string, scope metrics.Scope, mgr manager.Manager, opts ...Option) (*Webhook, error) {
 
 	if err := InitCerts(ctx, kubeClient, cfg, defaultNamespace); err != nil {
 		return nil, fmt.Errorf("webhook: failed to initialize certs: %w", err)

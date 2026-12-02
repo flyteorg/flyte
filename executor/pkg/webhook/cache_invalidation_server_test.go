@@ -15,7 +15,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // startTestServer brings the invalidation server up on a free port and returns its base URL.
@@ -65,7 +65,7 @@ func TestCacheInvalidationServer(t *testing.T) {
 	// and this exercises the server's routing/decoding rather than the cache itself.
 	mutator, err := secret.NewSecretsMutator(context.Background(),
 		&config.Config{SecretManagerTypes: []config.SecretManagerType{config.SecretManagerTypeGlobal}},
-		"flyte", promutils.NewTestScope())
+		"flyte", metrics.NewTestScope())
 	require.NoError(t, err)
 	url := startTestServer(t, mutator)
 

@@ -10,13 +10,12 @@ import (
 
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
 func TestMain(m *testing.M) {
-	labeled.SetMetricKeys(
+	metrics.SetMetricKeys(
 		contextutils.ProjectKey,
 		contextutils.DomainKey,
 		contextutils.WorkflowIDKey,
@@ -27,7 +26,7 @@ func TestMain(m *testing.M) {
 
 func newTestDataStore(t *testing.T) *storage.DataStore {
 	t.Helper()
-	ds, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	ds, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	require.NoError(t, err)
 	return ds
 }

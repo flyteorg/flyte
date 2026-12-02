@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 type singleStatusProcessor struct {
@@ -131,13 +131,13 @@ func Test_workItemCache_Add(t *testing.T) {
 
 func Test_queue_Queue(t *testing.T) {
 	t.Run("Err when not started", func(t *testing.T) {
-		q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("hello", WorkStatusFailed), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+		q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("hello", WorkStatusFailed), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 		assert.NoError(t, err)
 		assert.Error(t, q.Queue(context.TODO(), "abc", "abc"))
 	})
 
 	t.Run("Started first", func(t *testing.T) {
-		q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("hello", WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+		q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("hello", WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 		assert.NoError(t, err)
 
 		ctx, cancelNow := context.WithCancel(context.Background())
@@ -148,7 +148,7 @@ func Test_queue_Queue(t *testing.T) {
 }
 
 func Test_queue_Get(t *testing.T) {
-	q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor(&workItemWrapper{}, WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+	q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor(&workItemWrapper{}, WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ctx, cancelNow := context.WithCancel(context.Background())
@@ -196,7 +196,7 @@ func Test_queue_contextFields(t *testing.T) {
 		targetStatus:          WorkStatusSucceeded,
 		expectedType:          &workItemWrapper{},
 		expectedContextFields: []contextutils.Key{contextutils.RoutineLabelKey, contextutils.NamespaceKey},
-	}, Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+	}, Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ctx, cancelNow := context.WithCancel(context.Background())
@@ -223,7 +223,7 @@ func Test_queue_contextFields(t *testing.T) {
 }
 
 func Test_queue_Start(t *testing.T) {
-	q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("", WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+	q, err := NewIndexedWorkQueue("test1", newSingleStatusProcessor("", WorkStatusSucceeded), Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ctx, cancelNow := context.WithCancel(context.Background())
@@ -233,7 +233,7 @@ func Test_queue_Start(t *testing.T) {
 }
 
 func Test_Failures(t *testing.T) {
-	q, err := NewIndexedWorkQueue("test1", alwaysFailingProcessor{}, Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, promutils.NewTestScope())
+	q, err := NewIndexedWorkQueue("test1", alwaysFailingProcessor{}, Config{Workers: 1, MaxRetries: 0, IndexCacheMaxItems: 1}, flytemetrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ctx, cancelNow := context.WithCancel(context.Background())

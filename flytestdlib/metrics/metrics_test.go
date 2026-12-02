@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"context"
@@ -10,10 +10,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
-func newMetricTest(t *testing.T) (context.Context, promutils.Scope, *sdkmetric.ManualReader) {
+func newMetricTest(t *testing.T) (context.Context, Scope, *sdkmetric.ManualReader) {
 	t.Helper()
 	UnsetMetricKeys()
 	SetMetricKeys(contextutils.ProjectKey)
@@ -21,7 +20,7 @@ func newMetricTest(t *testing.T) (context.Context, promutils.Scope, *sdkmetric.M
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
-	return contextutils.WithProjectDomain(t.Context(), "project", "domain"), promutils.NewScopeWithProvider("test", provider), reader
+	return contextutils.WithProjectDomain(t.Context(), "project", "domain"), NewScopeWithProvider("test", provider), reader
 }
 
 func collectMetricPair(t *testing.T, reader *sdkmetric.ManualReader) []metricdata.Metrics {

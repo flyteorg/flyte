@@ -11,8 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
@@ -70,7 +69,7 @@ func TestUploadFile(t *testing.T) {
 	assert.NoError(t, os.WriteFile(exist, data, os.ModePerm)) // #nosec G306
 	nonExist := path.Join(tmpDir, "non-exist-file")
 
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 
 	ctx := context.TODO()
@@ -110,7 +109,7 @@ func TestDownloadFromHttpRejectsErrorStatus(t *testing.T) {
 }
 
 func TestDownloadFromStorage(t *testing.T) {
-	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, metrics.NewTestScope())
 	assert.NoError(t, err)
 	ref := storage.DataReference("ref")
 
@@ -130,5 +129,5 @@ func TestDownloadFromStorage(t *testing.T) {
 }
 
 func init() {
-	labeled.SetMetricKeys("test")
+	metrics.SetMetricKeys("test")
 }

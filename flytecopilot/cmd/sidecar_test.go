@@ -13,7 +13,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytecopilot/cmd/containerwatcher"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -32,7 +32,7 @@ func TestUploadOptions_Upload(t *testing.T) {
 			assert.NoError(t, os.RemoveAll(tmpDir))
 		}()
 
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 		uopts := UploadOptions{
@@ -56,7 +56,7 @@ func TestUploadOptions_Upload(t *testing.T) {
 		defer func() {
 			assert.NoError(t, os.RemoveAll(tmpDir))
 		}()
-		s := promutils.NewTestScope()
+		s := metrics.NewTestScope()
 		store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 		assert.NoError(t, err)
 
@@ -133,7 +133,7 @@ func TestSidecarForwardsTheContainersErrorDocument(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	s := promutils.NewTestScope()
+	s := metrics.NewTestScope()
 	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, s.NewSubScope("storage"))
 	require.NoError(t, err)
 	prefix := storage.DataReference("output")

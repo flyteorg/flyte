@@ -11,7 +11,7 @@ import (
 	actionsconfig "github.com/flyteorg/flyte/v2/actions/config"
 	actionsk8s "github.com/flyteorg/flyte/v2/actions/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 func main() {
@@ -22,7 +22,7 @@ func main() {
 			cfg := actionsconfig.GetConfig()
 			sc.Host = cfg.Server.Host
 			sc.Port = cfg.Server.Port
-			sc.Scope = promutils.NewScope("actions-service")
+			sc.Scope = metrics.NewScope("actions-service")
 
 			if err := actionsk8s.InitScheme(); err != nil {
 				return fmt.Errorf("failed to initialize Kubernetes scheme: %w", err)

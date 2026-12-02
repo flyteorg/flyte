@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 )
 
 // fakeRawStore is a minimal RawStore that records which scheme served the last Head call.
@@ -54,7 +54,7 @@ func (f *fakeRawStore) CopyRaw(context.Context, DataReference, DataReference, Op
 // of any network/credential dependency.
 func newTestRoutingStore(t *testing.T, schemes ...string) (*routingStore, map[string]*int32) {
 	t.Helper()
-	metrics := newDataStoreMetrics(promutils.NewTestScope())
+	metrics := newDataStoreMetrics(flytemetrics.NewTestScope())
 	counts := map[string]*int32{}
 	registry := map[string]backendFactory{}
 	for _, sc := range schemes {
@@ -143,7 +143,7 @@ func TestRoutingStore_ConcurrentFirstUseDialsOnce(t *testing.T) {
 // factory, with the given cfg. The primary is an unrelated fake store.
 func newTestRedisRoutingStore(t *testing.T, cfg *Config) (*routingStore, *int32) {
 	t.Helper()
-	metrics := newDataStoreMetrics(promutils.NewTestScope())
+	metrics := newDataStoreMetrics(flytemetrics.NewTestScope())
 	var count int32
 	registry := map[string]backendFactory{
 		TypeRedis: func(_ context.Context, scheme string, _ DataReference, _ *Config, _ *http.Client, m *dataStoreMetrics) (RawStore, error) {

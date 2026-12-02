@@ -4,7 +4,7 @@ Copyright 2019-2020 Lyft Inc.
 This product includes software developed at Lyft Inc.
 
 Notices for file(s):
-  promutils/workqueue.go contains work from https://github.com/kubernetes/kubernetes/
+  metrics/workqueue.go contains work from https://github.com/kubernetes/kubernetes/
   under the Apache2 license.
 
 /*

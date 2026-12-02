@@ -17,9 +17,8 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/config/viper"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/flytestdlib/version"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -29,7 +28,7 @@ type RootOptions struct {
 	*clientcmd.ConfigOverrides
 	showSource     bool
 	clientConfig   clientcmd.ClientConfig
-	Scope          promutils.Scope
+	Scope          metrics.Scope
 	Store          *storage.DataStore
 	configAccessor config.Accessor
 	cfgFile        string
@@ -84,7 +83,7 @@ func NewDataCommand() *cobra.Command {
 			if err := otelutils.RegisterProvidersWithContext(cmd.Context(), cmd.Root().Name(), otelutils.GetConfig()); err != nil {
 				return fmt.Errorf("initialize telemetry: %w", err)
 			}
-			rootOpts.Scope = promutils.NewScope("flyte:data")
+			rootOpts.Scope = metrics.NewScope("flyte:data")
 			cfg := storage.GetConfig()
 			store, err := storage.NewDataStore(cfg, rootOpts.Scope)
 			if err != nil {
@@ -152,5 +151,5 @@ func init() {
 		logger.Errorf(context.TODO(), "Error in initializing: %v", err)
 		os.Exit(-1)
 	}
-	labeled.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
+	metrics.SetMetricKeys(contextutils.ProjectKey, contextutils.DomainKey, contextutils.WorkflowIDKey, contextutils.TaskIDKey)
 }

@@ -46,8 +46,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	flytemetrics "github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
 
@@ -132,7 +131,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 
-	labeled.SetMetricKeys(
+	flytemetrics.SetMetricKeys(
 		contextutils.ProjectKey,
 		contextutils.DomainKey,
 		contextutils.WorkflowIDKey,
@@ -143,7 +142,7 @@ func TestMain(m *testing.M) {
 	setupCtx := plugin.NewSetupContext(
 		mgr, nil, nil, nil, nil,
 		"TaskAction",
-		promutils.NewScope("integration"),
+		flytemetrics.NewScope("integration"),
 	)
 	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
 	if err := pluginRegistry.Initialize(ctx); err != nil {
@@ -151,7 +150,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 
-	dataStore, err = storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewScope("integration_storage"))
+	dataStore, err = storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, flytemetrics.NewScope("integration_storage"))
 	if err != nil {
 		log.Printf("Failed to create data store: %v", err)
 		return

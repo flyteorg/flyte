@@ -22,8 +22,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
 	"github.com/flyteorg/flyte/v2/flyteplugins/tests"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/metrics"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	connectorPb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
@@ -275,10 +274,10 @@ func newMockAsyncConnectorPlugin() webapi.PluginEntry {
 func newFakeSetupContext(name string) *pluginCoreMocks.SetupContext {
 	fakeResourceRegistrar := pluginCoreMocks.ResourceRegistrar{}
 	fakeResourceRegistrar.On("RegisterResourceQuota", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	labeled.SetMetricKeys(contextutils.NamespaceKey)
+	metrics.SetMetricKeys(contextutils.NamespaceKey)
 
 	fakeSetupContext := pluginCoreMocks.SetupContext{}
-	fakeSetupContext.On("MetricsScope").Return(promutils.NewScope(name))
+	fakeSetupContext.On("MetricsScope").Return(metrics.NewScope(name))
 	fakeSetupContext.On("ResourceRegistrar").Return(&fakeResourceRegistrar)
 
 	return &fakeSetupContext

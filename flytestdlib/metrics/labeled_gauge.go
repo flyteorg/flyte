@@ -1,4 +1,4 @@
-package labeled
+package metrics
 
 import (
 	"context"
@@ -6,20 +6,19 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
-// Gauge represents a gauge labeled with values from the context. See labeled.SetMetricsKeys for more information
-type Gauge struct {
-	*promutils.GaugeVec
+// LabeledGauge represents a gauge labeled with values from the context. See SetMetricKeys for more information
+type LabeledGauge struct {
+	*GaugeVec
 
-	promutils.Gauge
+	Gauge
 	labels []contextutils.Key
 }
 
 // Inc increments the gauge by 1. Use Add to increment by arbitrary values. The data point will be
-// labeled with values from context. See labeled.SetMetricsKeys for information about how to configure that.
-func (g Gauge) Inc(ctx context.Context) {
+// labeled with values from context. See SetMetricKeys for information about how to configure that.
+func (g LabeledGauge) Inc(ctx context.Context) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -31,9 +30,9 @@ func (g Gauge) Inc(ctx context.Context) {
 	}
 }
 
-// Add adds the given value to the Gauge. (The value can be negative, resulting in a decrease of the Gauge.)
-// The data point will be labeled with values from context. See labeled.SetMetricsKeys for information about how to configure that.
-func (g Gauge) Add(ctx context.Context, v float64) {
+// Add adds the given value to the LabeledGauge. (The value can be negative, resulting in a decrease of the LabeledGauge.)
+// The data point will be labeled with values from context. See SetMetricKeys for information about how to configure that.
+func (g LabeledGauge) Add(ctx context.Context, v float64) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -45,9 +44,9 @@ func (g Gauge) Add(ctx context.Context, v float64) {
 	}
 }
 
-// Set sets the Gauge to an arbitrary value.
-// The data point will be labeled with values from context. See labeled.SetMetricsKeys for information about how to configure that.
-func (g Gauge) Set(ctx context.Context, v float64) {
+// Set sets the LabeledGauge to an arbitrary value.
+// The data point will be labeled with values from context. See SetMetricKeys for information about how to configure that.
+func (g LabeledGauge) Set(ctx context.Context, v float64) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -60,8 +59,8 @@ func (g Gauge) Set(ctx context.Context, v float64) {
 }
 
 // Dec decrements the level by 1. Use Sub to decrement by arbitrary values. The data point will be
-// labeled with values from context. See labeled.SetMetricsKeys for information about how to configure that.
-func (g Gauge) Dec(ctx context.Context) {
+// labeled with values from context. See SetMetricKeys for information about how to configure that.
+func (g LabeledGauge) Dec(ctx context.Context) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -73,9 +72,9 @@ func (g Gauge) Dec(ctx context.Context) {
 	}
 }
 
-// Sub adds the given value to the Gauge. The value can be negative, resulting in an increase of the Gauge.
-// The data point will be labeled with values from context. See labeled.SetMetricsKeys for information about how to configure that.
-func (g Gauge) Sub(ctx context.Context, v float64) {
+// Sub adds the given value to the LabeledGauge. The value can be negative, resulting in an increase of the LabeledGauge.
+// The data point will be labeled with values from context. See SetMetricKeys for information about how to configure that.
+func (g LabeledGauge) Sub(ctx context.Context, v float64) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -87,8 +86,8 @@ func (g Gauge) Sub(ctx context.Context, v float64) {
 	}
 }
 
-// SetToCurrentTime sets the Gauge to the current Unix time in seconds.
-func (g Gauge) SetToCurrentTime(ctx context.Context) {
+// SetToCurrentTime sets the LabeledGauge to the current Unix time in seconds.
+func (g LabeledGauge) SetToCurrentTime(ctx context.Context) {
 	gauge, err := g.GetMetricWith(contextutils.Values(ctx, g.labels...))
 	if err != nil {
 		panic(err.Error())
@@ -100,16 +99,16 @@ func (g Gauge) SetToCurrentTime(ctx context.Context) {
 	}
 }
 
-// NewGauge creates a new labeled gauge. Label keys must be set before instantiating. If the unlabeled option is given,
+// NewLabeledGauge creates a new labeled gauge. Label keys must be set before instantiating. If the unlabeled option is given,
 // this object will also instantiate and emit another gauge with the given name with an _unlabeled suffix.
-// See labeled.SetMetricsKeys for information about how to configure that.
-func NewGauge(name, description string, scope promutils.Scope, opts ...MetricOption) Gauge {
+// See SetMetricKeys for information about how to configure that.
+func NewLabeledGauge(name, description string, scope Scope, opts ...MetricOption) LabeledGauge {
 	if len(metricKeys) == 0 {
 		panic(ErrNeverSet)
 	}
 
-	g := Gauge{}
-	name = promutils.SanitizeMetricName(name)
+	g := LabeledGauge{}
+	name = SanitizeMetricName(name)
 	for _, opt := range opts {
 		if _, emitUnlabeledMetric := opt.(EmitUnlabeledMetricOption); emitUnlabeledMetric {
 			g.Gauge = scope.MustNewGauge(GetUnlabeledMetricName(name), description)
