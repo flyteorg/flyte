@@ -1555,21 +1555,6 @@
       },
       "title": "Primitive Types"
     },
-    "coreResourceRetryStrategy": {
-      "type": "object",
-      "properties": {
-        "retries": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Number of retries after a resource failure. 0 means a resource failure is\nnever retried. The number of retries must be less than or equal to 10."
-        },
-        "backoff": {
-          "$ref": "#/definitions/coreBackoff",
-          "description": "Optional backoff policy applied between resource retries. If unset,\nretries fire immediately back-to-back."
-        }
-      },
-      "description": "Retry policy for resource failures. See RetryStrategy.on_resource_error."
-    },
     "coreResourceType": {
       "type": "string",
       "enum": [
@@ -1604,6 +1589,21 @@
       },
       "description": "A customizable interface to convey resources requested for a container. This can be interpreted differently for different\ncontainer engines."
     },
+    "coreRetryPolicy": {
+      "type": "object",
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Number of retries. 0 means a failure of this class is never retried."
+        },
+        "backoff": {
+          "$ref": "#/definitions/coreBackoff",
+          "description": "Optional backoff policy applied between the retries. If unset, the\ndefault pacing for the class applies: back-to-back for resource retries,\nthe platform's own backoff for system retries."
+        }
+      },
+      "description": "How many times to retry one class of failure, and how to pace the retries.\nSee RetryStrategy.on_resource_error and RetryStrategy.on_system_error."
+    },
     "coreRetryStrategy": {
       "type": "object",
       "properties": {
@@ -1614,11 +1614,15 @@
         },
         "backoff": {
           "$ref": "#/definitions/coreBackoff",
-          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nsystem retries are governed by platform recovery policy."
+          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nresource and system retries are paced by on_resource_error and\non_system_error."
         },
         "on_resource_error": {
-          "$ref": "#/definitions/coreResourceRetryStrategy",
-          "description": "Policy for resource failures, the ones ExecutionError.category marks\nCATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage\nlimit, or was evicted because its node ran low on a resource. Resource\nretries have their own budget and do not consume `retries`.\nIf unset, a resource failure is handled as a user failure: it consumes\n`retries` and is paced by `backoff`."
+          "$ref": "#/definitions/coreRetryPolicy",
+          "description": "Policy for resource failures, the ones ExecutionError.category marks\nCATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage\nlimit, or was evicted from a node that ran low on a resource it was using\nmore of than it requested. Resource retries have their own budget and do\nnot consume `retries`.\nIf unset, a resource failure is handled as a user failure: it consumes\n`retries` and is paced by `backoff`."
+        },
+        "on_system_error": {
+          "$ref": "#/definitions/coreRetryPolicy",
+          "description": "Policy for system failures, the ones the platform attributes to itself\nrather than to the job: a node that shut down or was preempted, a lost\nworker, an infrastructure error. `retries` is an upper bound on the\nplatform's own limit, so it can lower the number of system retries, down\nto 0 for none, but cannot raise it.\nIf unset, system retries are governed by platform recovery policy."
         }
       },
       "description": "Retry strategy associated with an executable unit."

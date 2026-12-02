@@ -290,8 +290,8 @@ type ExecutionError_Category int32
 const (
 	ExecutionError_CATEGORY_UNSPECIFIED ExecutionError_Category = 0
 	// The workload did not fit its resources: it was OOM killed, exceeded its
-	// ephemeral storage limit, or was evicted because its node ran low on a
-	// resource.
+	// ephemeral storage limit, or was evicted from a node that ran low on a
+	// resource it was using more of than it requested.
 	ExecutionError_CATEGORY_RESOURCE ExecutionError_Category = 1
 )
 

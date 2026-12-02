@@ -243,26 +243,37 @@ message RetryStrategy {
 
   // Optional backoff policy applied between user retries. If unset, retries
   // fire immediately back-to-back. Backoff applies only to user retries;
-  // system retries are governed by platform recovery policy.
+  // resource and system retries are paced by on_resource_error and
+  // on_system_error.
   Backoff backoff = 6;
 
   // Policy for resource failures, the ones ExecutionError.category marks
   // CATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage
-  // limit, or was evicted because its node ran low on a resource. Resource
-  // retries have their own budget and do not consume `retries`.
+  // limit, or was evicted from a node that ran low on a resource it was using
+  // more of than it requested. Resource retries have their own budget and do
+  // not consume `retries`.
   // If unset, a resource failure is handled as a user failure: it consumes
   // `retries` and is paced by `backoff`.
-  ResourceRetryStrategy on_resource_error = 7;
+  RetryPolicy on_resource_error = 7;
+
+  // Policy for system failures, the ones the platform attributes to itself
+  // rather than to the job: a node that shut down or was preempted, a lost
+  // worker, an infrastructure error. `retries` is an upper bound on the
+  // platform's own limit, so it can lower the number of system retries, down
+  // to 0 for none, but cannot raise it.
+  // If unset, system retries are governed by platform recovery policy.
+  RetryPolicy on_system_error = 8;
 }
 
-// Retry policy for resource failures. See RetryStrategy.on_resource_error.
-message ResourceRetryStrategy {
-  // Number of retries after a resource failure. 0 means a resource failure is
-  // never retried. The number of retries must be less than or equal to 10.
-  uint32 retries = 1 [(buf.validate.field).uint32.lte = 10];
+// How many times to retry one class of failure, and how to pace the retries.
+// See RetryStrategy.on_resource_error and RetryStrategy.on_system_error.
+message RetryPolicy {
+  // Number of retries. 0 means a failure of this class is never retried.
+  uint32 retries = 1;
 
-  // Optional backoff policy applied between resource retries. If unset,
-  // retries fire immediately back-to-back.
+  // Optional backoff policy applied between the retries. If unset, the
+  // default pacing for the class applies: back-to-back for resource retries,
+  // the platform's own backoff for system retries.
   Backoff backoff = 2;
 }
 

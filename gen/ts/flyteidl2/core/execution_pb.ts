@@ -375,8 +375,8 @@ export enum ExecutionError_Category {
 
   /**
    * The workload did not fit its resources: it was OOM killed, exceeded its
-   * ephemeral storage limit, or was evicted because its node ran low on a
-   * resource.
+   * ephemeral storage limit, or was evicted from a node that ran low on a
+   * resource it was using more of than it requested.
    *
    * @generated from enum value: CATEGORY_RESOURCE = 1;
    */
