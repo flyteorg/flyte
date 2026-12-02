@@ -145,11 +145,14 @@ type K8sPluginConfig struct {
 	// soon as the resource is finalized.
 	DeleteResourceOnFinalize bool `json:"delete-resource-on-finalize" pflag:",Instructs the system to delete the resource upon successful execution of a k8s pod rather than have the k8s garbage collector clean it up. This ensures that no resources are kept around (potentially consuming cluster resources). This, however, will cause k8s log links to expire as soon as the resource is finalized."`
 
-	// DeleteResourceOnFinalizeExcludedPlugins lists k8s plugin IDs (e.g. ray, spark, pytorch) whose resources are not
-	// deleted on finalize even when DeleteResourceOnFinalize is enabled. This is useful for operator-managed resources
-	// whose operator already cleans up compute after completion (e.g. via a TTL), and whose status is useful for
-	// debugging after the task finishes. Resources are still garbage collected when their owner is deleted.
-	DeleteResourceOnFinalizeExcludedPlugins []string `json:"delete-resource-on-finalize-excluded-plugins" pflag:",List of k8s plugin IDs whose resources should not be deleted on finalize even when delete-resource-on-finalize is enabled."`
+	// DeleteResourceOnFinalizeExcludedPlugins lists k8s plugin IDs whose resources are not deleted on finalize even
+	// when DeleteResourceOnFinalize is enabled. This is useful for operator-managed resources whose operator already
+	// cleans up compute after completion (e.g. via a TTL), and whose status is useful for debugging after the task
+	// finishes. Resources are still garbage collected when their owner is deleted.
+	// IDs are the same plugin IDs used in tasks.task-plugins.enabled-plugins (e.g. ray, spark, pytorch) and are matched
+	// case-insensitively. For plain Python tasks, use whichever of container or pod is enabled, since both register
+	// python-task. IDs that don't match an enabled k8s plugin have no effect and are logged as a warning at startup.
+	DeleteResourceOnFinalizeExcludedPlugins []string `json:"delete-resource-on-finalize-excluded-plugins" pflag:",List of k8s plugin IDs whose resources should not be deleted on finalize even when delete-resource-on-finalize is enabled. IDs are the same as in tasks.task-plugins.enabled-plugins (e.g. ray, spark, pytorch). For plain Python tasks, use whichever of container or pod is enabled, since both register python-task. IDs that don't match an enabled k8s plugin are ignored and logged as a warning at startup."`
 
 	// Time to wait for transient CreateContainerError errors to be resolved. If the
 	// error persists past this grace period, it will be inferred to be a permanent
