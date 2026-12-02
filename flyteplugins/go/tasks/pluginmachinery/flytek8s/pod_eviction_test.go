@@ -42,7 +42,9 @@ func TestDemystifyFailureEviction(t *testing.T) {
 		// Kubernetes 1.36 words the clause this way when resources are set at pod level.
 		nodeLowPodOverRequest = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
 			"Pod task-pod was using 6Gi, request is 1Gi, has larger consumption of memory. "
-		nodeRejected = "The node had condition: [DiskPressure]. "
+		// The eviction manager's own sentence, and the same as the kubelet reports it on the pod.
+		nodeRejectedBare = "The node had condition: [DiskPressure]. "
+		nodeRejected     = "Pod was rejected: " + nodeRejectedBare
 	)
 
 	tests := []struct {
@@ -156,6 +158,13 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			// The pod never ran, so there is no container status at all.
 			name:         "rejected by a node under pressure",
 			status:       v1.PodStatus{Reason: "Evicted", Message: nodeRejected},
+			wantCode:     NodePressureRejected,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name:         "rejected by a node under pressure, without the kubelet's wrapper",
+			status:       v1.PodStatus{Reason: "Evicted", Message: nodeRejectedBare},
 			wantCode:     NodePressureRejected,
 			wantKind:     core.ExecutionError_SYSTEM,
 			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,

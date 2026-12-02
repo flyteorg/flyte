@@ -31,6 +31,10 @@ const (
 	emptyDirLimitMessagePrefix        = "Usage of EmptyDir volume"
 	nodeLowOnResourceMessagePrefix    = "The node was low on resource:"
 	nodeHadConditionMessagePrefix     = "The node had condition:"
+	// What the kubelet puts in front of the reason when it refuses a pod at admission
+	// (rejectPod in pkg/kubelet/kubelet.go), so a refusal by the eviction manager reads
+	// "Pod was rejected: The node had condition: [DiskPressure]. ".
+	podRejectedMessagePrefix = "Pod was rejected: "
 	// Ends the clause the kubelet adds for each container, or for the pod itself when resources
 	// are set at pod level, that was using more of the starved resource than it requested:
 	// "Container %s was using %s, request is %s, has larger consumption of %v. ".
@@ -92,7 +96,7 @@ func classifyEviction(status v1.PodStatus) eviction {
 		}
 	}
 
-	message := status.Message
+	message := strings.TrimPrefix(status.Message, podRejectedMessagePrefix)
 	switch {
 	case terminatedByKubelet, strings.HasPrefix(message, nodeLowOnResourceMessagePrefix):
 		// The kubelet writes the same sentence to the status and to the condition.
