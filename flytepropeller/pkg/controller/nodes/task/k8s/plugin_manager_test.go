@@ -1269,6 +1269,7 @@ func TestFinalize(t *testing.T) {
 		expectDeleted   bool
 	}{
 		{name: "PluginExcluded", pluginID: "ray", excludedPlugins: []string{"spark", "ray"}, expectDeleted: false},
+		{name: "PluginExcludedCaseInsensitive", pluginID: "ray", excludedPlugins: []string{"RAY"}, expectDeleted: false},
 		{name: "PluginNotExcluded", pluginID: "pytorch", excludedPlugins: []string{"spark", "ray"}, expectDeleted: true},
 	} {
 		t.Run("DeleteResourceOnFinalizeExcludedPlugins="+tc.name, func(t *testing.T) {

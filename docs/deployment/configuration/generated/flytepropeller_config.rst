@@ -2489,7 +2489,7 @@ Instructs the system to delete the resource upon successful execution of a k8s p
 delete-resource-on-finalize-excluded-plugins ([]string)
 """"""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
-List of k8s plugin IDs whose resources should not be deleted on finalize even when delete-resource-on-finalize is enabled.
+List of k8s plugin IDs whose resources should not be deleted on finalize even when delete-resource-on-finalize is enabled. IDs are the same as in tasks.task-plugins.enabled-plugins (e.g. ray, spark, pytorch). For plain Python tasks, use whichever of container or pod is enabled, since both register python-task. IDs that don't match an enabled k8s plugin are ignored and logged as a warning at startup.
 
 **Default Value**: 
 
