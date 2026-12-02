@@ -6,9 +6,11 @@ import (
 	"strings"
 	"sync"
 
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/flyteorg/flyte/flyteplugins/go/tasks/pluginmachinery/core"
+	k8sconfig "github.com/flyteorg/flyte/flyteplugins/go/tasks/pluginmachinery/flytek8s/config"
 	"github.com/flyteorg/flyte/flytepropeller/pkg/controller/nodes/task/backoff"
 	"github.com/flyteorg/flyte/flytepropeller/pkg/controller/nodes/task/config"
 	"github.com/flyteorg/flyte/flytepropeller/pkg/controller/nodes/task/k8s"
@@ -54,6 +56,7 @@ func WranglePluginsAndGenerateFinalList(ctx context.Context, cfg *config.TaskPlu
 	monitorIndex := k8s.NewResourceMonitorIndex()
 
 	k8sPlugins := pr.GetK8sPlugins()
+	enabledK8sPluginIDs := sets.NewString()
 	for i := range k8sPlugins {
 		kpe := k8sPlugins[i]
 		id := strings.ToLower(kpe.ID)
@@ -61,6 +64,7 @@ func WranglePluginsAndGenerateFinalList(ctx context.Context, cfg *config.TaskPlu
 			logger.Infof(ctx, "K8s Plugin [%s] is DISABLED (not found in enabled plugins list).", id)
 		} else {
 			logger.Infof(ctx, "K8s Plugin [%s] is ENABLED.", id)
+			enabledK8sPluginIDs.Insert(id)
 			plugin := core.PluginEntry{
 				ID:                  id,
 				RegisteredTaskTypes: kpe.RegisteredTaskTypes,
@@ -72,5 +76,23 @@ func WranglePluginsAndGenerateFinalList(ctx context.Context, cfg *config.TaskPlu
 			enabledPlugins = append(enabledPlugins, plugin)
 		}
 	}
+
+	if unknown := unknownDeleteResourceOnFinalizeExcludedPlugins(
+		k8sconfig.GetK8sPluginConfig().DeleteResourceOnFinalizeExcludedPlugins, enabledK8sPluginIDs); len(unknown) > 0 {
+		logger.Warnf(ctx, "k8s.delete-resource-on-finalize-excluded-plugins contains IDs %v that don't match any enabled "+
+			"k8s plugin and will have no effect. Enabled k8s plugins: %v", unknown, enabledK8sPluginIDs.List())
+	}
+
 	return enabledPlugins, pluginsConfigMeta.AllDefaultForTaskTypes, nil
+}
+
+// unknownDeleteResourceOnFinalizeExcludedPlugins returns the excluded plugin IDs that don't match an enabled k8s plugin.
+func unknownDeleteResourceOnFinalizeExcludedPlugins(excluded []string, enabledK8sPluginIDs sets.String) []string {
+	var unknown []string
+	for _, id := range excluded {
+		if !enabledK8sPluginIDs.Has(strings.ToLower(id)) {
+			unknown = append(unknown, id)
+		}
+	}
+	return unknown
 }
