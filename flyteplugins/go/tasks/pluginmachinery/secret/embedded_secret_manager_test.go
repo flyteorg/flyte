@@ -1194,9 +1194,8 @@ func TestEmbeddedSecretManagerInjector_FetcherOrder(t *testing.T) {
 }
 
 // EnvVarMountMode decides how an ENV_VAR secret reaches the pod: Inline references the Secret when
-// the pod shares its namespace and otherwise writes the value into the pod spec; Reference skips
-// the Flyte lookup and mounts a user-managed Secret like the K8s secret manager; FlyteManagedReference only references the Flyte-managed Secret and fails for pods
-// outside its namespace.
+// the pod shares its namespace and otherwise writes the value into the pod spec; Reference only
+// references the Flyte-managed Secret and fails for pods outside its namespace.
 func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 	ctx := context.Background()
 	const (
@@ -1278,91 +1277,30 @@ func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 		assert.Equal(t, "s3cr3t", envOf(pod).Value)
 	})
 
-	// Reference hands every secret to the K8s secret manager: no Flyte lookup, and both env vars and
-	// files reference the user-managed Secret named by the group, in whatever namespace the pod runs.
-	referenceInjector := func(t *testing.T, cfg config.EmbeddedSecretManagerConfig) (SecretsInjector, *mocks.MockableControllerRuntimeClient) {
-		// Flyte holds no such secret, and the client has no expectations: any lookup, Get or Create
-		// would fail the test.
-		mockClient := &mocks.MockableControllerRuntimeClient{}
-		return NewEmbeddedSecretManagerInjector(cfg, []SecretFetcher{secretFetcherMock{}}, mockClient, testReferenceNamespace,
-			newAlwaysMissCache(t), &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix}), mockClient
-	}
-	referenceCfgs := []config.EmbeddedSecretManagerConfig{
-		k8sCfg(config.EnvVarMountModeReference),
-		{Type: config.EmbeddedSecretManagerTypeAWS, K8sConfig: config.K8sConfig{Namespace: secretsNS}, EnvVarMountMode: config.EnvVarMountModeReference},
-	}
-
-	t.Run("Reference matches the K8s secret manager for env vars and files", func(t *testing.T) {
-		k8sInjector := NewK8sSecretsInjector(&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
-		for _, cfg := range referenceCfgs {
-			for _, podNS := range []string{secretsNS, otherNS, ""} {
-				for _, mount := range []core.Secret_MountType{core.Secret_ENV_VAR, core.Secret_FILE, core.Secret_ANY} {
-					secret := &core.Secret{Group: "my-k8s-secret", Key: "token", EnvVar: "MY_TOKEN", MountRequirement: mount}
-					want, wantInjected, wantErr := k8sInjector.Inject(ctx, secret, newPod(podNS))
-					require.NoError(t, wantErr)
-
-					injector, mockClient := referenceInjector(t, cfg)
-					got, injected, err := injector.Inject(ctx, secret, newPod(podNS))
-					require.NoError(t, err, podNS, mount)
-					assert.Equal(t, wantInjected, injected, podNS, mount)
-					assert.Equal(t, want, got, podNS, mount)
-					mockClient.AssertExpectations(t)
-				}
-			}
-		}
-	})
-
-	t.Run("Reference uses the group as the Secret name and the key as its key", func(t *testing.T) {
-		injector, _ := referenceInjector(t, k8sCfg(config.EnvVarMountModeReference))
-		pod, injected, err := injector.Inject(ctx,
-			&core.Secret{Group: "my-k8s-secret", Key: "token", EnvVar: "MY_TOKEN", MountRequirement: core.Secret_ENV_VAR}, newPod(otherNS))
-		require.NoError(t, err)
-		require.True(t, injected)
-		env, found := lo.Find(pod.Spec.Containers[0].Env, func(env corev1.EnvVar) bool { return env.Name == "MY_TOKEN" })
-		require.True(t, found)
-		require.NotNil(t, env.ValueFrom)
-		assert.Equal(t, "my-k8s-secret", env.ValueFrom.SecretKeyRef.Name)
-		assert.Equal(t, "token", env.ValueFrom.SecretKeyRef.Key)
-	})
-
-	t.Run("Reference requires both group and key", func(t *testing.T) {
-		for _, secret := range []*core.Secret{
-			{Key: "token", MountRequirement: core.Secret_ENV_VAR},
-			{Group: "my-k8s-secret", MountRequirement: core.Secret_ENV_VAR},
-			{Key: "token", MountRequirement: core.Secret_FILE},
-		} {
-			injector, _ := referenceInjector(t, k8sCfg(config.EnvVarMountModeReference))
-			pod, injected, err := injector.Inject(ctx, secret, newPod(otherNS))
-			assert.ErrorContains(t, err, "require both key and group", secret)
-			assert.False(t, injected, secret)
-			assert.Equal(t, newPod(otherNS), pod, secret)
-		}
-	})
-
-	t.Run("FlyteManagedReference references the Secret in its own namespace", func(t *testing.T) {
+	t.Run("Reference references the Secret in its own namespace", func(t *testing.T) {
 		mockClient := &mocks.MockableControllerRuntimeClient{}
 		expectStoredSecret(mockClient, secretID, secretsNS)
 
-		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeFlyteManagedReference), mockClient, secretsNS)
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), mockClient, secretsNS)
 		require.NoError(t, err)
 		require.True(t, injected)
 		assertReferenced(t, envOf(pod), secretsNS)
 	})
 
-	t.Run("FlyteManagedReference fails in other namespaces", func(t *testing.T) {
+	t.Run("Reference fails in other namespaces", func(t *testing.T) {
 		for _, podNS := range []string{otherNS, ""} {
-			pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeFlyteManagedReference), &mocks.MockableControllerRuntimeClient{}, podNS)
+			pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), &mocks.MockableControllerRuntimeClient{}, podNS)
 			assert.ErrorContains(t, err, "does not match the Kubernetes secret manager namespace", podNS)
 			assert.False(t, injected, podNS)
 			assert.Nil(t, envOf(pod), podNS)
 		}
 	})
 
-	t.Run("FlyteManagedReference fails for a secret not stored in a Kubernetes secret", func(t *testing.T) {
+	t.Run("Reference fails for a secret not stored in a Kubernetes secret", func(t *testing.T) {
 		cfg := config.EmbeddedSecretManagerConfig{
 			Type:            config.EmbeddedSecretManagerTypeAWS,
 			K8sConfig:       config.K8sConfig{Namespace: secretsNS},
-			EnvVarMountMode: config.EnvVarMountModeFlyteManagedReference,
+			EnvVarMountMode: config.EnvVarMountModeReference,
 		}
 		pod, injected, err := inject(t, cfg, nil, secretsNS)
 		assert.ErrorContains(t, err, "not stored in a Kubernetes secret")

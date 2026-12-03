@@ -34,7 +34,7 @@ data:
         type: K8s
         k8sConfig:
           namespace: {{ tpl .Values.configuration.kubernetes.namespace . }}
-        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "FlyteManagedReference" }}
+        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "Inline" }}
       {{- with omit .Values.configuration.webhook "envVarMountMode" }}
       {{- toYaml . | nindent 6 }}
       {{- end }}

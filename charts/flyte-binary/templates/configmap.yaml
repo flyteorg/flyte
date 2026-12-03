@@ -35,7 +35,7 @@ data:
         type: K8s
         k8sConfig:
           namespace: {{ .Release.Namespace }}
-        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "FlyteManagedReference" }}
+        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "Inline" }}
 {{- /* Loki credentials are rendered into the configuration Secret instead. */}}
 {{- $core := deepCopy ( index .Values "flyte-core-components" ) }}
 {{- $loki := dig "dataproxy" "logs" "loki" dict $core }}

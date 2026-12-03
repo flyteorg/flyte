@@ -212,18 +212,18 @@ configuration:
   # webhook Pod webhook configuration
   webhook:
     # envVarMountMode How ENV_VAR secrets are injected (case-insensitive):
-    # FlyteManagedReference (default): secretKeyRef to Flyte's Secret; fails outside its namespace.
-    # Inline: secretKeyRef in Flyte's namespace, else the value is written into the pod spec.
-    # Reference: mounts a user-managed Secret (name: group, key: key; both required) in the pod namespace, for env vars and files.
-    envVarMountMode: FlyteManagedReference
+    # Inline (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec.
+    # Reference: secretKeyRef to Flyte's Secret only; fails outside its namespace.
+    # User-managed Secrets (name: group, key: key) are mounted with secretManagerType K8s instead.
+    envVarMountMode: Inline
 
   # namespaceMapping Where each run's TaskActions and pods are created
   namespaceMapping:
     # template Namespace for a run, rendered from its project and domain, such as
     # "{{ project }}-{{ domain }}". Supports {{ org }}, {{ project }} and {{ domain }}, and is not
     # passed through tpl. Empty runs everything in flyte-core-components.actions.kubernetes.namespace.
-    # Secrets from the Kubernetes secret manager are only injected into pods in its own namespace,
-    # so tasks in a mapped namespace need webhook.envVarMountMode Inline or Reference.
+    # Secrets from the Kubernetes secret manager reach pods in other namespaces only with
+    # webhook.envVarMountMode Inline (the default), which writes the value into the pod spec.
     # Do not change the template while runs are active: their actions are only looked up in the
     # namespace the current template renders and in the default one.
     template: ""

@@ -340,14 +340,6 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	pod *corev1.Pod,
 ) (*corev1.Pod, bool /*injected*/, error) {
 	mode := i.cfg.EnvVarMountMode
-	if mode == config.EnvVarMountModeReference {
-		mutatedPod, injected, err := NewK8sSecretsInjector(i.parentCfg).Inject(ctx, secret, pod)
-		if err != nil {
-			return pod, false, err
-		}
-		return mutatedPod, injected, nil
-	}
-
 	if len(secret.Key) == 0 {
 		return pod, false, fmt.Errorf("EmbeddedSecretManager requires key to be set. Secret: [%v]", secret)
 	}
@@ -362,7 +354,7 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	inStoreNamespace := pod.GetNamespace() == i.cfg.K8sConfig.Namespace
 	switch {
 	case !mountsAsEnvVar || inline:
-	case mode == config.EnvVarMountModeFlyteManagedReference && !inStoreNamespace:
+	case mode == config.EnvVarMountModeReference && !inStoreNamespace:
 		return pod, false, fmt.Errorf(
 			"cannot mount secret [%s] in %s mode: pod namespace [%s] does not match the Kubernetes secret manager namespace [%s]",
 			secret.Key, mode, pod.GetNamespace(), i.cfg.K8sConfig.Namespace)

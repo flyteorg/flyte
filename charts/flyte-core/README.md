@@ -537,7 +537,7 @@ Distributed Flyte 2 core services
 | configuration.storage.providerConfig.s3.v2Signing | bool | `false` |  |
 | configuration.webhook.cacheInvalidationPort | int | `9444` |  |
 | configuration.webhook.certDir | string | `"/var/run/flyte/certs"` | Directory the webhook serves its TLS certs from. |
-| configuration.webhook.envVarMountMode | string | `"FlyteManagedReference"` | How ENV_VAR secrets are injected (case-insensitive): `FlyteManagedReference` (default): secretKeyRef to Flyte's Secret; fails outside its namespace. `Inline`: secretKeyRef in Flyte's namespace, else the value is written into the pod spec. `Reference`: mounts a user-managed Secret (name: group, key: key; both required) in the pod namespace, for env vars and files. |
+| configuration.webhook.envVarMountMode | string | `"Inline"` | How ENV_VAR secrets are injected (case-insensitive): `Inline` (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec. `Reference`: secretKeyRef to Flyte's Secret only; fails outside its namespace. User-managed Secrets (name: group, key: key) are mounted with `secretManagerType: K8s` instead. |
 | configuration.webhook.listenPort | int | `9443` |  |
 | configuration.webhook.localCert | bool | `true` | Whether to copy the webhook TLS certs from their Secret into certDir at startup. |
 | configuration.webhook.webhookTimeout | int | `30` |  |
