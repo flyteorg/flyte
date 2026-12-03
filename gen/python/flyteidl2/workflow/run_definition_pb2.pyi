@@ -40,7 +40,6 @@ class RetryBudget(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
     RETRY_BUDGET_UNSPECIFIED: _ClassVar[RetryBudget]
     RETRY_BUDGET_USER: _ClassVar[RetryBudget]
-    RETRY_BUDGET_RESOURCE: _ClassVar[RetryBudget]
     RETRY_BUDGET_SYSTEM: _ClassVar[RetryBudget]
 
 class RunSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
@@ -60,7 +59,6 @@ ACTION_TYPE_TRACE: ActionType
 ACTION_TYPE_CONDITION: ActionType
 RETRY_BUDGET_UNSPECIFIED: RetryBudget
 RETRY_BUDGET_USER: RetryBudget
-RETRY_BUDGET_RESOURCE: RetryBudget
 RETRY_BUDGET_SYSTEM: RetryBudget
 RUN_SOURCE_UNSPECIFIED: RunSource
 RUN_SOURCE_WEB: RunSource
@@ -248,14 +246,12 @@ class RetryBudgetUsage(_message.Message):
     def __init__(self, failures: _Optional[int] = ..., max_retries: _Optional[int] = ...) -> None: ...
 
 class RetryStatus(_message.Message):
-    __slots__ = ["user", "resource", "system"]
+    __slots__ = ["user", "system"]
     USER_FIELD_NUMBER: _ClassVar[int]
-    RESOURCE_FIELD_NUMBER: _ClassVar[int]
     SYSTEM_FIELD_NUMBER: _ClassVar[int]
     user: RetryBudgetUsage
-    resource: RetryBudgetUsage
     system: RetryBudgetUsage
-    def __init__(self, user: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ..., resource: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ..., system: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ...) -> None: ...
+    def __init__(self, user: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ..., system: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ...) -> None: ...
 
 class AttemptRetryBudget(_message.Message):
     __slots__ = ["budget", "failure_number", "max_retries"]

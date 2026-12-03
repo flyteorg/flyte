@@ -273,17 +273,14 @@ message ActionStatus {
 enum RetryBudget {
   RETRY_BUDGET_UNSPECIFIED = 0;
 
-  // Failures of user code, limited by RetryStrategy.retries. A resource failure
-  // of a task that sets no RetryStrategy.on_resource_error is charged here too.
+  // Failures attributed to the user, limited by RetryStrategy.retries: failures
+  // of user code, and resource failures (ExecutionError.category is
+  // CATEGORY_RESOURCE).
   RETRY_BUDGET_USER = 1;
-
-  // Resource failures (ExecutionError.category is CATEGORY_RESOURCE) of a task
-  // that sets RetryStrategy.on_resource_error, limited by that policy.
-  RETRY_BUDGET_RESOURCE = 2;
 
   // Failures attributed to the platform, limited by the platform and, when the
   // task sets it, by RetryStrategy.on_system_error.
-  RETRY_BUDGET_SYSTEM = 3;
+  RETRY_BUDGET_SYSTEM = 2;
 }
 
 // RetryBudgetUsage is how much of one retry budget an action has used.
@@ -298,15 +295,11 @@ message RetryBudgetUsage {
 
 // RetryStatus is the retry budgets of an action and how much of each it has used.
 message RetryStatus {
-  // The budget for failures of user code.
+  // The budget for failures attributed to the user.
   RetryBudgetUsage user = 1;
 
-  // The budget for resource failures. Unset when the task sets no
-  // RetryStrategy.on_resource_error; such failures are charged to user.
-  RetryBudgetUsage resource = 2;
-
   // The budget for failures attributed to the platform.
-  RetryBudgetUsage system = 3;
+  RetryBudgetUsage system = 2;
 }
 
 // AttemptRetryBudget says which retry budget a failed attempt was charged to.
