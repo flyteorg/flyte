@@ -391,8 +391,8 @@ github.com/ray-project/kuberay/ray-operator v1.8.0 h1:SJHM2rJs9ldsfQBj1TDiYWchw3
 github.com/ray-project/kuberay/ray-operator v1.8.0/go.mod h1:zLtk+0HomQhjUitDzkn7HuWJREfMrvRDQ6PvsGD3Syo=
 github.com/redis/go-redis/extra/rediscmd/v9 v9.24.1 h1:Z3+B4/1TOnBIyp5u1w5z8PBwxTgzohNUvUOZqxdQhN8=
 github.com/redis/go-redis/extra/rediscmd/v9 v9.24.1/go.mod h1:ZPUG0GCA+cByKjvEGdWHH7WmYHcbgN/xP83Hmy043kk=
-github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.0 h1:WOJzqqeOreacn5IWlm7DcPlPYMrxaUeC6wADcnVYPFU=
-github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.0/go.mod h1:3H9yfVTZgdj50+i03bm+ZuY0IKXX6KPC5jBNBU5Zn74=
+github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.1 h1:lLciCHRPNkuoNEuVumYCIQp+61DBZcR8o5Hdfq3EQu8=
+github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.1/go.mod h1:RO4phwYuo8ZRXpFXieQlT31m9m7NKoB515a6heFak50=
 github.com/redis/go-redis/extra/redisotel/v9 v9.24.1 h1:A8/7LeTWMFhO9G+0YXnSUQP9Y3qY2msLn6zik5Go6u0=
 github.com/redis/go-redis/extra/redisotel/v9 v9.24.1/go.mod h1:+hDJ5nYhposNFwubkcEeTM5jT7MqfcCLRJunsm+HWA8=
 github.com/redis/go-redis/extra/redisprometheus/v9 v9.23.0 h1:CmyhTsNbG1SpF3ECWIY27hPT6VXghWphO7xLPxqkSv8=
