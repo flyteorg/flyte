@@ -176,8 +176,8 @@ func TestWatchPropagation(t *testing.T) {
 
 	// Subscribe before enqueueing so no update can be missed. Root actions
 	// have an empty parent action name.
-	ch := actionsClient.Subscribe(runID.Name, "")
-	defer actionsClient.Unsubscribe(runID.Name, "", ch)
+	ch := actionsClient.Subscribe(runID, "")
+	defer actionsClient.Unsubscribe(runID, "", ch)
 
 	require.NoError(t, actionsClient.Enqueue(ctx, newRootTaskAction(runID), nil))
 
