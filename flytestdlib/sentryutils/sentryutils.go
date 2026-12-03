@@ -107,9 +107,7 @@ func SampleGauges(ctx context.Context, interval time.Duration,
 }
 
 // Interceptor counts one operation per call for each procedure in operations
-// (keyed by procedure, valued by operation name) and reports server-side
-// failures as exceptions. Client-caused errors (invalid argument, not found,
-// ...) are intentionally not reported as exceptions.
+// (keyed by procedure, valued by operation name).
 func Interceptor(operations map[string]string) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -124,12 +122,6 @@ func Interceptor(operations map[string]string) connect.UnaryInterceptorFunc {
 					attribute.String("status", "error"),
 					attribute.String("error_code", connect.CodeOf(err).String()),
 				)
-				switch connect.CodeOf(err) {
-				case connect.CodeInternal, connect.CodeUnknown, connect.CodeDataLoss:
-					hub := sentry.CurrentHub().Clone()
-					hub.Scope().SetTag("procedure", req.Spec().Procedure)
-					hub.CaptureException(err)
-				}
 			} else {
 				attrs = append(attrs, attribute.String("status", "success"))
 			}

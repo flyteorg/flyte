@@ -73,26 +73,22 @@ func TestDeployTaskInterceptorsArePassThrough(t *testing.T) {
 	assert.NotNil(t, resp)
 }
 
-// A server-side failure is worth an exception; a client-caused one is not.
-func TestDeployTaskReportsOnlyServerSideFailures(t *testing.T) {
-	for name, tc := range map[string]struct {
-		code       connect.Code
-		wantEvents int
-	}{
-		"internal":         {connect.CodeInternal, 1},
-		"unknown":          {connect.CodeUnknown, 1},
-		"invalid argument": {connect.CodeInvalidArgument, 0},
-		"not found":        {connect.CodeNotFound, 0},
+func TestDeployTaskNeverReportsErrors(t *testing.T) {
+	for name, code := range map[string]connect.Code{
+		"internal":         connect.CodeInternal,
+		"unknown":          connect.CodeUnknown,
+		"data loss":        connect.CodeDataLoss,
+		"invalid argument": connect.CodeInvalidArgument,
 	} {
 		t.Run(name, func(t *testing.T) {
 			transport := bindMockTransport(t)
 			client := newTestClient(t, &stubTaskService{
-				err: connect.NewError(tc.code, errors.New("boom")),
+				err: connect.NewError(code, errors.New("boom")),
 			})
 
 			_, err := client.DeployTask(context.Background(), connect.NewRequest(&taskpb.DeployTaskRequest{}))
 			require.Error(t, err)
-			assert.Len(t, transport.Events(), tc.wantEvents)
+			assert.Empty(t, transport.Events())
 		})
 	}
 }
