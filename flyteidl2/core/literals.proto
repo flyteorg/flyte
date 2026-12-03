@@ -243,18 +243,8 @@ message RetryStrategy {
 
   // Optional backoff policy applied between user retries. If unset, retries
   // fire immediately back-to-back. Backoff applies only to user retries;
-  // resource and system retries are paced by on_resource_error and
-  // on_system_error.
+  // system retries are paced by on_system_error.
   Backoff backoff = 6;
-
-  // Policy for resource failures, the ones ExecutionError.category marks
-  // CATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage
-  // limit, or was evicted from a node that ran low on a resource it was using
-  // more of than it requested. Resource retries have their own budget and do
-  // not consume `retries`.
-  // If unset, a resource failure is handled as a user failure: it consumes
-  // `retries` and is paced by `backoff`.
-  RetryPolicy on_resource_error = 7;
 
   // Policy for system failures, the ones the platform attributes to itself
   // rather than to the job: a node that shut down or was preempted, a lost
@@ -262,18 +252,17 @@ message RetryStrategy {
   // platform's own limit, so it can lower the number of system retries, down
   // to 0 for none, but cannot raise it.
   // If unset, system retries are governed by platform recovery policy.
-  RetryPolicy on_system_error = 8;
+  RetryPolicy on_system_error = 7;
 }
 
 // How many times to retry one class of failure, and how to pace the retries.
-// See RetryStrategy.on_resource_error and RetryStrategy.on_system_error.
+// See RetryStrategy.on_system_error.
 message RetryPolicy {
   // Number of retries. 0 means a failure of this class is never retried.
   uint32 retries = 1;
 
   // Optional backoff policy applied between the retries. If unset, the
-  // default pacing for the class applies: back-to-back for resource retries,
-  // the platform's own backoff for system retries.
+  // platform's own backoff applies.
   Backoff backoff = 2;
 }
 

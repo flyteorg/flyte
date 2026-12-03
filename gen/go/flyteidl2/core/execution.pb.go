@@ -792,9 +792,7 @@ type ExecutionError struct {
 	// message.
 	GpuFault *GpuFault `protobuf:"bytes,8,opt,name=gpu_fault,json=gpuFault,proto3" json:"gpu_fault,omitempty"`
 	// Set by the data plane when it classifies the failure. A resource failure
-	// is retried under RetryStrategy.on_resource_error when that is set. Its
-	// kind is USER, so that a consumer that does not read category handles it
-	// as a user failure, which is also the behaviour when no policy is set.
+	// has kind USER: it is retried under the task's user retries.
 	Category ExecutionError_Category `protobuf:"varint,9,opt,name=category,proto3,enum=flyteidl2.core.ExecutionError_Category" json:"category,omitempty"`
 }
 

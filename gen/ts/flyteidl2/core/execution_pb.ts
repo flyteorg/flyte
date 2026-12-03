@@ -318,9 +318,7 @@ export type ExecutionError = Message<"flyteidl2.core.ExecutionError"> & {
 
   /**
    * Set by the data plane when it classifies the failure. A resource failure
-   * is retried under RetryStrategy.on_resource_error when that is set. Its
-   * kind is USER, so that a consumer that does not read category handles it
-   * as a user failure, which is also the behaviour when no policy is set.
+   * has kind USER: it is retried under the task's user retries.
    *
    * @generated from field: flyteidl2.core.ExecutionError.Category category = 9;
    */

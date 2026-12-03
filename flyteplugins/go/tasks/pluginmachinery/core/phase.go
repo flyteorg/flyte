@@ -335,8 +335,9 @@ func PhaseInfoRetryableFailureWithCleanup(code, reason string, info *TaskInfo) P
 
 // PhaseInfoResourceRetryableFailure is a retryable failure of a workload that did not fit its
 // resources: it was OOM killed, exceeded its ephemeral storage limit, or was evicted because its
-// node ran low on a resource. It is attributed to the user, and marked so that it can be retried
-// under the task's own policy for resource failures (RetryStrategy.on_resource_error).
+// node ran low on a resource. It is attributed to the user, so it is retried under the task's user
+// retries, and marked as a resource failure so that consumers can tell it from a failure in the
+// task's code.
 func PhaseInfoResourceRetryableFailure(code, reason string, info *TaskInfo) PhaseInfo {
 	return phaseInfoFailed(PhaseRetryableFailure, &core.ExecutionError{
 		Code:     code,

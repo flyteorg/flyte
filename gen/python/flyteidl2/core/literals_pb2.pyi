@@ -227,16 +227,14 @@ class Backoff(_message.Message):
     def __init__(self, base: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., factor: _Optional[float] = ..., cap: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
 
 class RetryStrategy(_message.Message):
-    __slots__ = ["retries", "backoff", "on_resource_error", "on_system_error"]
+    __slots__ = ["retries", "backoff", "on_system_error"]
     RETRIES_FIELD_NUMBER: _ClassVar[int]
     BACKOFF_FIELD_NUMBER: _ClassVar[int]
-    ON_RESOURCE_ERROR_FIELD_NUMBER: _ClassVar[int]
     ON_SYSTEM_ERROR_FIELD_NUMBER: _ClassVar[int]
     retries: int
     backoff: Backoff
-    on_resource_error: RetryPolicy
     on_system_error: RetryPolicy
-    def __init__(self, retries: _Optional[int] = ..., backoff: _Optional[_Union[Backoff, _Mapping]] = ..., on_resource_error: _Optional[_Union[RetryPolicy, _Mapping]] = ..., on_system_error: _Optional[_Union[RetryPolicy, _Mapping]] = ...) -> None: ...
+    def __init__(self, retries: _Optional[int] = ..., backoff: _Optional[_Union[Backoff, _Mapping]] = ..., on_system_error: _Optional[_Union[RetryPolicy, _Mapping]] = ...) -> None: ...
 
 class RetryPolicy(_message.Message):
     __slots__ = ["retries", "backoff"]

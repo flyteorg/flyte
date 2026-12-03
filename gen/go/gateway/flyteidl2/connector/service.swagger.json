@@ -1599,10 +1599,10 @@
         },
         "backoff": {
           "$ref": "#/definitions/coreBackoff",
-          "description": "Optional backoff policy applied between the retries. If unset, the\ndefault pacing for the class applies: back-to-back for resource retries,\nthe platform's own backoff for system retries."
+          "description": "Optional backoff policy applied between the retries. If unset, the\nplatform's own backoff applies."
         }
       },
-      "description": "How many times to retry one class of failure, and how to pace the retries.\nSee RetryStrategy.on_resource_error and RetryStrategy.on_system_error."
+      "description": "How many times to retry one class of failure, and how to pace the retries.\nSee RetryStrategy.on_system_error."
     },
     "coreRetryStrategy": {
       "type": "object",
@@ -1614,11 +1614,7 @@
         },
         "backoff": {
           "$ref": "#/definitions/coreBackoff",
-          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nresource and system retries are paced by on_resource_error and\non_system_error."
-        },
-        "on_resource_error": {
-          "$ref": "#/definitions/coreRetryPolicy",
-          "description": "Policy for resource failures, the ones ExecutionError.category marks\nCATEGORY_RESOURCE: the job was OOM killed, exceeded its ephemeral storage\nlimit, or was evicted from a node that ran low on a resource it was using\nmore of than it requested. Resource retries have their own budget and do\nnot consume `retries`.\nIf unset, a resource failure is handled as a user failure: it consumes\n`retries` and is paced by `backoff`."
+          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nsystem retries are paced by on_system_error."
         },
         "on_system_error": {
           "$ref": "#/definitions/coreRetryPolicy",
