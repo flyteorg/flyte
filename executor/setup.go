@@ -36,6 +36,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	cachecatalog "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog/cache_service"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	connectorplugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/plugins/webapi/connector"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
@@ -287,6 +288,12 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		gc := controller.NewGarbageCollector(mgr.GetClient(), mgr.GetAPIReader(), cfg.GC.Interval.Duration, cfg.GC.MaxTTL.Duration, otelutils.GetMeterProvider(otelServiceName))
 		if err := mgr.Add(gc); err != nil {
 			return fmt.Errorf("executor: failed to add garbage collector: %w", err)
+		}
+		if wCfg.EmbeddedSecretManagerConfig.ImagePullSecrets.Enabled {
+			secretGC := secret.NewImagePullSecretGarbageCollector(mgr.GetClient(), mgr.GetAPIReader(), podNamespace, cfg.GC.Interval.Duration)
+			if err := mgr.Add(secretGC); err != nil {
+				return fmt.Errorf("executor: failed to add image pull secret garbage collector: %w", err)
+			}
 		}
 	}
 
