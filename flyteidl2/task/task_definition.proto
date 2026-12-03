@@ -183,6 +183,11 @@ message TaskSpec {
 
   // The documentation entity for the task
   DocumentationEntity documentation = 5;
+
+  // Optional queue the task was deployed for: its code bundle and image were
+  // uploaded for that queue's cluster pool. A run of the task that names no
+  // queue is placed on it instead of the project/domain default queue.
+  string queue = 6;
 }
 
 // Specification for a trace action.
