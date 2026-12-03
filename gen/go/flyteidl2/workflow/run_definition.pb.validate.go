@@ -1948,6 +1948,35 @@ func (m *ActionStatus) validate(all bool) error {
 		}
 	}
 
+	if all {
+		switch v := interface{}(m.GetRetryStatus()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, ActionStatusValidationError{
+					field:  "RetryStatus",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, ActionStatusValidationError{
+					field:  "RetryStatus",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetRetryStatus()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return ActionStatusValidationError{
+				field:  "RetryStatus",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
 	if m.EndTime != nil {
 
 		if all {
@@ -2061,6 +2090,404 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = ActionStatusValidationError{}
+
+// Validate checks the field values on RetryBudgetUsage with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *RetryBudgetUsage) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RetryBudgetUsage with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// RetryBudgetUsageMultiError, or nil if none found.
+func (m *RetryBudgetUsage) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RetryBudgetUsage) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Failures
+
+	// no validation rules for MaxRetries
+
+	if len(errors) > 0 {
+		return RetryBudgetUsageMultiError(errors)
+	}
+
+	return nil
+}
+
+// RetryBudgetUsageMultiError is an error wrapping multiple validation errors
+// returned by RetryBudgetUsage.ValidateAll() if the designated constraints
+// aren't met.
+type RetryBudgetUsageMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RetryBudgetUsageMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RetryBudgetUsageMultiError) AllErrors() []error { return m }
+
+// RetryBudgetUsageValidationError is the validation error returned by
+// RetryBudgetUsage.Validate if the designated constraints aren't met.
+type RetryBudgetUsageValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RetryBudgetUsageValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RetryBudgetUsageValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RetryBudgetUsageValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RetryBudgetUsageValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RetryBudgetUsageValidationError) ErrorName() string { return "RetryBudgetUsageValidationError" }
+
+// Error satisfies the builtin error interface
+func (e RetryBudgetUsageValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRetryBudgetUsage.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RetryBudgetUsageValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RetryBudgetUsageValidationError{}
+
+// Validate checks the field values on RetryStatus with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *RetryStatus) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on RetryStatus with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in RetryStatusMultiError, or
+// nil if none found.
+func (m *RetryStatus) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *RetryStatus) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetUser()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "User",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "User",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetUser()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return RetryStatusValidationError{
+				field:  "User",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetResource()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "Resource",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "Resource",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetResource()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return RetryStatusValidationError{
+				field:  "Resource",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetSystem()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "System",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, RetryStatusValidationError{
+					field:  "System",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetSystem()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return RetryStatusValidationError{
+				field:  "System",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return RetryStatusMultiError(errors)
+	}
+
+	return nil
+}
+
+// RetryStatusMultiError is an error wrapping multiple validation errors
+// returned by RetryStatus.ValidateAll() if the designated constraints aren't met.
+type RetryStatusMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m RetryStatusMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m RetryStatusMultiError) AllErrors() []error { return m }
+
+// RetryStatusValidationError is the validation error returned by
+// RetryStatus.Validate if the designated constraints aren't met.
+type RetryStatusValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e RetryStatusValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e RetryStatusValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e RetryStatusValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e RetryStatusValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e RetryStatusValidationError) ErrorName() string { return "RetryStatusValidationError" }
+
+// Error satisfies the builtin error interface
+func (e RetryStatusValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sRetryStatus.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = RetryStatusValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = RetryStatusValidationError{}
+
+// Validate checks the field values on AttemptRetryBudget with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *AttemptRetryBudget) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AttemptRetryBudget with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// AttemptRetryBudgetMultiError, or nil if none found.
+func (m *AttemptRetryBudget) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AttemptRetryBudget) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Budget
+
+	// no validation rules for FailureNumber
+
+	// no validation rules for MaxRetries
+
+	if len(errors) > 0 {
+		return AttemptRetryBudgetMultiError(errors)
+	}
+
+	return nil
+}
+
+// AttemptRetryBudgetMultiError is an error wrapping multiple validation errors
+// returned by AttemptRetryBudget.ValidateAll() if the designated constraints
+// aren't met.
+type AttemptRetryBudgetMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AttemptRetryBudgetMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AttemptRetryBudgetMultiError) AllErrors() []error { return m }
+
+// AttemptRetryBudgetValidationError is the validation error returned by
+// AttemptRetryBudget.Validate if the designated constraints aren't met.
+type AttemptRetryBudgetValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AttemptRetryBudgetValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AttemptRetryBudgetValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AttemptRetryBudgetValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AttemptRetryBudgetValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AttemptRetryBudgetValidationError) ErrorName() string {
+	return "AttemptRetryBudgetValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e AttemptRetryBudgetValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAttemptRetryBudget.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AttemptRetryBudgetValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AttemptRetryBudgetValidationError{}
 
 // Validate checks the field values on Action with the rules defined in the
 // proto definition for this message. If any rules are violated, the first
@@ -2436,6 +2863,8 @@ func (m *ErrorInfo) validate(all bool) error {
 			}
 		}
 	}
+
+	// no validation rules for Category
 
 	if len(errors) > 0 {
 		return ErrorInfoMultiError(errors)
@@ -3585,6 +4014,39 @@ func (m *ActionAttempt) validate(all bool) error {
 			if err := v.Validate(); err != nil {
 				return ActionAttemptValidationError{
 					field:  "ErrorInfo",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	if m.RetryBudget != nil {
+
+		if all {
+			switch v := interface{}(m.GetRetryBudget()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ActionAttemptValidationError{
+						field:  "RetryBudget",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ActionAttemptValidationError{
+						field:  "RetryBudget",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetRetryBudget()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ActionAttemptValidationError{
+					field:  "RetryBudget",
 					reason: "embedded message failed validation",
 					cause:  err,
 				}
