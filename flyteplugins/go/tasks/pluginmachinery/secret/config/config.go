@@ -229,7 +229,8 @@ type EmbeddedSecretManagerConfig struct {
 	ClusterName string `json:"clusterName" pflag:",Name of this cluster; qualifies the storage name of per-cluster secrets so clusters that share a secret backend do not overwrite each other."` //nolint:lll
 	// EnvVarMountMode controls how a secret mounted as an environment variable is injected.
 	// See EnvVarMountMode for the available modes. Defaults to Inline, which an empty value also
-	// resolves to; an unrecognized value falls back to Inline when the config is loaded.
+	// resolves to. An unrecognized value falls back to Reference when the config is loaded, so a
+	// typo never puts secret values into pod specs.
 	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How ENV_VAR secrets are injected: Inline (default) references Flyte's Secret in its namespace and otherwise writes the value into the pod spec; Reference only references Flyte's Secret and fails outside its namespace."` //nolint:lll
 }
 
@@ -253,7 +254,7 @@ const (
 var envVarMountModes = []EnvVarMountMode{EnvVarMountModeInline, EnvVarMountModeReference}
 
 // ParseEnvVarMountMode returns the EnvVarMountMode named by s, matched case-insensitively. An
-// empty s is Inline, the default. Any other value also falls back to Inline, returned together
+// empty s is Inline, the default. An unknown value fails closed: Reference is returned together
 // with an error describing the invalid value so callers can report it.
 func ParseEnvVarMountMode(s string) (EnvVarMountMode, error) {
 	if s == "" {
@@ -264,11 +265,11 @@ func ParseEnvVarMountMode(s string) (EnvVarMountMode, error) {
 			return m, nil
 		}
 	}
-	return EnvVarMountModeInline, fmt.Errorf("invalid envVarMountMode %q: must be one of %v", s, envVarMountModes)
+	return EnvVarMountModeReference, fmt.Errorf("invalid envVarMountMode %q: must be one of %v", s, envVarMountModes)
 }
 
 // UnmarshalJSON resolves the configured value to a supported mode when the config is loaded,
-// so consumers never see any other value. An invalid value falls back to Inline with a warning.
+// so consumers never see any other value. An invalid value falls back to Reference with a warning.
 func (m *EnvVarMountMode) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := json.Unmarshal(data, &s); err != nil {
