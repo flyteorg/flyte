@@ -419,7 +419,7 @@ func (c *ActionsClient) ListChildActions(ctx context.Context, parentActionID *co
 	parentName := buildTaskActionName(parentActionID)
 
 	var result []*executorv1.TaskAction
-	for i, namespace := range c.lookupNamespaces(parentActionID.Run) {
+	for _, namespace := range c.lookupNamespaces(parentActionID.Run) {
 		items := &executorv1.TaskActionList{}
 		if err := c.sharedCache.List(ctx, items, client.InNamespace(namespace),
 			client.MatchingFields{parentActionIndex: key}); err != nil {
@@ -431,16 +431,12 @@ func (c *ActionsClient) ListChildActions(ctx context.Context, parentActionID *co
 		if err != nil && !apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("failed to get cached parent TaskAction: %w", err)
 		}
-		// As in getLegacyTaskAction, the fallback namespace is shared by all projects and the
-		// name holds only the run name.
-		labels := parent.GetLabels()
-		ownRun := i == 0 || (labels["flyte.org/project"] == parentActionID.Run.Project && labels["flyte.org/domain"] == parentActionID.Run.Domain)
-		if err == nil && ownRun {
+		if err == nil && (!c.sharedNamespace(namespace) || belongsToRun(parent, parentActionID.Run)) {
 			result = append(result, parent)
 		}
-		for i := range items.Items {
-			if items.Items[i].Name != parentName {
-				result = append(result, &items.Items[i])
+		for j := range items.Items {
+			if items.Items[j].Name != parentName {
+				result = append(result, &items.Items[j])
 			}
 		}
 	}
@@ -1172,27 +1168,54 @@ func (c *ActionsClient) lookupNamespaces(runID *common.RunIdentifier) []string {
 	return []string{namespace, c.namespace}
 }
 
+// getTaskAction reads the action from its mapped namespace, falling back to the client's
+// namespace for runs started before the template was set.
 func (c *ActionsClient) getTaskAction(ctx context.Context, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
-	namespaces := c.lookupNamespaces(actionID.GetRun())
-	err := c.k8sClient.Get(ctx, client.ObjectKey{Name: buildTaskActionName(actionID), Namespace: namespaces[0]}, taskAction)
-	if len(namespaces) == 1 || !apierrors.IsNotFound(err) {
-		return err
+	var err error
+	for _, namespace := range c.lookupNamespaces(actionID.GetRun()) {
+		if err = c.getTaskActionIn(ctx, namespace, actionID, taskAction); !apierrors.IsNotFound(err) {
+			return err
+		}
 	}
-	return c.getLegacyTaskAction(ctx, actionID, taskAction)
+	return err
 }
 
-// getLegacyTaskAction reads from the client's namespace. All projects share it and a
-// TaskAction name holds only the run name, so another project's or domain's is NotFound.
+// getLegacyTaskAction reads from the client's namespace, which holds runs started before
+// the template was set.
 func (c *ActionsClient) getLegacyTaskAction(ctx context.Context, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
+	return c.getTaskActionIn(ctx, c.namespace, actionID, taskAction)
+}
+
+// getTaskActionIn reads the action from namespace. Another run's same-named action in a
+// shared namespace is NotFound.
+func (c *ActionsClient) getTaskActionIn(ctx context.Context, namespace string, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
 	name := buildTaskActionName(actionID)
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: c.namespace}, taskAction); err != nil {
+	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, taskAction); err != nil {
 		return err
 	}
-	labels := taskAction.GetLabels()
-	if labels["flyte.org/project"] != actionID.GetRun().GetProject() || labels["flyte.org/domain"] != actionID.GetRun().GetDomain() {
+	if c.sharedNamespace(namespace) && !belongsToRun(taskAction, actionID.GetRun()) {
 		return apierrors.NewNotFound(executorv1.GroupVersion.WithResource("taskactions").GroupResource(), name)
 	}
 	return nil
+}
+
+// sharedNamespace reports whether namespace can hold runs of several project-domains while
+// a template is set: the fallback namespace always can, a mapped one when the template
+// leaves out the project or the domain. A TaskAction name holds only the run name, so
+// lookups there must check the run's labels. Without a template every run shares the
+// default namespace, as before mapping existed, and nothing is checked.
+func (c *ActionsClient) sharedNamespace(namespace string) bool {
+	if c.namespaceTemplate == "" {
+		return false
+	}
+	return namespace == c.namespace ||
+		!strings.Contains(c.namespaceTemplate, "{{ project }}") ||
+		!strings.Contains(c.namespaceTemplate, "{{ domain }}")
+}
+
+func belongsToRun(taskAction *executorv1.TaskAction, runID *common.RunIdentifier) bool {
+	labels := taskAction.GetLabels()
+	return labels["flyte.org/project"] == runID.GetProject() && labels["flyte.org/domain"] == runID.GetDomain()
 }
 
 func (c *ActionsClient) listRunTaskActions(ctx context.Context, runID *common.RunIdentifier) ([]executorv1.TaskAction, error) {

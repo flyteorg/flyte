@@ -393,3 +393,29 @@ func TestHandleWatchEvent_IgnoresTaskActionsOfOtherInstalls(t *testing.T) {
 	c.handleWatchEvent(ctx, event("flyte"))
 	assert.Len(t, ch, 2, "the default namespace is this install's")
 }
+
+// With a template that leaves out the project, projects share a namespace and a
+// TaskAction name holds only the run name. A same-named run of another project must
+// not be read as this run's.
+func TestSharedNamespace_SameRunNameInAnotherProjectIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true)
+	c.namespaceTemplate = "{{ domain }}"
+	runA, runB := mappedRunID("proj-a"), mappedRunID("proj-b")
+	require.NoError(t, c.Enqueue(ctx, newTask(runA, runA.Name, nil), nil))
+
+	rootB := &common.ActionIdentifier{Run: runB, Name: runB.Name}
+	_, err := c.GetTaskAction(ctx, rootB)
+	assert.True(t, apierrors.IsNotFound(err), "got %v", err)
+	children, err := c.ListChildActions(ctx, rootB)
+	require.NoError(t, err)
+	assert.Empty(t, children)
+
+	rootA := &common.ActionIdentifier{Run: runA, Name: runA.Name}
+	a, err := c.GetTaskAction(ctx, rootA)
+	require.NoError(t, err)
+	assert.Equal(t, "development", a.Namespace)
+	children, err = c.ListChildActions(ctx, rootA)
+	require.NoError(t, err)
+	assert.Len(t, children, 1)
+}
