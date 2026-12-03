@@ -10,6 +10,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
+// MirroredFromLabel marks a Secret the webhook copied into a task pod's namespace, with the
+// namespace the reference secret lives in as its value. The garbage collector only ever deletes
+// Secrets carrying this label for its own reference namespace, so another Flyte install's
+// secrets in the same cluster are never touched.
+const MirroredFromLabel = "flyte.org/mirrored-from"
+
 // ImagePullSecretGarbageCollector deletes mirrored image pull secrets whose reference secret is
 // gone. The webhook copies a reference secret from referenceNamespace into each task pod's
 // namespace (addImagePullSecretToPod); deleting the reference secret does not remove the copies,
@@ -47,31 +53,33 @@ func (gc *ImagePullSecretGarbageCollector) Start(ctx context.Context) error {
 	}
 }
 
-// Collect deletes every image pull secret outside referenceNamespace that has no same-named
-// reference secret, and returns how many it deleted. Image pull secrets are few, so one unpaged
-// list is enough.
+// Collect deletes every copy this install mirrored from referenceNamespace whose same-named
+// reference secret no longer exists, and returns how many it deleted. Image pull secrets are
+// few, so one unpaged list each is enough.
 func (gc *ImagePullSecretGarbageCollector) Collect(ctx context.Context) (int, error) {
 	logger := log.FromContext(ctx).WithName("imagepull-secret-gc")
 
-	secrets := &corev1.SecretList{}
-	if err := gc.reader.List(ctx, secrets, client.MatchingLabels(ImagePullLabels)); err != nil {
+	references := &corev1.SecretList{}
+	if err := gc.reader.List(ctx, references, client.InNamespace(gc.referenceNamespace), client.MatchingLabels(ImagePullLabels)); err != nil {
+		return 0, err
+	}
+	live := map[string]struct{}{}
+	for i := range references.Items {
+		live[references.Items[i].Name] = struct{}{}
+	}
+
+	copies := &corev1.SecretList{}
+	if err := gc.reader.List(ctx, copies, client.MatchingLabels{MirroredFromLabel: gc.referenceNamespace}); err != nil {
 		return 0, err
 	}
 
-	references := map[string]struct{}{}
-	for i := range secrets.Items {
-		if secrets.Items[i].Namespace == gc.referenceNamespace {
-			references[secrets.Items[i].Name] = struct{}{}
-		}
-	}
-
 	deleted := 0
-	for i := range secrets.Items {
-		s := &secrets.Items[i]
+	for i := range copies.Items {
+		s := &copies.Items[i]
 		if s.Namespace == gc.referenceNamespace {
 			continue
 		}
-		if _, ok := references[s.Name]; ok {
+		if _, ok := live[s.Name]; ok {
 			continue
 		}
 		if err := gc.client.Delete(ctx, s); err != nil && !apierrors.IsNotFound(err) {

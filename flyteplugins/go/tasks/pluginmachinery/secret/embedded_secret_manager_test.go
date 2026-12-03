@@ -760,6 +760,7 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 
 	existingMirrorImagePullSecret := referenceImagePullSecret.DeepCopy()
 	existingMirrorImagePullSecret.SetNamespace(testNamespace)
+	existingMirrorImagePullSecret.SetLabels(map[string]string{MirroredFromLabel: testReferenceNamespace})
 
 	secret := &core.Secret{Key: testSecretName}
 	pod := &corev1.Pod{

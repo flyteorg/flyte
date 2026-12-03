@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	stdlibErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -254,11 +255,12 @@ func (i *EmbeddedSecretManagerInjector) addImagePullSecretToPod(
 	err := i.k8sClient.Get(ctx, types.NamespacedName{Name: secret.GetName(), Namespace: pod.GetNamespace()}, mirroredSecret)
 	if err != nil && k8sError.IsNotFound(err) {
 		// Can't deep copy existing secret because it is not in the same namespace and has fields not allowed in Create
+		labels := utils.UnionMaps(secret.Labels, map[string]string{MirroredFromLabel: i.referenceNamespace})
 		newSecret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:        secret.GetName(),
 				Namespace:   pod.GetNamespace(),
-				Labels:      secret.Labels,
+				Labels:      labels,
 				Annotations: secret.Annotations,
 			},
 			Type:       secret.Type,
