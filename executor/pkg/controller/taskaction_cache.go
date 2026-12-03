@@ -124,6 +124,10 @@ func (r *TaskActionReconciler) finalizeCacheAfterExecution(
 		return transition, nil
 	}
 
+	if cacheCfg.overwrite {
+		appendCacheStatus(transition.Info().Info(), corepb.CatalogCacheStatus_CACHE_SKIPPED)
+	}
+
 	if cacheCfg.serializable && (phase.IsFailure() || phase.IsAborted()) {
 		if err := r.releaseCacheReservation(ctx, cacheCfg); err != nil {
 			log.FromContext(ctx).Error(err, "failed to release cache reservation after terminal failure")

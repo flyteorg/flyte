@@ -371,6 +371,21 @@ func TestHandleCacheAfterExecutionOverwriteReplacesEntry(t *testing.T) {
 	assert.Equal(t, corepb.CatalogCacheStatus_CACHE_POPULATED, transition.Info().Info().ExternalResources[0].CacheStatus)
 }
 
+func TestHandleCacheAfterExecutionOverwriteReportsSkippedUntilSuccess(t *testing.T) {
+	ensureTestMetricKeys()
+	ctx := context.Background()
+	taskAction, dataStore := newCacheableTaskAction(t, true, true)
+	taskAction.Spec.OverwriteCache = true
+	tCtx := newTaskExecutionContext(t, taskAction, dataStore)
+
+	r := &TaskActionReconciler{DataStore: dataStore, Catalog: &stubCatalogClient{}}
+
+	transition := pluginsCore.DoTransition(pluginsCore.PhaseInfoFailure("User", "boom", &pluginsCore.TaskInfo{}))
+	transition, err := r.finalizeCacheAfterExecution(ctx, taskAction, tCtx, transition, false)
+	require.NoError(t, err)
+	assert.Equal(t, corepb.CatalogCacheStatus_CACHE_SKIPPED, observedCacheStatus(transition.Info().Info()))
+}
+
 func TestTimeoutMaintainsSerializedCacheReservationUntilTerminal(t *testing.T) {
 	ensureTestMetricKeys()
 	ctx := context.Background()
