@@ -51,6 +51,10 @@ func (r *Registry) Initialize(ctx context.Context) error {
 		return nil
 	}
 
+	// Every k8s plugin shares one event watcher, so each event is stored once. It is built for
+	// the first k8s plugin, so an executor without k8s plugins never subscribes to events.
+	var eventWatcher executorK8s.ObjectEventWatcher
+
 	// Load k8s plugins
 	for _, entry := range r.pluginRegistry.GetK8sPlugins() {
 		if entry.ClusterPlugin != nil {
@@ -60,14 +64,19 @@ func (r *Registry) Initialize(ctx context.Context) error {
 		if entry.Plugin == nil {
 			return fmt.Errorf("invalid k8s plugin entry %q: Plugin is nil", entry.ID)
 		}
+		if eventWatcher == nil {
+			watcher, err := executorK8s.NewObjectEventWatcher(ctx, r.setupCtx.KubeClient().GetCache())
+			if err != nil {
+				return fmt.Errorf("failed to initialize k8s object event watcher: %w", err)
+			}
+			eventWatcher = watcher
+		}
 		pm := executorK8s.NewPluginManager(
 			entry.ID,
 			entry.Plugin,
 			r.setupCtx.KubeClient(),
+			eventWatcher,
 		)
-		if err := pm.InitializeObjectEventWatcher(ctx); err != nil {
-			return fmt.Errorf("failed to initialize k8s object event watcher for plugin %s: %w", entry.ID, err)
-		}
 
 		for _, taskType := range entry.RegisteredTaskTypes {
 			if existing, ok := r.plugins[taskType]; ok {

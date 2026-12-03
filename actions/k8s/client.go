@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -28,7 +29,6 @@ import (
 	k8sutil "github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -101,19 +101,16 @@ type ActionsClient struct {
 	getLatest func(ctx context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error)
 }
 
-// NewActionsClient creates a new Kubernetes-based actions client.
-func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, namespace string, bufferSize int, numWorkers int, runClient workflowconnect.InternalRunServiceClient, recordFilterSize int, scope promutils.Scope, namespaceTemplate string, createNamespaces bool) (*ActionsClient, error) {
+// NewActionsClient creates a new Kubernetes-based actions client. recordedFilter
+// is required to deduplicate RecordAction calls across watch reconnects.
+func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, namespace string, bufferSize int, numWorkers int, runClient workflowconnect.InternalRunServiceClient, recordedFilter fastcheck.Filter, namespaceTemplate string, createNamespaces bool) (*ActionsClient, error) {
 	if numWorkers <= 0 {
 		numWorkers = 1
 	}
-	// The dedup filter is mandatory, so its size must be a positive value.
-	if recordFilterSize <= 0 {
-		return nil, fmt.Errorf("actions: recordFilterSize must be positive, got %d", recordFilterSize)
+	if recordedFilter == nil {
+		return nil, fmt.Errorf("actions: RecordAction dedup filter is required")
 	}
-	if scope == nil {
-		return nil, fmt.Errorf("actions: metrics scope is required")
-	}
-	c := &ActionsClient{
+	return &ActionsClient{
 		k8sClient:                 k8sClient,
 		sharedCache:               sharedCache,
 		namespace:                 namespace,
@@ -122,18 +119,9 @@ func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, n
 		bufferSize:                bufferSize,
 		numWorkers:                numWorkers,
 		runClient:                 runClient,
+		recordedFilter:            recordedFilter,
 		subscribers:               make(map[string]map[chan *ActionUpdate]struct{}),
-	}
-
-	// The dedup filter is mandatory: notifyRunService records on every event type
-	// and relies on the filter to keep RecordAction idempotent.
-	filter, err := fastcheck.NewOppoBloomFilter(recordFilterSize, scope.NewSubScope("actions_filter"))
-	if err != nil {
-		return nil, fmt.Errorf("actions: failed to create RecordAction dedup filter (size=%d): %w", recordFilterSize, err)
-	}
-	c.recordedFilter = filter
-
-	return c, nil
+	}, nil
 }
 
 // Enqueue creates a TaskAction CR in etcd (via the K8s API).
@@ -161,7 +149,9 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 				return err
 			}
 			// For root action, apply the RunSpec to TaskAction
-			applyRunSpecToTaskAction(taskAction, runSpec)
+			if err := applyRunSpecToTaskAction(taskAction, runSpec); err != nil {
+				return err
+			}
 		}
 
 		// Build and set the ActionSpec for the executor.
@@ -172,7 +162,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		taskAction.Spec.CacheKey = extractTaskCacheKey(action)
 
 		// Embed the inline TaskTemplate if present.
-		if err := embedTaskTemplate(action, taskAction, runSpec); err != nil {
+		if err := embedTaskTemplate(action, taskAction); err != nil {
 			return fmt.Errorf("failed to embed task template: %w", err)
 		}
 
@@ -365,7 +355,7 @@ func (c *ActionsClient) Signal(ctx context.Context, actionID *common.ActionIdent
 			return connect.NewError(connect.CodeFailedPrecondition,
 				fmt.Errorf("condition %s already signalled with a different value", taskActionName))
 		}
-		if isTerminalPhase(GetPhaseFromConditions(taskAction)) {
+		if IsTerminalPhase(GetPhaseFromConditions(taskAction)) {
 			return connect.NewError(connect.CodeFailedPrecondition,
 				fmt.Errorf("condition %s already completed", taskActionName))
 		}
@@ -586,7 +576,7 @@ func (c *ActionsClient) setupInformer(ctx context.Context) error {
 				obj = tombstone.Obj
 			}
 			taskAction, ok := obj.(*executorv1.TaskAction)
-			if !ok || c.shouldSkipTaskAction(taskAction) {
+			if !ok {
 				return
 			}
 			c.dispatchEvent(taskAction, watch.Deleted)
@@ -697,6 +687,15 @@ func (c *ActionsClient) handleTaskActionEvent(ctx context.Context, taskAction *e
 	if update == nil {
 		return
 	}
+	if eventType == watch.Deleted {
+		// Preserve deduplication through the final update, then forget the action,
+		// including when its terminal status has already been recorded.
+		defer c.recordedFilter.Remove(ctx, recordedFilterKey(taskAction))
+		// Already-recorded deletions only need filter cleanup, not notifications.
+		if c.shouldSkipTaskAction(taskAction) {
+			return
+		}
+	}
 
 	// Notify before the skip: subscribers still need the update when another replica recorded it.
 	c.notifySubscribers(ctx, update)
@@ -719,7 +718,7 @@ func buildActionUpdate(ctx context.Context, taskAction *executorv1.TaskAction, e
 	}
 
 	phase := GetPhaseFromConditions(taskAction)
-	if eventType == watch.Deleted && !isTerminalPhase(phase) {
+	if eventType == watch.Deleted && !IsTerminalPhase(phase) {
 		// Only force ABORTED if the action wasn't already in a terminal phase.
 		// Otherwise a missed-delete tombstone or post-terminal CR cleanup would
 		// overwrite a recorded Succeeded/Failed status with Aborted.
@@ -788,7 +787,7 @@ func addressToStatus(a *common.ActionAddress, attempt, systemRetries uint32) *ex
 // reported it (a retry, or a system-retry relaunch, the controller started).
 func AddressFromStatus(taskAction *executorv1.TaskAction) *common.ActionAddress {
 	a := taskAction.Status.Address
-	if a == nil || isTerminalPhase(GetPhaseFromConditions(taskAction)) {
+	if a == nil || IsTerminalPhase(GetPhaseFromConditions(taskAction)) {
 		return nil
 	}
 	if a.Attempt != taskAction.Status.Attempts || a.SystemRetries != taskAction.Status.SystemRetries {
@@ -928,7 +927,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 		} else if code := resp.Msg.GetStatus().GetCode(); code != 0 {
 			logger.Warnf(ctx, "Run service rejected action status update for %s: code=%d message=%s",
 				update.ActionID.Name, code, resp.Msg.GetStatus().GetMessage())
-		} else if isTerminalPhase(update.Phase) && !update.IsDeleted {
+		} else if IsTerminalPhase(update.Phase) && !update.IsDeleted {
 			// Skip label patching for deleted CRs — the patch would always fail
 			// with "not found" since the object is already gone.
 			if err := c.markTerminalStatusRecorded(ctx, taskAction); err != nil {
@@ -982,7 +981,8 @@ func GetPhaseFromConditions(taskAction *executorv1.TaskAction) common.ActionPhas
 	return common.ActionPhase_ACTION_PHASE_UNSPECIFIED
 }
 
-func isTerminalPhase(phase common.ActionPhase) bool {
+// IsTerminalPhase reports whether phase ends an action attempt.
+func IsTerminalPhase(phase common.ActionPhase) bool {
 	return phase == common.ActionPhase_ACTION_PHASE_SUCCEEDED ||
 		phase == common.ActionPhase_ACTION_PHASE_FAILED ||
 		phase == common.ActionPhase_ACTION_PHASE_ABORTED ||
@@ -1238,18 +1238,34 @@ func buildActionSpec(action *actions.Action, runSpec *task.RunSpec) *workflow.Ac
 	return actionSpec
 }
 
-func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) {
+func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
 		taskAction.Spec.Interruptible = nil
 		taskAction.Spec.PodTemplateName = ""
+		taskAction.Spec.ServiceAccount = ""
 		taskAction.Spec.RawDataPrefix = ""
-		return
+		taskAction.Spec.RunStartTime = ""
+		taskAction.Spec.TaskResourceDefaults = nil
+		return nil
 	}
 
+	runDefaultSettings := runSpec.GetDefaultSettings()
+	taskAction.Spec.RunStartTime = ""
+	if ts := runSpec.GetRunStartTime(); ts != nil {
+		taskAction.Spec.RunStartTime = ts.AsTime().UTC().Format(time.RFC3339)
+	}
 	taskAction.Spec.EnvVars = keyValuePairsToMap(runSpec.GetEnvs().GetValues())
-	taskAction.Spec.PodTemplateName = runSpec.GetDefaultSettings().GetPodTemplateName()
+	taskAction.Spec.PodTemplateName = runDefaultSettings.GetPodTemplateName()
+	taskAction.Spec.ServiceAccount = runSpec.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
 	taskAction.Spec.RawDataPrefix = runSpec.GetRawDataStorage().GetRawDataPrefix()
+	if defaults := runDefaultSettings.GetTaskResourceDefaults(); defaults != nil {
+		data, err := proto.Marshal(defaults)
+		if err != nil {
+			return fmt.Errorf("failed to marshal task resource defaults: %w", err)
+		}
+		taskAction.Spec.TaskResourceDefaults = data
+	}
 	if runSpec.GetInterruptible() != nil {
 		value := runSpec.GetInterruptible().GetValue()
 		taskAction.Spec.Interruptible = &value
@@ -1271,6 +1287,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 			taskAction.Annotations[key] = value
 		}
 	}
+	return nil
 }
 
 func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, parentTaskAction *executorv1.TaskAction) {
@@ -1279,7 +1296,10 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	}
 	taskAction.Spec.EnvVars = cloneStringMap(parentTaskAction.Spec.EnvVars)
 	taskAction.Spec.PodTemplateName = parentTaskAction.Spec.PodTemplateName
+	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix
+	taskAction.Spec.RunStartTime = parentTaskAction.Spec.RunStartTime
+	taskAction.Spec.TaskResourceDefaults = bytes.Clone(parentTaskAction.Spec.TaskResourceDefaults)
 	if len(parentTaskAction.Annotations) > 0 {
 		if taskAction.Annotations == nil {
 			taskAction.Annotations = map[string]string{}
@@ -1355,9 +1375,9 @@ func extractTaskCacheKey(action *actions.Action) string {
 const runStartTimeTemplateVar = "{{.runStartTime}}"
 
 // embedTaskTemplate serializes the inline TaskTemplate from the Action into the CR spec,
-// substituting the {{.runStartTime}} container-arg placeholder with runSpec.run_start_time when
+// substituting the {{.runStartTime}} container-arg placeholder with the TaskAction's inherited run start time when
 // set. Templates produced by older SDKs omit the placeholder, so the substitution is a no-op.
-func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
+func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction) error {
 	taskSpec, ok := action.Spec.(*actions.Action_Task)
 	if !ok || taskSpec.Task == nil || taskSpec.Task.Spec == nil || taskSpec.Task.Spec.TaskTemplate == nil {
 		// Non-task actions do not carry an inline template.
@@ -1368,8 +1388,9 @@ func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction
 	taskAction.Spec.TaskType = tmpl.Type
 	taskAction.Spec.ShortName = taskSpec.Task.Spec.ShortName
 
-	tmpl = substituteRunStartTime(tmpl, runSpec.GetRunStartTime())
+	tmpl = substituteRunStartTime(tmpl, taskAction.Spec.RunStartTime)
 	tmpl = applyPodTemplateName(tmpl, taskAction.Spec.PodTemplateName)
+	tmpl = applyServiceAccount(tmpl, taskAction.Spec.ServiceAccount)
 
 	data, err := proto.Marshal(tmpl)
 	if err != nil {
@@ -1380,17 +1401,16 @@ func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction
 }
 
 // substituteRunStartTime returns a TaskTemplate whose container args have the {{.runStartTime}}
-// placeholder replaced with ts formatted as RFC3339 UTC. It returns the input unchanged when ts is
-// nil or the template has no container args. The template is cloned before mutation so the caller's
+// placeholder replaced with the RFC3339 UTC run start time. It returns the input unchanged when value is
+// empty or the template has no container args. The template is cloned before mutation so the caller's
 // proto — which may be persisted separately as the registered task spec — is not affected.
-func substituteRunStartTime(tmpl *core.TaskTemplate, ts *timestamppb.Timestamp) *core.TaskTemplate {
-	if ts == nil {
+func substituteRunStartTime(tmpl *core.TaskTemplate, value string) *core.TaskTemplate {
+	if value == "" {
 		return tmpl
 	}
 	if tmpl.GetContainer() == nil || len(tmpl.GetContainer().GetArgs()) == 0 {
 		return tmpl
 	}
-	value := ts.AsTime().UTC().Format(time.RFC3339)
 	cloned := proto.Clone(tmpl).(*core.TaskTemplate)
 	args := cloned.GetContainer().GetArgs()
 	for i, arg := range args {
@@ -1416,6 +1436,30 @@ func applyPodTemplateName(tmpl *core.TaskTemplate, name string) *core.TaskTempla
 		cloned.Metadata = &core.TaskMetadata{}
 	}
 	cloned.Metadata.PodTemplateName = name
+	return cloned
+}
+
+// applyServiceAccount returns a TaskTemplate whose security context names the given Kubernetes
+// service account. It returns the input unchanged when the name is empty or the task already set
+// one itself, so an explicit choice always wins. Other security context fields are kept. The
+// template is cloned before mutation so the caller's proto - which may be persisted separately as
+// the registered task spec - is not affected.
+func applyServiceAccount(tmpl *core.TaskTemplate, name string) *core.TaskTemplate {
+	if name == "" {
+		return tmpl
+	}
+	if tmpl.GetSecurityContext().GetRunAs().GetK8SServiceAccount() != "" {
+		return tmpl
+	}
+
+	cloned := proto.Clone(tmpl).(*core.TaskTemplate)
+	if cloned.SecurityContext == nil {
+		cloned.SecurityContext = &core.SecurityContext{}
+	}
+	if cloned.SecurityContext.RunAs == nil {
+		cloned.SecurityContext.RunAs = &core.Identity{}
+	}
+	cloned.SecurityContext.RunAs.K8SServiceAccount = name
 	return cloned
 }
 

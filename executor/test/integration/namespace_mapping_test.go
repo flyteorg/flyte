@@ -17,19 +17,19 @@ limitations under the License.
 package integration
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/metric/noop"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	actionsk8s "github.com/flyteorg/flyte/v2/actions/k8s"
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 )
 
@@ -40,8 +40,9 @@ import (
 func TestEnqueueReconcile_MappedNamespace(t *testing.T) {
 	// Enqueue through a client with the mapping; the suite's actionsClient keeps
 	// watching every namespace through the shared cache.
-	mappedClient, err := actionsk8s.NewActionsClient(k8sClient, sharedCache, "flyte", 32, 1, runClient, 1024,
-		promutils.NewScope(fmt.Sprintf("integration_actions_mapped_%d", time.Now().UnixNano())),
+	filter, err := fastcheck.NewOppoBloomFilter(1024, "integration_actions_mapped_filter", noop.NewMeterProvider())
+	require.NoError(t, err)
+	mappedClient, err := actionsk8s.NewActionsClient(k8sClient, sharedCache, "flyte", 32, 1, runClient, filter,
 		"{{ project }}-{{ domain }}", true)
 	require.NoError(t, err)
 
