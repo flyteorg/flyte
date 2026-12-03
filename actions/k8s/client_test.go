@@ -280,7 +280,8 @@ func TestEmbedTaskTemplate_SubstitutesRunStartTime(t *testing.T) {
 
 	embedded := func(action *actions.Action) *core.TaskTemplate {
 		ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{}}
-		require.NoError(t, embedTaskTemplate(action, ta, &task.RunSpec{RunStartTime: timestamppb.New(startTime)}))
+		applyRunSpecToTaskAction(ta, &task.RunSpec{RunStartTime: timestamppb.New(startTime)})
+		require.NoError(t, embedTaskTemplate(action, ta))
 		out := &core.TaskTemplate{}
 		require.NoError(t, proto.Unmarshal(ta.Spec.TaskTemplate, out))
 		return out
@@ -299,7 +300,7 @@ func TestEmbedTaskTemplate_SubstitutesRunStartTime(t *testing.T) {
 
 	t.Run("no-op when run start time is unset", func(t *testing.T) {
 		ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{}}
-		require.NoError(t, embedTaskTemplate(newAction(), ta, &task.RunSpec{}))
+		require.NoError(t, embedTaskTemplate(newAction(), ta))
 		out := &core.TaskTemplate{}
 		require.NoError(t, proto.Unmarshal(ta.Spec.TaskTemplate, out))
 		assert.Equal(t, runStartTimeTemplateVar, out.GetContainer().GetArgs()[2])
@@ -334,7 +335,10 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 		Spec: executorv1.TaskActionSpec{},
 	}
 
-	applyRunSpecToTaskAction(taskAction, &task.RunSpec{
+	defaults := &task.TaskResourceDefaults{
+		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+	}
+	err := applyRunSpecToTaskAction(taskAction, &task.RunSpec{
 		Envs: &task.Envs{
 			Values: []*core.KeyValuePair{
 				{Key: "TRACE_ID", Value: "abc123"},
@@ -354,9 +358,14 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 			},
 		},
 		DefaultSettings: &task.DefaultSettings{
-			PodTemplateName: "gpu-template",
+			PodTemplateName:      "gpu-template",
+			TaskResourceDefaults: defaults,
+		},
+		SecurityContext: &core.SecurityContext{
+			RunAs: &core.Identity{K8SServiceAccount: "run-sa"},
 		},
 	})
+	require.NoError(t, err)
 
 	require.NotNil(t, taskAction.Spec.Interruptible)
 	assert.True(t, *taskAction.Spec.Interruptible)
@@ -367,6 +376,24 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 	assert.Equal(t, "platform", taskAction.Labels["team"])
 	assert.Equal(t, "sdk", taskAction.Annotations["owner"])
 	assert.Equal(t, "gpu-template", taskAction.Spec.PodTemplateName)
+	assert.Equal(t, "run-sa", taskAction.Spec.ServiceAccount)
+	got := &task.TaskResourceDefaults{}
+	require.NoError(t, proto.Unmarshal(taskAction.Spec.TaskResourceDefaults, got))
+	assert.True(t, proto.Equal(defaults, got))
+}
+
+func TestApplyRunSpecToTaskAction_ServiceAccount(t *testing.T) {
+	t.Run("unset service account stays empty", func(t *testing.T) {
+		ta := &executorv1.TaskAction{}
+		applyRunSpecToTaskAction(ta, &task.RunSpec{})
+		assert.Empty(t, ta.Spec.ServiceAccount)
+	})
+
+	t.Run("nil run spec clears a stale service account", func(t *testing.T) {
+		ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{ServiceAccount: "stale-sa"}}
+		applyRunSpecToTaskAction(ta, nil)
+		assert.Empty(t, ta.Spec.ServiceAccount)
+	})
 }
 
 func TestApplyRunSpecToTaskAction_RawDataPrefix(t *testing.T) {
@@ -385,6 +412,10 @@ func TestApplyRunSpecToTaskAction_RawDataPrefix(t *testing.T) {
 
 func TestInheritRunContextFromParentTaskAction(t *testing.T) {
 	interruptible := true
+	defaults, err := proto.Marshal(&task.TaskResourceDefaults{
+		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+	})
+	require.NoError(t, err)
 	parent := &executorv1.TaskAction{
 		ObjectMeta: metav1.ObjectMeta{
 			Labels: map[string]string{
@@ -399,9 +430,11 @@ func TestInheritRunContextFromParentTaskAction(t *testing.T) {
 				"TRACE_ID": "abc123",
 				"TEAM":     "platform",
 			},
-			Interruptible:   &interruptible,
-			PodTemplateName: "gpu-template",
-			RawDataPrefix:   "s3://raw-bucket/prefix",
+			Interruptible:        &interruptible,
+			PodTemplateName:      "gpu-template",
+			ServiceAccount:       "run-sa",
+			RawDataPrefix:        "s3://raw-bucket/prefix",
+			TaskResourceDefaults: defaults,
 		},
 	}
 
@@ -424,10 +457,13 @@ func TestInheritRunContextFromParentTaskAction(t *testing.T) {
 	assert.Equal(t, "run1", child.Labels["flyte.org/run"])
 	assert.Equal(t, "sdk", child.Annotations["owner"])
 	assert.Equal(t, "gpu-template", child.Spec.PodTemplateName)
+	assert.Equal(t, "run-sa", child.Spec.ServiceAccount)
+	assert.Equal(t, parent.Spec.TaskResourceDefaults, child.Spec.TaskResourceDefaults)
 
 	// Verify deep copy (child mutation must not mutate parent map).
 	child.Spec.EnvVars["TRACE_ID"] = "mutated"
 	assert.Equal(t, "abc123", parent.Spec.EnvVars["TRACE_ID"])
+	assert.NotSame(t, &parent.Spec.TaskResourceDefaults[0], &child.Spec.TaskResourceDefaults[0])
 	child.Annotations["owner"] = "mutated"
 	assert.Equal(t, "sdk", parent.Annotations["owner"])
 }
@@ -542,7 +578,7 @@ func TestEmbedTaskTemplate_StampsPodTemplateName(t *testing.T) {
 
 	embedded := func(action *actions.Action, name string) *core.TaskTemplate {
 		ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{PodTemplateName: name}}
-		require.NoError(t, embedTaskTemplate(action, ta, &task.RunSpec{}))
+		require.NoError(t, embedTaskTemplate(action, ta))
 		out := &core.TaskTemplate{}
 		require.NoError(t, proto.Unmarshal(ta.Spec.TaskTemplate, out))
 		return out
@@ -560,6 +596,65 @@ func TestEmbedTaskTemplate_StampsPodTemplateName(t *testing.T) {
 		out := embedded(newAction(), "")
 		assert.Empty(t, out.GetMetadata().GetPodTemplateName())
 	})
+}
+
+func TestApplyServiceAccount(t *testing.T) {
+	sa := func(tmpl *core.TaskTemplate) string {
+		return tmpl.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
+	}
+
+	t.Run("stamps a task that sets none", func(t *testing.T) {
+		got := applyServiceAccount(&core.TaskTemplate{}, "run-sa")
+		assert.Equal(t, "run-sa", sa(got))
+	})
+
+	t.Run("the task's own service account wins", func(t *testing.T) {
+		tmpl := &core.TaskTemplate{SecurityContext: &core.SecurityContext{
+			RunAs: &core.Identity{K8SServiceAccount: "task-sa"},
+		}}
+		got := applyServiceAccount(tmpl, "run-sa")
+		assert.Equal(t, "task-sa", sa(got))
+		assert.Same(t, tmpl, got)
+	})
+
+	t.Run("empty name is a no-op", func(t *testing.T) {
+		tmpl := &core.TaskTemplate{}
+		got := applyServiceAccount(tmpl, "")
+		assert.Same(t, tmpl, got)
+		assert.Nil(t, got.GetSecurityContext())
+	})
+
+	t.Run("keeps the other security context fields", func(t *testing.T) {
+		tmpl := &core.TaskTemplate{SecurityContext: &core.SecurityContext{
+			RunAs:   &core.Identity{IamRole: "arn:aws:iam::123:role/task"},
+			Secrets: []*core.Secret{{Key: "token"}},
+		}}
+		got := applyServiceAccount(tmpl, "run-sa")
+		assert.Equal(t, "run-sa", sa(got))
+		assert.Equal(t, "arn:aws:iam::123:role/task", got.GetSecurityContext().GetRunAs().GetIamRole())
+		assert.Len(t, got.GetSecurityContext().GetSecrets(), 1)
+		// The caller's proto must be left untouched (it is persisted separately as the task spec).
+		assert.Empty(t, sa(tmpl))
+	})
+}
+
+func TestEmbedTaskTemplate_StampsServiceAccount(t *testing.T) {
+	action := &actions.Action{
+		Spec: &actions.Action_Task{
+			Task: &workflow.TaskAction{
+				Spec: &task.TaskSpec{
+					TaskTemplate: &core.TaskTemplate{Type: "python"},
+				},
+			},
+		},
+	}
+	ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{ServiceAccount: "run-sa"}}
+	require.NoError(t, embedTaskTemplate(action, ta))
+
+	out := &core.TaskTemplate{}
+	require.NoError(t, proto.Unmarshal(ta.Spec.TaskTemplate, out))
+	assert.Equal(t, "run-sa", out.GetSecurityContext().GetRunAs().GetK8SServiceAccount())
+	assert.Nil(t, action.GetSpec().(*actions.Action_Task).Task.Spec.TaskTemplate.GetSecurityContext())
 }
 
 func TestNotifyRunService_SkipsTerminalAddedEventsOnlyWhenInBloomFilter(t *testing.T) {
@@ -608,8 +703,7 @@ func TestNotifyRunService_SkipsTerminalAddedEventsOnlyWhenInBloomFilter(t *testi
 	mockClient.AssertNumberOfCalls(t, "UpdateActionStatus", 1)
 
 	// Action should now be in the bloom filter
-	actionKey := []byte(buildTaskActionName(update.ActionID))
-	assert.True(t, filter.Contains(ctx, actionKey))
+	assert.True(t, filter.Contains(ctx, recordedFilterKey(ta)))
 
 	// Second ADDED event (reconnect, in bloom filter): should skip RecordAction
 	// but still call UpdateActionStatus.
@@ -806,10 +900,27 @@ func TestDispatchEvent_CoalescesUpdatesForSameKey(t *testing.T) {
 	// After the item is drained (dispatched marker cleared), a new update dispatches again.
 	<-c.workerChs[0]
 	c.dispatchedActionsMu.Lock()
-	delete(c.dispatchedActions, ta.Name)
+	delete(c.dispatchedActions, client.ObjectKeyFromObject(ta).String())
 	c.dispatchedActionsMu.Unlock()
 	c.dispatchEvent(ta, watch.Modified)
 	assert.Equal(t, 1, len(c.workerChs[0]), "a fresh update after drain must enqueue again")
+}
+
+// The same TaskAction name can exist in two namespaces; their events must not coalesce.
+func TestDispatchEvent_SameNameInTwoNamespaces(t *testing.T) {
+	c := newWorkerTestClient(1, 10)
+	inA := newTaskAction("run1-a0")
+	inA.Namespace = "proj-a-development"
+	inB := newTaskAction("run1-a0")
+	inB.Namespace = "proj-b-development"
+	c.namespaceTemplate = projectDomainTemplate
+	inA.Spec.Project, inA.Spec.Domain = "proj-a", "development"
+	inB.Spec.Project, inB.Spec.Domain = "proj-b", "development"
+
+	c.dispatchEvent(inA, watch.Modified)
+	c.dispatchEvent(inB, watch.Modified)
+
+	assert.Equal(t, 2, len(c.workerChs[0]), "events for different namespaces must both be queued")
 }
 
 func succeededTaskAction(name string) *executorv1.TaskAction {
@@ -846,11 +957,11 @@ func TestHandleWatchEvent_CoalescedReadsLatestPhase(t *testing.T) {
 		runClient:         mockClient,
 		recordedFilter:    filter,
 		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
-		dispatchedActions: map[string]struct{}{"a3": {}}, // an event for a3 is already dispatched
+		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "a3"}.String(): {}}, // an event for a3 is already dispatched
 	}
 	// The executor advanced the CRD to SUCCEEDED before the worker ran.
-	c.getLatest = func(_ context.Context, name string) (*executorv1.TaskAction, bool, error) {
-		return succeededTaskAction(name), true, nil
+	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
+		return succeededTaskAction(key.Name), true, nil
 	}
 
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
@@ -883,11 +994,11 @@ func TestHandleWatchEvent_CreateThenDeleteStillRecords(t *testing.T) {
 		runClient:         mockClient,
 		recordedFilter:    filter,
 		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
-		dispatchedActions: map[string]struct{}{"d1": {}},
+		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "d1"}.String(): {}},
 	}
 	// The CR was deleted before the worker reached the coalesced ADDED, so the cache
 	// no longer has it.
-	c.getLatest = func(_ context.Context, _ string) (*executorv1.TaskAction, bool, error) {
+	c.getLatest = func(_ context.Context, _ client.ObjectKey) (*executorv1.TaskAction, bool, error) {
 		return nil, false, nil
 	}
 
@@ -926,10 +1037,7 @@ func TestHandleWatchEvent_DeleteAfterRecordDoesNotDoubleRecord(t *testing.T) {
 		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
 	}
 	// Pre-mark the action as already recorded (normal ADDED/MODIFIED lifecycle).
-	c.recordedFilter.Add(ctx, []byte(buildTaskActionName(&common.ActionIdentifier{
-		Run:  &common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"},
-		Name: "d2",
-	})))
+	c.recordedFilter.Add(ctx, recordedFilterKey(runningTaskAction("d2")))
 
 	// Only the terminal update is expected; no second RecordAction.
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
@@ -950,7 +1058,7 @@ func TestHandleWatchEvent_LabelledDeleteOnlyRemovesFilterEntry(t *testing.T) {
 	parent := "a0"
 	ta.Spec.ParentActionName = &parent
 	ta.Labels = map[string]string{labelTerminalStatusRecorded: "true"}
-	key := []byte(buildTaskActionName(buildActionUpdate(ctx, ta, watch.Deleted).ActionID))
+	key := recordedFilterKey(ta)
 	filter.Add(ctx, key)
 	c := &ActionsClient{
 		runClient:      mockClient,
@@ -958,7 +1066,7 @@ func TestHandleWatchEvent_LabelledDeleteOnlyRemovesFilterEntry(t *testing.T) {
 		bufferSize:     10,
 		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
 	}
-	ch := c.Subscribe("run1", parent)
+	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Deleted, Object: ta})
 	assert.False(t, filter.Contains(ctx, key))
 	assert.Empty(t, ch, "already-recorded deletions must not notify subscribers")
@@ -980,13 +1088,13 @@ func TestHandleWatchEvent_LabelledLatestStillNotifiesSubscribers(t *testing.T) {
 		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
 	}
 	parent := "a0"
-	c.getLatest = func(_ context.Context, name string) (*executorv1.TaskAction, bool, error) {
-		ta := succeededTaskAction(name)
+	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
+		ta := succeededTaskAction(key.Name)
 		ta.Spec.ParentActionName = &parent
 		ta.Labels = map[string]string{labelTerminalStatusRecorded: "true"}
 		return ta, true, nil
 	}
-	ch := c.Subscribe("run1", parent)
+	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
 
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Modified, Object: runningTaskAction("c1")})
 
@@ -1214,14 +1322,14 @@ func testFilter() fastcheck.Filter {
 }
 
 func TestNewActionsClient_FilterDependency(t *testing.T) {
-	c, err := NewActionsClient(nil, nil, "ns", 10, 1, nil, nil)
+	c, err := NewActionsClient(nil, nil, "ns", 10, 1, nil, nil, "", true)
 	require.ErrorContains(t, err, "dedup filter is required")
 	require.Nil(t, c)
 
 	// The client accepts any Filter implementation and preserves the supplied instance.
 	filter, err := fastcheck.NewLRUCacheFilter(128, "test", noop.NewMeterProvider())
 	require.NoError(t, err)
-	c, err = NewActionsClient(nil, nil, "ns", 10, 1, nil, filter)
+	c, err = NewActionsClient(nil, nil, "ns", 10, 1, nil, filter, "", true)
 	require.NoError(t, err)
 	require.Same(t, filter, c.recordedFilter)
 }
