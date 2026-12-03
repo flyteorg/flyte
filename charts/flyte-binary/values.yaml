@@ -223,7 +223,7 @@ configuration:
     # "{{ project }}-{{ domain }}". Supports {{ org }}, {{ project }} and {{ domain }}, and is not
     # passed through tpl. Empty runs everything in flyte-core-components.actions.kubernetes.namespace.
     # Secrets from the Kubernetes secret manager are only injected into pods in its own namespace,
-    # so tasks in a mapped namespace need another secret manager or envVarsFromValues.
+    # so tasks in a mapped namespace need webhook.envVarMountMode Inline or Reference.
     # Do not change the template while runs are active: their actions are only looked up in the
     # namespace the current template renders and in the default one.
     template: ""
