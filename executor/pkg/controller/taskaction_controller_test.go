@@ -2426,7 +2426,7 @@ var _ = Describe("TaskAction Controller", func() {
 				recorded := &recordingEventsClient{}
 				request := reconcile.Request{NamespacedName: nn}
 				_, err := newReconciler(fake, recorded).Reconcile(ctx, request)
-				Expect(err).NotTo(HaveOccurred())
+				Expect(err).To(HaveOccurred())
 
 				persisted := &flyteorgv1.TaskAction{}
 				Expect(k8sClient.Get(ctx, nn, persisted)).To(Succeed())
@@ -2511,7 +2511,7 @@ var _ = Describe("TaskAction Controller", func() {
 				recorded := &recordingEventsClient{}
 				request := reconcile.Request{NamespacedName: nn}
 				_, err := newReconciler(fake, recorded).Reconcile(ctx, request)
-				Expect(err).NotTo(HaveOccurred())
+				Expect(err).To(HaveOccurred())
 
 				persisted := &flyteorgv1.TaskAction{}
 				Expect(k8sClient.Get(ctx, nn, persisted)).To(Succeed())
@@ -2599,7 +2599,7 @@ var _ = Describe("TaskAction Controller", func() {
 				recorded := &recordingEventsClient{}
 				request := reconcile.Request{NamespacedName: nn}
 				_, err := newReconciler(fake, recorded).Reconcile(ctx, request)
-				Expect(err).NotTo(HaveOccurred())
+				Expect(err).To(HaveOccurred())
 
 				persisted := &flyteorgv1.TaskAction{}
 				Expect(k8sClient.Get(ctx, nn, persisted)).To(Succeed())
@@ -2651,16 +2651,15 @@ var _ = Describe("TaskAction Controller", func() {
 				recorded := &recordingEventsClient{}
 				request := reconcile.Request{NamespacedName: nn}
 				result, err := newReconciler(fake, recorded).Reconcile(ctx, request)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(result.RequeueAfter).To(Equal(TaskActionDefaultRequeueDuration))
+				Expect(err).To(HaveOccurred())
 				persisted := &flyteorgv1.TaskAction{}
 				Expect(k8sClient.Get(ctx, nn, persisted)).To(Succeed())
 				Expect(isTerminal(persisted)).To(BeTrue())
 				failure := persisted.Status.ErrorState
-				GinkgoWriter.Printf("abort_error deleting=%t phase=%s cleanup_pending=%t abort_calls=%d requeue_after=%s\n",
+				GinkgoWriter.Printf("abort_error deleting=%t phase=%s cleanup_pending=%t abort_calls=%d reconcile_error=%v\n",
 					deleting, persisted.Status.PluginPhase,
 					meta.IsStatusConditionTrue(persisted.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending)),
-					fake.abortCalls, result.RequeueAfter)
+					fake.abortCalls, err)
 				if deleting {
 					Expect(k8sClient.Delete(ctx, persisted)).To(Succeed())
 				}
@@ -2692,6 +2691,32 @@ var _ = Describe("TaskAction Controller", func() {
 			Entry("while the action remains available", false),
 			Entry("during finalization", true),
 		)
+
+		It("labels the action for GC and removes the finalizer when terminal cleanup keeps failing", func() {
+			nn := createTaskAction("cleanup-persistent-failure")
+			now := time.Now()
+			fake := failingWith(pluginsCore.PhaseInfoFailureWithCleanup(
+				"ContainerCannotRun", "container cannot run", &pluginsCore.TaskInfo{OccurredAt: &now}))
+			abortErr := stderrors.New("forbidden")
+			fake.abortErrors = []error{abortErr, abortErr}
+			recorded := &recordingEventsClient{}
+			request := reconcile.Request{NamespacedName: nn}
+			_, err := newReconciler(fake, recorded).Reconcile(ctx, request)
+			Expect(err).To(MatchError(abortErr))
+
+			persisted := &flyteorgv1.TaskAction{}
+			Expect(k8sClient.Get(ctx, nn, persisted)).To(Succeed())
+			Expect(persisted.Labels[LabelTerminationStatus]).To(Equal(LabelValueTerminated))
+			Expect(meta.IsStatusConditionTrue(persisted.Status.Conditions,
+				string(flyteorgv1.ConditionTypeCleanupPending))).To(BeTrue())
+			Expect(k8sClient.Delete(ctx, persisted)).To(Succeed())
+
+			_, err = newReconciler(fake, recorded).Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(errors.IsNotFound(k8sClient.Get(ctx, nn, persisted))).To(BeTrue())
+			Expect(fake.abortCalls).To(Equal(2))
+			Expect(fake.finalizeCalls).To(Equal(1))
+		})
 	})
 
 	Context("resetPluginResource", func() {

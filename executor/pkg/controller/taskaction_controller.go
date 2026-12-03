@@ -909,14 +909,10 @@ func (r *TaskActionReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	// Check terminal conditions -- short-circuit
 	if isTerminal(taskAction) {
-		result, err := r.reconcileTerminalCleanup(ctx, taskAction)
-		if err != nil || result.RequeueAfter > 0 {
-			return result, err
-		}
 		if err := r.ensureTerminalLabels(ctx, taskAction); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.reconcileTerminalCleanup(ctx, taskAction)
 	}
 
 	// Per-type dispatch. Conditions have no plugin and no pod; they reach
@@ -1180,16 +1176,15 @@ func (r *TaskActionReconciler) reconcileTask(
 		return ctrl.Result{}, err
 	}
 
-	if abortAfterFailure {
-		result, err := r.reconcileTerminalCleanup(ctx, taskAction)
-		if err != nil || result.RequeueAfter > 0 {
-			return result, err
-		}
-	}
-
 	// If the TaskAction just became terminal, stamp GC labels
 	if isTerminal(taskAction) {
 		if err := r.ensureTerminalLabels(ctx, taskAction); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	if abortAfterFailure {
+		if err := r.reconcileTerminalCleanup(ctx, taskAction); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -1225,14 +1220,14 @@ func (r *TaskActionReconciler) ensureTerminalLabels(ctx context.Context, taskAct
 func (r *TaskActionReconciler) reconcileTerminalCleanup(
 	ctx context.Context,
 	taskAction *flyteorgv1.TaskAction,
-) (ctrl.Result, error) {
+) error {
 	if !meta.IsStatusConditionTrue(taskAction.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending)) {
-		return ctrl.Result{}, nil
+		return nil
 	}
 	p, err := r.PluginRegistry.ResolvePlugin(taskAction.Spec.TaskType)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "cannot resolve terminal cleanup plugin; resources may need manual cleanup")
-		return ctrl.Result{}, nil
+		return nil
 	}
 	stateMgr := plugin.NewPluginStateManager(taskAction.Status.PluginState, taskAction.Status.PluginStateVersion)
 	tCtx, err := plugin.NewTaskExecutionContext(
@@ -1240,19 +1235,18 @@ func (r *TaskActionReconciler) reconcileTerminalCleanup(
 	)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "failed to build terminal cleanup context; resources may need manual cleanup")
-		return ctrl.Result{}, nil
+		return nil
 	}
 	if err := p.Abort(ctx, tCtx); err != nil {
-		log.FromContext(ctx).Error(err, "plugin cleanup failed, will retry")
-		return ctrl.Result{RequeueAfter: r.requeueDuration()}, nil
+		return fmt.Errorf("plugin cleanup failed: %w", err)
 	}
 	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
 		meta.RemoveStatusCondition(&latest.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending))
 	}); err != nil {
-		return ctrl.Result{}, err
+		return err
 	}
 	meta.RemoveStatusCondition(&taskAction.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending))
-	return ctrl.Result{}, nil
+	return nil
 }
 
 // handleAbortAndFinalize handles the deletion of a TaskAction by aborting and finalizing the plugin.
@@ -1270,9 +1264,8 @@ func (r *TaskActionReconciler) handleAbortAndFinalize(ctx context.Context, taskA
 	}
 	terminal := isTerminal(taskAction)
 	if terminal {
-		result, err := r.reconcileTerminalCleanup(ctx, taskAction)
-		if err != nil || result.RequeueAfter > 0 {
-			return result, err
+		if err := r.reconcileTerminalCleanup(ctx, taskAction); err != nil {
+			logger.Error(err, "terminal cleanup failed during finalization; resources may need manual cleanup")
 		}
 	}
 
@@ -1423,9 +1416,6 @@ func (r *TaskActionReconciler) persistStatusWithRetry(
 		start = time.Now()
 		updErr := r.Status().Update(ctx, latest)
 		r.metrics.recordK8sOp(ctx, opStatusUpdate, start, updErr)
-		if updErr == nil {
-			taskAction.ResourceVersion = latest.ResourceVersion
-		}
 		return updErr
 	})
 }
