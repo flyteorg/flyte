@@ -502,6 +502,19 @@ configuration:
     timeout: 30s
     clusterName: flyte
 
+  # Where each run's TaskActions and pods are created. template is rendered from the run's
+  # project and domain, such as "{{ project }}-{{ domain }}" ({{ org }} is also supported), and is
+  # not passed through tpl. Empty runs everything in kubernetes.namespace. Set createNamespaces
+  # to false when namespaces are provisioned separately; runs mapped to a missing one then fail.
+  # A namespace Flyte creates is empty: add the service account, image pull secrets, quotas and
+  # RBAC its pods need yourself. Secrets from the Kubernetes secret manager are only injected into
+  # pods in its own namespace, so tasks in a mapped namespace need another secret manager or
+  # envVarsFromValues. Do not change the template while runs are active: their actions are only
+  # looked up in the namespace the current template renders and in the default one.
+  namespaceMapping:
+    template: ""
+    createNamespaces: true
+
   database:
     maxIdleConnections: 10
     maxOpenConnections: 100
@@ -541,6 +554,8 @@ configuration:
         configUploadConcurrency: 4
 
   runs:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     actionsService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "actions") }}'
     server:
@@ -550,6 +565,7 @@ configuration:
     notificationBufferLimit: 65000
     notifyRetryMinBackoff: 50ms
     notifyRetryMaxBackoff: 5s
+    notifyBatchSize: 100
     storagePrefix: s3://flyte-data
     seedProjects:
       - flytesnacks
@@ -574,6 +590,8 @@ configuration:
     authMetadata: {}
 
   actions:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     runService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "runs") }}'
     server:
@@ -586,11 +604,15 @@ configuration:
   events:
     runService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "runs") }}'
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     server:
       host: 0.0.0.0
       port: 8080
 
   cache:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     server:
       host: 0.0.0.0
       port: 8080
@@ -598,6 +620,8 @@ configuration:
     maxReservationHeartbeat: 10s
 
   dataproxy:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     runService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "runs") }}'
     server:
@@ -610,8 +634,40 @@ configuration:
       storagePrefix: uploads
     download:
       maxExpiresIn: 1h
+    logs:
+      # -- Tried in order; the next is used when one reports the logs as not found. Supported: k8s, loki.
+      streamers:
+        - k8s
+      loki:
+        url: ""
+        # -- Sent as X-Scope-OrgID.
+        tenantId: ""
+        # -- LogQL selector (fields .Namespace, .PodName, .ContainerName). Empty uses the
+        # binary default (Promtail/Alloy labels). Rendered through tpl, so escape braces:
+        # '{k8s_pod_name="{{ "{{" }} .PodName {{ "}}" }}"}'
+        queryTemplate: ""
+        # -- Rendered into the configuration Secret. passwordPath names a mounted file instead; mutually exclusive with password.
+        basicAuth:
+          username: ""
+          password: ""
+          passwordPath: ""
+        # -- Rendered into the configuration Secret.
+        bearerToken: ""
+        # -- File holding the bearer token; mutually exclusive with bearerToken.
+        bearerTokenPath: ""
+        timeout: 30s
+        # -- Keep at or below Loki's max_entries_limit_per_query.
+        pageSize: 1000
+        # -- 0 for unlimited.
+        maxLines: 0
+        # -- Widens the query window around the recorded container start/end.
+        timePadding: 1m
+        # -- Window queried when no container start time was recorded.
+        lookback: 168h
 
   secret:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     server:
       host: 0.0.0.0
       port: 8080
@@ -624,6 +680,8 @@ configuration:
     cacheService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "cache") }}'
     metricsPort: 10254
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     healthProbePort: 8081
     leaderElect: false
     metricsSecure: false
@@ -637,6 +695,8 @@ configuration:
       maxTTL: 1h
 
   app:
+    # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.
+    pprofPort: 0
     internalAppService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "app") }}'
     server:

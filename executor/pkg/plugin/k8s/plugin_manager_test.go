@@ -6,6 +6,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	"k8s.io/apimachinery/pkg/labels"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -23,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
@@ -30,8 +33,13 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/encoding"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s/config"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/gpufault"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
+	ioMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
 	k8sMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s/mocks"
+	stdErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
+	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
+	storageMocks "github.com/flyteorg/flyte/v2/flytestdlib/storage/mocks"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -44,7 +52,7 @@ func TestAddObjectMetadata_GeneratedNameMaxLength(t *testing.T) {
 			GeneratedNameMaxLength: nil,
 		})
 
-		pm := NewPluginManager("test-plugin", mockPlugin, nil)
+		pm := NewPluginManager("test-plugin", mockPlugin, nil, nil)
 
 		taskMetadata := &pluginsCoreMock.TaskExecutionMetadata{}
 		taskMetadata.EXPECT().GetNamespace().Return("test-ns")
@@ -70,7 +78,7 @@ func TestAddObjectMetadata_GeneratedNameMaxLength(t *testing.T) {
 			GeneratedNameMaxLength: ptr.To(maxLength),
 		})
 
-		pm := NewPluginManager("test-plugin", mockPlugin, nil)
+		pm := NewPluginManager("test-plugin", mockPlugin, nil, nil)
 
 		taskMetadata := &pluginsCoreMock.TaskExecutionMetadata{}
 		taskMetadata.EXPECT().GetNamespace().Return("test-ns")
@@ -102,7 +110,7 @@ func TestAddObjectMetadata_GeneratedNameMaxLength(t *testing.T) {
 			GeneratedNameMaxLength: ptr.To(maxLength),
 		})
 
-		pm := NewPluginManager("test-plugin", mockPlugin, nil)
+		pm := NewPluginManager("test-plugin", mockPlugin, nil, nil)
 
 		taskMetadata := &pluginsCoreMock.TaskExecutionMetadata{}
 		taskMetadata.EXPECT().GetNamespace().Return("test-ns")
@@ -164,7 +172,7 @@ func TestLaunchResource_InvalidCreateFastFails(t *testing.T) {
 	tCtx := &pluginsCoreMock.TaskExecutionContext{}
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("too-long-name"))
 
-	pm := NewPluginManager("test", plugin, kubeClient)
+	pm := NewPluginManager("test", plugin, kubeClient, nil)
 
 	transition, err := pm.launchResource(context.Background(), tCtx)
 	assert.NoError(t, err)
@@ -244,7 +252,7 @@ func TestLaunchResourceErrors(t *testing.T) {
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
 			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-			pm := NewPluginManager("test", plugin, kubeClient)
+			pm := NewPluginManager("test", plugin, kubeClient, nil)
 
 			transition, err := pm.launchResource(context.Background(), tCtx)
 			if tt.wantErr {
@@ -320,7 +328,7 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
 			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-			pm := NewPluginManager("test", plugin, kubeClient)
+			pm := NewPluginManager("test", plugin, kubeClient, nil)
 
 			transition, err := pm.launchResource(context.Background(), tCtx)
 			assert.NoError(t, err)
@@ -388,7 +396,7 @@ func TestHandle_WaitsForPreviousResourceToDrain(t *testing.T) {
 	plugin.EXPECT().GetProperties().Return(k8s.PluginProperties{})
 	plugin.EXPECT().BuildResource(mock.Anything, mock.Anything).Return(&v1.Pod{}, nil)
 
-	pm := NewPluginManager("test", plugin, kubeClient)
+	pm := NewPluginManager("test", plugin, kubeClient, nil)
 
 	transition, err := pm.Handle(context.Background(), tCtx)
 	assert.NoError(t, err)
@@ -408,7 +416,7 @@ func TestHandle_CorruptedPluginStateFailsPermanently(t *testing.T) {
 	plugin := &k8sMocks.Plugin{}
 	plugin.EXPECT().GetProperties().Return(k8s.PluginProperties{})
 
-	pm := NewPluginManager("test", plugin, &pluginsCoreMock.KubeClient{})
+	pm := NewPluginManager("test", plugin, &pluginsCoreMock.KubeClient{}, nil)
 
 	transition, err := pm.Handle(context.Background(), tCtx)
 	assert.NoError(t, err)
@@ -467,13 +475,14 @@ func gpuFaultEventFor(
 		gpufault.Attribution{NodeName: testNodeName, GPUUUID: "GPU-1234", GPUIndex: 0},
 	)
 	return &eventInfo{
-		Message:        message,
-		Reason:         "GPUXidError",
-		CreatedAt:      createdAt,
-		RecordedAt:     createdAt,
-		LastObservedAt: lastObservedAt,
-		RegardingUID:   regardingUID,
-		ReportingNode:  testNodeName,
+		Message:         message,
+		Reason:          "GPUXidError",
+		CreatedAt:       createdAt,
+		RecordedAt:      createdAt,
+		FirstObservedAt: createdAt,
+		LastObservedAt:  lastObservedAt,
+		RegardingUID:    regardingUID,
+		ReportingNode:   testNodeName,
 	}
 }
 
@@ -621,7 +630,7 @@ func TestClassifyGpuFailure(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{key: tt.events}}
-			pm := NewPluginManager("test-plugin", nil, nil)
+			pm := NewPluginManager("test-plugin", nil, nil, nil)
 			pm.eventWatcher = watcher
 
 			got := pm.classifyGpuFailure(context.Background(), nil, failedPod(), tt.phaseInfo)
@@ -653,7 +662,7 @@ func TestClassifyGpuFailureRelevanceIsAnchoredOnTheFailure(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {gpuFaultEventFor(79, gpufault.SeverityCritical, observed, observed, testPodUID)},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 		got := pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
 		assert.Equal(t, gpufault.CodeGpuFallenOffBus, got.Err().GetCode())
@@ -664,7 +673,7 @@ func TestClassifyGpuFailureRelevanceIsAnchoredOnTheFailure(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {gpuFaultEventFor(79, gpufault.SeverityCritical, observed, observed, testPodUID)},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 		got := pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
 		assert.Equal(t, "UnknownError", got.Err().GetCode())
@@ -687,7 +696,7 @@ func TestClassifyGpuFailureRelevanceIsAnInterval(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {gpuFaultEventFor(79, gpufault.SeverityCritical, createdAt, lastObservedAt, testPodUID)},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 		return pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
 	}
@@ -725,6 +734,52 @@ func TestClassifyGpuFailureRelevanceIsAnInterval(t *testing.T) {
 	})
 }
 
+// TestClassifyGpuFailureJudgesTheRecorderClock covers a fault event whose times come from
+// two clocks. The recorder on the node stamps when it saw the fault, in whole seconds, and
+// the API server stamps the object's creation when the write lands, which can be later.
+// Relevance is judged on the recorder's times alone.
+func TestClassifyGpuFailureJudgesTheRecorderClock(t *testing.T) {
+	failedAt := time.Now().Add(-30 * time.Minute).Truncate(time.Second)
+	phase := pluginsCore.PhaseInfoRetryableFailure(
+		"UnknownError", "Pod failed", &pluginsCore.TaskInfo{OccurredAt: &failedAt})
+
+	faultEvent := func(observedAt, createdAt time.Time) *eventsv1.Event {
+		event := testEvent("event-1", testPodUID, createdAt)
+		event.Note = gpuFaultEvent(79, gpufault.SeverityCritical, observedAt).Message
+		event.ReportingInstance = testNodeName
+		event.EventTime = metav1.NewMicroTime(observedAt)
+		return event
+	}
+	classify := func(t *testing.T, event *eventsv1.Event) pluginsCore.PhaseInfo {
+		t.Helper()
+		watcher := &controllerRuntimeEventWatcher{}
+		watcher.OnAdd(event, false)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
+		pm.eventWatcher = watcher
+		return pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
+	}
+
+	t.Run("a write that lands a second after the recorder saw the fault still explains it", func(t *testing.T) {
+		// The recorder saw the fault in the same second the task died, and the write
+		// landed in the next one. Taking the creation as the start would put it after the
+		// last observation and discard the fault as impossible.
+		got := classify(t, faultEvent(failedAt, failedAt.Add(time.Second)))
+		assert.Equal(t, gpufault.CodeGpuFallenOffBus, got.Err().GetCode())
+		assert.NotNil(t, got.Err().GetGpuFault())
+	})
+
+	t.Run("a delayed write of a fault seen before the failure is not a new occurrence", func(t *testing.T) {
+		// The fault was seen a minute before the failure and kept repeating, but its first
+		// write only landed well after the failure. Taking the creation as the start would
+		// read it as a fault that began after the task died.
+		event := faultEvent(failedAt.Add(-time.Minute), failedAt.Add(gpufault.AfterFailureSlack+3*time.Minute))
+		event.Series = &eventsv1.EventSeries{Count: 4, LastObservedTime: metav1.NewMicroTime(failedAt.Add(10 * time.Minute))}
+		got := classify(t, event)
+		assert.Equal(t, gpufault.CodeGpuFallenOffBus, got.Err().GetCode())
+		assert.NotNil(t, got.Err().GetGpuFault())
+	})
+}
+
 // TestClassifyGpuFailureAnchorsOnThePodNotItsStartTime covers the pod that failed without
 // any container terminating. GetLastTransitionOccurredAt then reports the time the running
 // container started, so the failure the plugin hands over is stamped hours before anything
@@ -752,7 +807,7 @@ func TestClassifyGpuFailureAnchorsOnThePodNotItsStartTime(t *testing.T) {
 	watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 		key: {gpuFaultEventFor(79, gpufault.SeverityCritical, faultedAt, faultedAt, testPodUID)},
 	}}
-	pm := NewPluginManager("test-plugin", nil, nil)
+	pm := NewPluginManager("test-plugin", nil, nil, nil)
 	pm.eventWatcher = watcher
 
 	got := pm.classifyGpuFailure(context.Background(), nil, pod, phase)
@@ -771,7 +826,7 @@ func TestClassifyGpuFailureIdentity(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {gpuFaultEventFor(79, gpufault.SeverityCritical, base, base, "")},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 		got := pm.classifyGpuFailure(context.Background(), nil, failedPod(), phase)
 		assert.Nil(t, got.Err().GetGpuFault())
@@ -785,7 +840,7 @@ func TestClassifyGpuFailureIdentity(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {gpuFaultEvent(79, gpufault.SeverityCritical, base)},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 		pod := failedPod()
 		pod.UID = ""
@@ -802,7 +857,7 @@ func TestClassifyGpuFailureReportingNode(t *testing.T) {
 
 	classify := func(t *testing.T, pod *v1.Pod, event *eventInfo) pluginsCore.PhaseInfo {
 		t.Helper()
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{key: {event}}}
 		return pm.classifyGpuFailure(context.Background(), nil, pod, phase)
 	}
@@ -859,7 +914,7 @@ func TestAttachRecentObjectEventsGpuFault(t *testing.T) {
 
 	attach := func(t *testing.T, resource client.Object) []pluginsCore.ReasonInfo {
 		t.Helper()
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			key: {trusted, otherReason, otherNode, otherPod, ordinary},
 		}}
@@ -936,7 +991,7 @@ func TestClassifyGpuFailureSkips(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pm := NewPluginManager("test-plugin", nil, nil)
+			pm := NewPluginManager("test-plugin", nil, nil, nil)
 			if !tt.noWatcher {
 				pm.eventWatcher = &fakeEventWatcher{events: events}
 			}
@@ -960,7 +1015,7 @@ func TestAddObjectMetadata_ManagedLabel(t *testing.T) {
 	newManager := func(t *testing.T) *PluginManager {
 		mockPlugin := k8sMocks.NewPlugin(t)
 		mockPlugin.EXPECT().GetProperties().Return(k8s.PluginProperties{})
-		return NewPluginManager("test-plugin", mockPlugin, nil)
+		return NewPluginManager("test-plugin", mockPlugin, nil, nil)
 	}
 
 	// Mirrors what NewTaskExecutionMetadata injects into every task's labels.
@@ -1198,7 +1253,7 @@ func TestClassifyExternalTermination(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pm := NewPluginManager("test-plugin", nil, nil)
+			pm := NewPluginManager("test-plugin", nil, nil, nil)
 			if !tt.noWatcher {
 				pm.eventWatcher = &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{key: tt.events}}
 			}
@@ -1252,7 +1307,7 @@ func TestCheckResourcePhase_GracefulDeleteIsNotUnexpectedDeletion(t *testing.T) 
 	plugin := &k8sMocks.Plugin{}
 	plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).Return(runningInfo, nil)
 
-	pm := NewPluginManager("test-plugin", plugin, kubeClient)
+	pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
 
 	tCtx := &pluginsCoreMock.TaskExecutionContext{}
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name))
@@ -1327,13 +1382,198 @@ func TestCheckResourcePhase_PluginReaderIsScopedToTheAttempt(t *testing.T) {
 					return pluginsCore.PhaseInfoRunning(0, nil), nil
 				})
 
-			pm := NewPluginManager("test-plugin", plugin, kubeClient)
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
 
 			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "head"}}
 			_, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
 			require.NoError(t, err)
 			assert.ElementsMatch(t, tt.wantPods, pods)
 			assert.Equal(t, []string{"ns/unlabelled"}, configMaps)
+		})
+	}
+}
+
+type absentMetadata struct{}
+
+func (absentMetadata) Exists() bool       { return false }
+func (absentMetadata) Size() int64        { return 0 }
+func (absentMetadata) Etag() string       { return "" }
+func (absentMetadata) ContentMD5() string { return "" }
+
+// Outputs over the store's download limit fail the task permanently instead of as a retryable system error.
+func TestCheckResourcePhase_OutputsOverTheDownloadLimitFailPermanently(t *testing.T) {
+	pod := failedPod()
+	pod.Status.Phase = v1.PodSucceeded
+	fakeClient := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(pod).Build()
+	kubeClient := &pluginsCoreMock.KubeClient{}
+	kubeClient.EXPECT().GetClient().Return(fakeClient)
+
+	plugin := &k8sMocks.Plugin{}
+	plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).Return(pluginsCore.PhaseInfoSuccess(nil), nil)
+	pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
+
+	store := &storageMocks.ComposedProtobufStore{}
+	store.EXPECT().Head(mock.Anything, mock.Anything).Return(absentMetadata{}, nil)
+	store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).
+		Return(stdErrors.Errorf(storage.ErrExceedsLimit, "limit exceeded. 3.6mb > 2mb."))
+
+	ow := &ioMocks.OutputWriter{}
+	ow.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
+	ow.EXPECT().GetOutputPath().Return("s3://bucket/outputs.pb")
+	ow.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, r io.OutputReader) error {
+		_, _, err := r.Read(ctx)
+		return err
+	})
+
+	tCtx := &pluginsCoreMock.TaskExecutionContext{}
+	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name))
+	tCtx.EXPECT().DataStore().Return(storage.NewCompositeDataStore(storage.NewURLPathConstructor(), store))
+	tCtx.EXPECT().OutputWriter().Return(ow)
+	queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+	transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+	require.NoError(t, err)
+	assert.Equal(t, pluginsCore.PhasePermanentFailure, transition.Info().Phase())
+	assert.Equal(t, "OutputsTooLarge", transition.Info().Err().GetCode())
+}
+
+// A succeeded task without outputs.pb succeeds only if it declares no outputs.
+func TestCheckResourcePhase_MissingOutputs(t *testing.T) {
+	tests := []struct {
+		name      string
+		outputs   *core.VariableMap
+		wantPhase pluginsCore.Phase
+		wantErr   bool
+	}{
+		{name: "none declared", outputs: nil, wantPhase: pluginsCore.PhaseSuccess},
+		{
+			name:    "declared",
+			outputs: &core.VariableMap{Variables: []*core.VariableEntry{{Key: "o0", Value: &core.Variable{}}}},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given
+			pod := failedPod()
+			pod.Status.Phase = v1.PodSucceeded
+			fakeClient := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(pod).Build()
+			kubeClient := &pluginsCoreMock.KubeClient{}
+			kubeClient.EXPECT().GetClient().Return(fakeClient)
+
+			plugin := &k8sMocks.Plugin{}
+			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).Return(pluginsCore.PhaseInfoSuccess(nil), nil)
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
+
+			store := &storageMocks.ComposedProtobufStore{}
+			store.EXPECT().Head(mock.Anything, mock.Anything).Return(absentMetadata{}, nil)
+			store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).
+				Return(fmt.Errorf("path:s3://bucket/outputs.pb: %w", os.ErrNotExist))
+
+			ow := &ioMocks.OutputWriter{}
+			ow.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
+			ow.EXPECT().GetOutputPath().Return("s3://bucket/outputs.pb")
+			ow.EXPECT().Put(mock.Anything, mock.Anything).RunAndReturn(func(ctx context.Context, r io.OutputReader) error {
+				_, _, err := r.Read(ctx)
+				return err
+			})
+
+			taskReader := &pluginsCoreMock.TaskReader{}
+			taskReader.EXPECT().Read(mock.Anything).Return(&core.TaskTemplate{
+				Interface: &core.TypedInterface{Outputs: tt.outputs},
+			}, nil)
+
+			tCtx := &pluginsCoreMock.TaskExecutionContext{}
+			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name))
+			tCtx.EXPECT().DataStore().Return(storage.NewCompositeDataStore(storage.NewURLPathConstructor(), store))
+			tCtx.EXPECT().OutputWriter().Return(ow)
+			tCtx.EXPECT().TaskReader().Return(taskReader)
+			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+			// When
+			transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+
+			// Then
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
+		})
+	}
+}
+
+// The executor passes the manager to plugins as their KubeClient.
+var _ apiReaderProvider = manager.Manager(nil)
+
+// cachedKubeClient serves GetClient reads from cache and GetAPIReader reads from apiServer.
+type cachedKubeClient struct {
+	pluginsCore.KubeClient
+	cache     client.Client
+	apiServer client.Reader
+}
+
+func (c cachedKubeClient) GetClient() client.Client    { return c.cache }
+func (c cachedKubeClient) GetAPIReader() client.Reader { return c.apiServer }
+
+// A pod missing from the cache but present on the API server should not be reported as
+// deleted externally.
+func TestCheckResourcePhase_CacheMissAsksTheAPIServer(t *testing.T) {
+	tests := []struct {
+		name         string
+		inCache      bool
+		onAPIServer  bool
+		forbidden    bool
+		wantPhase    pluginsCore.Phase
+		wantDeletion bool
+	}{
+		{name: "in the cache", inCache: true, onAPIServer: true, wantPhase: pluginsCore.PhaseRunning},
+		{name: "not yet in the cache", onAPIServer: true, wantPhase: pluginsCore.PhaseRunning},
+		{name: "gone", wantPhase: pluginsCore.PhaseRetryableFailure, wantDeletion: true},
+		{name: "no permission to get", onAPIServer: true, forbidden: true, wantPhase: pluginsCore.PhaseRetryableFailure, wantDeletion: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given
+			pod := failedPod()
+			pod.Status.Phase = v1.PodRunning
+			withPod := func(present, forbidden bool) client.Client {
+				b := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme)
+				if present {
+					b = b.WithObjects(pod.DeepCopy())
+				}
+				if forbidden {
+					b = b.WithInterceptorFuncs(interceptor.Funcs{
+						Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+							return k8serrors.NewForbidden(schema.GroupResource{Resource: "pods"}, pod.Name, fmt.Errorf("no get"))
+						},
+					})
+				}
+				return b.Build()
+			}
+			kubeClient := cachedKubeClient{cache: withPod(tt.inCache, false), apiServer: withPod(tt.onAPIServer, tt.forbidden)}
+
+			plugin := &k8sMocks.Plugin{}
+			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).
+				Return(pluginsCore.PhaseInfoRunning(0, nil), nil).Maybe()
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
+
+			tCtx := &pluginsCoreMock.TaskExecutionContext{}
+			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name)).Maybe()
+			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+			// When
+			transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
+			if tt.wantDeletion {
+				assert.Equal(t, codeResourceDeletedExternally, transition.Info().Err().GetCode())
+			} else {
+				assert.Nil(t, transition.Info().Err())
+			}
 		})
 	}
 }

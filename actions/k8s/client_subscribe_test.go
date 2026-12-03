@@ -21,10 +21,14 @@ func newSubscribeTestClient() *ActionsClient {
 	}
 }
 
-func childUpdate(runName, childName, parentName string) *ActionUpdate {
+func runID(project, runName string) *common.RunIdentifier {
+	return &common.RunIdentifier{Project: project, Domain: "development", Name: runName}
+}
+
+func childUpdate(run *common.RunIdentifier, childName, parentName string) *ActionUpdate {
 	return &ActionUpdate{
 		ActionID: &common.ActionIdentifier{
-			Run:  &common.RunIdentifier{Name: runName},
+			Run:  run,
 			Name: childName,
 		},
 		ParentActionName: parentName,
@@ -38,11 +42,11 @@ func childUpdate(runName, childName, parentName string) *ActionUpdate {
 func TestSubscribeIsScopedByRun(t *testing.T) {
 	c := newSubscribeTestClient()
 
-	chA := c.Subscribe("runA", "a0")
-	chB := c.Subscribe("runB", "a0")
+	chA := c.Subscribe(runID("p", "runA"), "a0")
+	chB := c.Subscribe(runID("p", "runB"), "a0")
 
 	// An update for runA's child must reach only runA's subscriber.
-	c.notifySubscribers(context.Background(), childUpdate("runA", "child1", "a0"))
+	c.notifySubscribers(context.Background(), childUpdate(runID("p", "runA"), "child1", "a0"))
 
 	got := receive(t, chA)
 	assert.Equal(t, "runA", got.ActionID.GetRun().GetName())
@@ -58,11 +62,11 @@ func TestSubscribeIsScopedByRun(t *testing.T) {
 // A burst larger than the channel buffer must still deliver every child's update.
 func TestNotifySubscribersNeverDrops(t *testing.T) {
 	c := newSubscribeTestClient()
-	ch := c.Subscribe("runA", "a0")
+	ch := c.Subscribe(runID("p", "runA"), "a0")
 
 	const children = 1000 // 100x the test client's bufferSize of 10
 	for i := range children {
-		c.notifySubscribers(context.Background(), childUpdate("runA", fmt.Sprintf("child%d", i), "a0"))
+		c.notifySubscribers(context.Background(), childUpdate(runID("p", "runA"), fmt.Sprintf("child%d", i), "a0"))
 	}
 
 	seen := make(map[string]bool, children)
@@ -80,11 +84,11 @@ func TestNotifySubscribersCoalescesPerChild(t *testing.T) {
 		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
 	}
-	running := childUpdate("runA", "child1", "a0")
+	running := childUpdate(runID("p", "runA"), "child1", "a0")
 	running.Phase = common.ActionPhase_ACTION_PHASE_RUNNING
 	sub.notify(running)
-	sub.notify(childUpdate("runA", "child2", "a0"))
-	sub.notify(childUpdate("runA", "child1", "a0"))
+	sub.notify(childUpdate(runID("p", "runA"), "child2", "a0"))
+	sub.notify(childUpdate(runID("p", "runA"), "child1", "a0"))
 
 	// No pump is running, so all three updates are still parked.
 	first, second := sub.next(), sub.next()
@@ -96,9 +100,9 @@ func TestNotifySubscribersCoalescesPerChild(t *testing.T) {
 
 func TestUnsubscribeClosesChannel(t *testing.T) {
 	c := newSubscribeTestClient()
-	ch := c.Subscribe("runA", "a0")
-	c.notifySubscribers(context.Background(), childUpdate("runA", "child1", "a0"))
-	c.Unsubscribe("runA", "a0", ch)
+	ch := c.Subscribe(runID("p", "runA"), "a0")
+	c.notifySubscribers(context.Background(), childUpdate(runID("p", "runA"), "child1", "a0"))
+	c.Unsubscribe(runID("p", "runA"), "a0", ch)
 
 	// The pump may deliver updates it already held, but must then close the channel.
 	timeout := time.After(time.Second)
@@ -128,14 +132,34 @@ func receive(t *testing.T, ch chan *ActionUpdate) *ActionUpdate {
 func TestUnsubscribeScopedByRun(t *testing.T) {
 	c := newSubscribeTestClient()
 
-	ch := c.Subscribe("runA", "a0")
-	c.Unsubscribe("runA", "a0", ch)
+	ch := c.Subscribe(runID("p", "runA"), "a0")
+	c.Unsubscribe(runID("p", "runA"), "a0", ch)
 
 	// Unsubscribing the only subscriber should drop the key entirely.
-	if _, ok := c.subscribers[subscriberKey("runA", "a0")]; ok {
+	if _, ok := c.subscribers[subscriberKey(runID("p", "runA"), "a0")]; ok {
 		t.Fatal("subscriber key not cleaned up after Unsubscribe")
 	}
 
 	// Notifying after unsubscribe must not panic or deliver.
-	c.notifySubscribers(context.Background(), childUpdate("runA", "child1", "a0"))
+	c.notifySubscribers(context.Background(), childUpdate(runID("p", "runA"), "child1", "a0"))
+}
+
+// Run names are only unique within a project and domain, so two projects can each
+// have a run with the same name. Their watch streams must stay separate.
+func TestSubscribeIsScopedByProject(t *testing.T) {
+	c := newSubscribeTestClient()
+
+	chA := c.Subscribe(runID("projA", "r1"), "a0")
+	chB := c.Subscribe(runID("projB", "r1"), "a0")
+
+	c.notifySubscribers(context.Background(), childUpdate(runID("projA", "r1"), "child1", "a0"))
+
+	got := receive(t, chA)
+	assert.Equal(t, "projA", got.ActionID.GetRun().GetProject())
+
+	select {
+	case leaked := <-chB:
+		t.Fatalf("projB subscriber leaked a projA update: %+v", leaked)
+	case <-time.After(50 * time.Millisecond):
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	storageMocks "github.com/flyteorg/flyte/v2/flytestdlib/storage/mocks"
@@ -598,6 +600,7 @@ func TestCreateRunResponseIncludesMetadataAndStatus(t *testing.T) {
 	store.On("WriteProtobuf", mock.Anything, mock.Anything, storage.Options{}, mock.Anything).Return(nil).Once()
 
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).
 		Return(&models.Run{
 			Project:     runID.Project,
@@ -957,6 +960,32 @@ func TestListRuns_LabelsFromRunSpec(t *testing.T) {
 	assert.Equal(t, map[string]string{"example.com/job-id": "j-1"}, got.Msg.Runs[0].GetLabels())
 }
 
+// TestListRuns_Annotations verifies a run is listed with the annotations in its run spec.
+func TestListRuns_Annotations(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	runSpec, err := proto.Marshal(&task.RunSpec{
+		Annotations: &task.Annotations{Values: map[string]string{"example.com/branch": "feat/x"}},
+	})
+	require.NoError(t, err)
+	actionRepo.On("ListActions", mock.Anything, mock.Anything).Return([]*models.Run{{
+		Project: "p",
+		Domain:  "d",
+		RunName: "run-1",
+		Name:    "a0",
+		RunSpec: runSpec,
+	}}, nil).Once()
+
+	got, err := svc.ListRuns(context.Background(), connect.NewRequest(&workflow.ListRunsRequest{
+		ScopeBy: &workflow.ListRunsRequest_ProjectId{ProjectId: &common.ProjectIdentifier{Name: "p", Domain: "d"}},
+		Request: &common.ListRequest{Limit: 10},
+	}))
+	require.NoError(t, err)
+
+	require.Len(t, got.Msg.Runs, 1)
+	assert.Equal(t, map[string]string{"example.com/branch": "feat/x"}, got.Msg.Runs[0].GetAnnotations())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in
@@ -987,38 +1016,58 @@ func TestListAndSendAllActionsUsesAscendingSort(t *testing.T) {
 
 func TestGenerateRunName(t *testing.T) {
 	t.Run("starts with r prefix", func(t *testing.T) {
-		name := generateRunName(42)
+		name := generateRunName()
 		assert.True(t, strings.HasPrefix(name, "r"), "run name should start with 'r', got: %s", name)
 	})
 
 	t.Run("has correct length", func(t *testing.T) {
-		name := generateRunName(42)
+		name := generateRunName()
 		assert.Equal(t, runIDLength, len(name))
 	})
 
-	t.Run("different seeds produce different names", func(t *testing.T) {
-		name1 := generateRunName(1)
-		name2 := generateRunName(2)
-		assert.NotEqual(t, name1, name2)
-	})
-
-	t.Run("same seed produces same name", func(t *testing.T) {
-		name1 := generateRunName(12345)
-		name2 := generateRunName(12345)
-		assert.Equal(t, name1, name2)
+	t.Run("uses only the run name alphabet", func(t *testing.T) {
+		for _, c := range generateRunName()[1:] {
+			assert.Contains(t, runNameAlphabet, string(c))
+		}
 	})
 
 	t.Run("generated names pass run name validation", func(t *testing.T) {
-		for seed := int64(0); seed < 100; seed++ {
-			assert.NoError(t, validateRunName(generateRunName(seed)))
+		for i := 0; i < 100; i++ {
+			assert.NoError(t, validateRunName(generateRunName()))
 		}
+	})
+
+	// Concurrent creates used to reseed one shared source with the time and could draw the
+	// same name.
+	t.Run("unique under concurrency", func(t *testing.T) {
+		const goroutines, each = 64, 500
+		var mu sync.Mutex
+		seen := make(map[string]struct{}, goroutines*each)
+		var wg sync.WaitGroup
+		for g := 0; g < goroutines; g++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				names := make([]string, each)
+				for i := range names {
+					names[i] = generateRunName()
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				for _, n := range names {
+					seen[n] = struct{}{}
+				}
+			}()
+		}
+		wg.Wait()
+		assert.Len(t, seen, goroutines*each)
 	})
 }
 
 func TestConvertRunToProto(t *testing.T) {
 	// Define the test cases as a slice of structs.
 	s := &RunService{}
-	name := generateRunName(int64(0))
+	name := generateRunName()
 	project := "test_project"
 	domain := "test_domain"
 	startTime := timestamppb.New(time.Date(2026, time.March, 24, 9, 0, 0, 0, time.UTC))
@@ -1262,6 +1311,7 @@ func TestCreateRun_WritesEmptyInputsProto(t *testing.T) {
 	})).Return(nil).Once()
 
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).Return(expectedRun, nil).Once()
 
 	actionsClient.On("Enqueue", mock.Anything, mock.Anything).
@@ -1320,6 +1370,7 @@ func TestCreateRun_ResponseUsesRunModel(t *testing.T) {
 
 	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).Return(expectedRun, nil).Once()
 	actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
 
@@ -1333,6 +1384,154 @@ func TestCreateRun_ResponseUsesRunModel(t *testing.T) {
 	assert.Equal(t, "rtest99999", run.Action.Id.Run.Name)
 	assert.Equal(t, "a0", run.Action.Id.Name)
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_QUEUED, run.Action.Status.Phase)
+}
+
+// A run whose root action cannot be enqueued (for example, its namespace does not
+// exist) is recorded failed with the reason instead of staying queued forever.
+func TestCreateRun_EnqueueFailureFailsRun(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	store := &storageMocks.ComposedProtobufStore{}
+	dataStore := &storage.DataStore{ComposedProtobufStore: store}
+
+	repo.On("ActionRepo").Return(actionRepo)
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
+	repo.On("TaskRepo").Return(taskRepo)
+
+	svc := &RunService{
+		repo:          repo,
+		settingsRepo:  noSettings(t),
+		actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+		dataStore:     dataStore,
+	}
+
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rtest99999"}
+	rootID := &common.ActionIdentifier{Run: runID, Name: RootActionName}
+	req := &workflow.CreateRunRequest{
+		Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}
+
+	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).Return(&models.Run{
+		Project: "myproj", Domain: "production", RunName: "rtest99999", Name: RootActionName,
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED),
+	}, nil).Once()
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(nil,
+		connect.NewError(connect.CodeFailedPrecondition, errors.New(`namespace "myproj-production" does not exist`))).Once()
+
+	actionRepo.On("InsertEvents", mock.Anything, mock.MatchedBy(func(events []*models.ActionEvent) bool {
+		if len(events) != 1 || events[0].Phase != int32(common.ActionPhase_ACTION_PHASE_FAILED) {
+			return false
+		}
+		event := &workflow.ActionEvent{}
+		if err := proto.Unmarshal(events[0].Info, event); err != nil {
+			return false
+		}
+		return event.GetErrorInfo().GetMessage() == `failed to start: namespace "myproj-production" does not exist`
+	})).Return(nil).Once()
+	actionRepo.On("UpdateActionPhase", mock.Anything, mock.MatchedBy(func(id *common.ActionIdentifier) bool {
+		return proto.Equal(id, rootID)
+	}), common.ActionPhase_ACTION_PHASE_FAILED, uint32(1), mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	resp, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	require.NoError(t, err)
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_FAILED, resp.Msg.GetRun().GetAction().GetStatus().GetPhase())
+	actionRepo.AssertExpectations(t)
+}
+
+// Resuming a queued run whose enqueue is definitely rejected fails it, like a first
+// CreateRun would, instead of leaving it queued forever.
+func TestCreateRun_ResumedQueuedRunThatCannotStartIsFailed(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued2"}
+	rootID := &common.ActionIdentifier{Run: runID, Name: "a0"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId: rootID,
+		InputUri: "s3://flyte-data/original/inputs.pb",
+		Spec:     &workflow.ActionSpec_Task{Task: &workflow.TaskAction{Id: &task.TaskIdentifier{Name: "t"}}},
+	})
+	require.NoError(t, err)
+
+	actionRepo := &repoMocks.ActionRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Return(actionRepo)
+	svc := &RunService{
+		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+	}
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
+	}, nil).Once()
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(nil,
+		connect.NewError(connect.CodeFailedPrecondition, errors.New(`namespace "myproj-production" does not exist`))).Once()
+	actionRepo.On("InsertEvents", mock.Anything, mock.MatchedBy(func(events []*models.ActionEvent) bool {
+		return len(events) == 1 && events[0].Phase == int32(common.ActionPhase_ACTION_PHASE_FAILED)
+	})).Return(nil).Once()
+	actionRepo.On("UpdateActionPhase", mock.Anything, mock.MatchedBy(func(id *common.ActionIdentifier) bool {
+		return proto.Equal(id, rootID)
+	}), common.ActionPhase_ACTION_PHASE_FAILED, uint32(1), mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}))
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+	actionRepo.AssertExpectations(t)
+}
+
+// An enqueue error that does not rule out a launch, such as AlreadyExists when the
+// scheduler fires the same run again, must not fail a run that may be running.
+func TestCreateRun_EnqueueErrorThatMayHaveLaunchedKeepsRun(t *testing.T) {
+	for _, code := range []connect.Code{connect.CodeAlreadyExists, connect.CodeDeadlineExceeded} {
+		t.Run(code.String(), func(t *testing.T) {
+			actionRepo := &repoMocks.ActionRepo{}
+			taskRepo := &repoMocks.TaskRepo{}
+			actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+			repo := &repoMocks.Repository{}
+			store := &storageMocks.ComposedProtobufStore{}
+
+			repo.On("ActionRepo").Return(actionRepo)
+			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
+			repo.On("TaskRepo").Return(taskRepo)
+
+			svc := &RunService{
+				repo:          repo,
+				settingsRepo:  noSettings(t),
+				actionsClient: actionsClient,
+				projectClient: newMockProjectClientAlwaysOK(t),
+				storagePrefix: "s3://flyte-data",
+				dataStore:     &storage.DataStore{ComposedProtobufStore: store},
+			}
+
+			runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rtest99999"}
+			req := &workflow.CreateRunRequest{
+				Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+				Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+			}
+
+			store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+			taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+			actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).Return(&models.Run{
+				Project: "myproj", Domain: "production", RunName: "rtest99999", Name: RootActionName,
+				Phase: int32(common.ActionPhase_ACTION_PHASE_RUNNING),
+			}, nil).Once()
+			actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(nil,
+				connect.NewError(code, errors.New("enqueue error"))).Once()
+
+			resp, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+			require.NoError(t, err)
+			assert.Equal(t, common.ActionPhase_ACTION_PHASE_RUNNING, resp.Msg.Run.Action.Status.Phase)
+			actionRepo.AssertNotCalled(t, "InsertEvents", mock.Anything, mock.Anything)
+			actionRepo.AssertNotCalled(t, "UpdateActionPhase", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // TestCreateRun_TriggerFire_CarriesRunSpecEnvVars locks in that a run fired from a trigger
@@ -1390,6 +1589,7 @@ func TestCreateRun_TriggerFire_CarriesRunSpecEnvVars(t *testing.T) {
 
 	// Capture the persisted action so we can inspect the run spec it carries.
 	var persisted *models.Action
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			persisted = args.Get(1).(*models.Action)
@@ -1475,6 +1675,7 @@ func TestCreateRun_ActionIDUsesRunName(t *testing.T) {
 
 	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).
 		Return(&models.Run{Project: "proj", Domain: "dev", RunName: "rmy-run-123", Name: "a0"}, nil).Once()
 
@@ -1528,6 +1729,23 @@ func TestCreateRun_RejectsInvalidRunName(t *testing.T) {
 			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 		})
 	}
+}
+
+func TestCreateRun_RejectsInvalidMappedNamespace(t *testing.T) {
+	// Rejected before any repo or project access, so no mocks are needed.
+	svc := &RunService{namespaceTemplate: "{{ project }}-{{ domain }}"}
+
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Project: "My_Project", Domain: "development", Name: "rtest1"},
+		},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.ErrorContains(t, err, "not a valid Kubernetes namespace name")
 }
 
 func TestCreateRun_RejectsInvalidPodTemplateName(t *testing.T) {
@@ -1614,6 +1832,7 @@ func TestCreateRun_PreservesInputContextAndRawDataPath(t *testing.T) {
 	})).Return(nil).Once()
 
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
 		var rs task.RunSpec
 		_ = proto.Unmarshal(m.RunSpec, &rs)
@@ -1664,6 +1883,7 @@ func TestCreateRun_LeavesRawDataPrefixEmpty(t *testing.T) {
 
 	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
 		var rs task.RunSpec
 		_ = proto.Unmarshal(m.RunSpec, &rs)
@@ -1718,6 +1938,7 @@ func TestCreateRun_AppliesSettingsQueue(t *testing.T) {
 	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
 
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
 		var rs task.RunSpec
 		_ = proto.Unmarshal(m.RunSpec, &rs)
@@ -1778,6 +1999,7 @@ func TestCreateRun_StoresLabels(t *testing.T) {
 
 			store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 			taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 			actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
 				return string(m.Labels) == tc.stored
 			}), mock.Anything).Return(&models.Run{Project: "proj", Domain: "dev", Name: "rl-123"}, nil).Once()
@@ -1815,6 +2037,102 @@ func TestCreateRun_RejectsNULLabel(t *testing.T) {
 			Labels: &task.Labels{Values: map[string]string{"k": "a\x00b"}},
 		},
 		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+// TestCreateRun_AppliesSettingsMaps verifies settings labels, annotations and env vars
+// reach the enqueued run spec, with the request's own entry winning on a shared key.
+func TestCreateRun_AppliesSettingsMaps(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	store := &storageMocks.ComposedProtobufStore{}
+	dataStore := &storage.DataStore{ComposedProtobufStore: store}
+
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TaskRepo").Return(taskRepo)
+
+	entries := func(m map[string]string) *settings.StringMapSetting {
+		return &settings.StringMapSetting{State: stateValue, MapValue: &settings.StringMap{Entries: m}}
+	}
+	svc := &RunService{
+		repo: repo,
+		settingsRepo: settingsRepoWith(t, &settings.Settings{
+			Labels:               entries(map[string]string{"team": "ml"}),
+			Annotations:          entries(map[string]string{"owner": "alice"}),
+			EnvironmentVariables: entries(map[string]string{"LOG_LEVEL": "info", "REGION": "us-east-1"}),
+		}),
+		actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+		dataStore:     dataStore,
+	}
+
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rs-123"},
+		},
+		InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
+		RunSpec: &task.RunSpec{
+			Envs: &task.Envs{Values: []*core.KeyValuePair{{Key: "LOG_LEVEL", Value: "debug"}}},
+		},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}
+
+	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
+	actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
+		return string(m.Labels) == `{"team":"ml"}`
+	}), mock.Anything).Return(&models.Run{Project: "proj", Domain: "dev", Name: "rs-123"}, nil).Once()
+
+	var got *task.RunSpec
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			got = args.Get(1).(*connect.Request[actions.EnqueueRequest]).Msg.GetRunSpec()
+		}).
+		Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	require.NoError(t, err)
+	actionRepo.AssertExpectations(t)
+
+	assert.Equal(t, map[string]string{"team": "ml"}, got.GetLabels().GetValues())
+	assert.Equal(t, map[string]string{"owner": "alice"}, got.GetAnnotations().GetValues())
+	assert.True(t, proto.Equal(envs("LOG_LEVEL", "debug", "REGION", "us-east-1"), got.GetEnvs()),
+		"envs: got %v", got.GetEnvs())
+}
+
+// TestCreateRun_RejectsNULLabelFromSettings verifies settings labels go through the same
+// label check as the request's own.
+func TestCreateRun_RejectsNULLabelFromSettings(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{} // no expectations: any CreateAction call fails the test
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Maybe().Return(actionRepo)
+	repo.On("TaskRepo").Maybe().Return(&repoMocks.TaskRepo{})
+	t.Cleanup(func() { actionRepo.AssertExpectations(t) })
+
+	svc := &RunService{
+		repo: repo,
+		settingsRepo: settingsRepoWith(t, &settings.Settings{
+			Labels: &settings.StringMapSetting{
+				State:    stateValue,
+				MapValue: &settings.StringMap{Entries: map[string]string{"k": "a\x00b"}},
+			},
+		}),
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+	}
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rs-nul"},
+		},
+		InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
+		Task:         &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
 	}))
 	require.Error(t, err)
 	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
@@ -1872,6 +2190,7 @@ func TestCreateRun_WithOffloadedInputData(t *testing.T) {
 
 	// No ReadProtobuf or WriteProtobuf expected — offloaded inputs are used directly.
 	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Once()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
 	actionRepo.On("CreateAction", mock.Anything, mock.MatchedBy(func(m *models.Run) bool {
 		var info workflow.RunInfo
 		_ = proto.Unmarshal(m.DetailedInfo, &info)
@@ -2315,6 +2634,7 @@ func TestActionModelToDetails(t *testing.T) {
 			verify: func(t *testing.T, result *workflow.ActionDetails) {
 				require.NotNil(t, result.Metadata)
 				assert.Equal(t, workflow.ActionType_ACTION_TYPE_TASK, result.Metadata.ActionType)
+				assert.Equal(t, "my_func", result.Metadata.FunctionName)
 				assert.Equal(t, "my_func", result.Metadata.FuntionName)
 				assert.Equal(t, "parent-action", result.Metadata.Parent)
 				assert.Equal(t, "group-1", result.Metadata.Group)
@@ -2680,6 +3000,9 @@ func TestConvertNodeUpdateToEnrichedProto_ConditionMetadata(t *testing.T) {
 	})
 
 	require.NotNil(t, enriched)
+	// Both the new field and the deprecated field must carry the function name.
+	assert.Equal(t, "approve-item", enriched.GetAction().GetMetadata().GetFunctionName())
+	assert.Equal(t, "approve-item", enriched.GetAction().GetMetadata().GetFuntionName())
 	condMeta := enriched.GetAction().GetMetadata().GetCondition()
 	require.NotNil(t, condMeta, "condition metadata must be set, otherwise the console cannot classify the action")
 	assert.Equal(t, "approve-item", condMeta.GetName())
@@ -2781,4 +3104,181 @@ func TestWatchActions_KeepsStreamOnResyncListError(t *testing.T) {
 	require.True(t, stream.Receive())
 	require.True(t, stream.Receive(), "a failed re-list must not end the stream: %v", stream.Err())
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, stream.Msg().GetEnrichedActions()[0].GetAction().GetStatus().GetPhase())
+}
+
+// runNotFound is what ActionRepo.GetRun returns for a run that does not exist.
+func runNotFound() error { return fmt.Errorf("run not found: %w", sql.ErrNoRows) }
+
+// A CreateRun for a name that already exists is rejected with AlreadyExists
+// before any inputs are written or anything is enqueued. Enqueueing it would
+// re-execute the run whenever its previous TaskAction is gone.
+func TestCreateRun_ExistingRunIsRejected(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	store := &storageMocks.ComposedProtobufStore{}
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TaskRepo").Return(taskRepo).Maybe()
+	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Maybe()
+
+	svc := &RunService{
+		repo:          repo,
+		settingsRepo:  noSettings(t),
+		actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+		dataStore:     &storage.DataStore{ComposedProtobufStore: store},
+	}
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rexisting1"}
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+		Phase: int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED),
+	}, nil).Once()
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+	store.AssertNotCalled(t, "WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	actionRepo.AssertNotCalled(t, "CreateAction", mock.Anything, mock.Anything, mock.Anything)
+	actionsClient.AssertNotCalled(t, "Enqueue", mock.Anything, mock.Anything)
+}
+
+// A CreateRun for a name whose run is still QUEUED re-enqueues that run from its own
+// stored spec (covering a CreateRun interrupted between the insert and Enqueue), never
+// from the new request, and still reports AlreadyExists.
+func TestCreateRun_QueuedRunIsResumedFromStoredSpec(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued1"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId:      &common.ActionIdentifier{Run: runID, Name: "a0"},
+		InputUri:      "s3://flyte-data/original/inputs.pb",
+		RunOutputBase: "s3://flyte-data/original/out",
+		Spec: &workflow.ActionSpec_Task{Task: &workflow.TaskAction{
+			Id:       &task.TaskIdentifier{Name: "original-task"},
+			CacheKey: wrapperspb.String("original-cache-key"),
+		}},
+	})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name       string
+		enqueueErr error
+	}{
+		{"not yet enqueued", nil},
+		{"already enqueued", connect.NewError(connect.CodeAlreadyExists, errors.New("TaskAction CR exists"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			actionRepo := &repoMocks.ActionRepo{}
+			actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+			repo := &repoMocks.Repository{}
+			store := &storageMocks.ComposedProtobufStore{}
+			repo.On("ActionRepo").Return(actionRepo)
+			repo.On("TaskRepo").Return(&repoMocks.TaskRepo{}).Maybe()
+			svc := &RunService{
+				repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+				projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+				dataStore: &storage.DataStore{ComposedProtobufStore: store},
+			}
+			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+				Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+				Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
+			}, nil).Once()
+			var resp *connect.Response[actions.EnqueueResponse]
+			if tc.enqueueErr == nil {
+				resp = connect.NewResponse(&actions.EnqueueResponse{})
+			}
+			actionsClient.On("Enqueue", mock.Anything, mock.MatchedBy(func(r *connect.Request[actions.EnqueueRequest]) bool {
+				a := r.Msg.GetAction()
+				return a.GetActionId().GetName() == "a0" &&
+					a.GetInputUri() == "s3://flyte-data/original" &&
+					a.GetRunOutputBase() == "s3://flyte-data/original/out" &&
+					a.GetTask().GetId().GetName() == "original-task" &&
+					a.GetTask().GetCacheKey().GetValue() == "original-cache-key"
+			})).Return(resp, tc.enqueueErr).Once()
+
+			_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+				Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+				Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+			}))
+			assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			store.AssertNotCalled(t, "WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			actionRepo.AssertNotCalled(t, "CreateAction", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// A failure to check whether the run exists is an internal error, not a create.
+func TestCreateRun_ExistenceCheckErrorIsInternal(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TaskRepo").Return(&repoMocks.TaskRepo{}).Maybe()
+	svc := &RunService{
+		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+		dataStore: &storage.DataStore{ComposedProtobufStore: &storageMocks.ComposedProtobufStore{}},
+	}
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, errors.New("db unavailable")).Once()
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id:   &workflow.CreateRunRequest_RunId{RunId: &common.RunIdentifier{Project: "p", Domain: "d", Name: "rcheckerr1"}},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}))
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	actionsClient.AssertNotCalled(t, "Enqueue", mock.Anything, mock.Anything)
+}
+
+// Aborting a run or action that already finished is a successful no-op: the
+// repo reports ErrActionFinished, and nothing is pushed to the abort reconciler.
+func TestAbort_FinishedIsNoOp(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "p", Domain: "d", Name: "rdone12345"}
+
+	t.Run("run", func(t *testing.T) {
+		actionRepo, actionsClient, svc := newTestService(t)
+		svc.abortReconciler = NewAbortReconciler(nil, nil, AbortReconcilerConfig{})
+		defer func() { assert.Empty(t, svc.abortReconciler.queue.keys, "nothing to terminate") }()
+		actionRepo.On("AbortRun", mock.Anything, runID, mock.Anything, mock.Anything).Return(
+			fmt.Errorf("wrapped: %w", interfaces.ErrActionFinished))
+		_, err := svc.AbortRun(context.Background(), connect.NewRequest(&workflow.AbortRunRequest{RunId: runID}))
+		assert.NoError(t, err)
+		actionsClient.AssertNotCalled(t, "Abort")
+	})
+
+	t.Run("action", func(t *testing.T) {
+		actionRepo, actionsClient, svc := newTestService(t)
+		actionID := &common.ActionIdentifier{Run: runID, Name: "child"}
+		actionRepo.On("AbortAction", mock.Anything, actionID, mock.Anything, mock.Anything).Return(interfaces.ErrActionFinished)
+		_, err := svc.AbortAction(context.Background(), connect.NewRequest(&workflow.AbortActionRequest{ActionId: actionID}))
+		assert.NoError(t, err)
+		actionsClient.AssertNotCalled(t, "Abort")
+	})
+}
+
+// Aborting a run or action that is already ABORTED succeeds and pushes it to the abort
+// reconciler again, so pods an earlier abort failed to terminate get another attempt.
+func TestAbort_AlreadyAbortedRetriesTermination(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "p", Domain: "d", Name: "raborted12"}
+
+	t.Run("run", func(t *testing.T) {
+		actionRepo, _, svc := newTestService(t)
+		svc.abortReconciler = NewAbortReconciler(nil, nil, AbortReconcilerConfig{})
+		actionRepo.On("AbortRun", mock.Anything, runID, mock.Anything, mock.Anything).Return(interfaces.ErrActionAborted)
+		_, err := svc.AbortRun(context.Background(), connect.NewRequest(&workflow.AbortRunRequest{RunId: runID}))
+		assert.NoError(t, err)
+		assert.Contains(t, svc.abortReconciler.queue.keys, "p/d/raborted12/a0")
+	})
+
+	t.Run("action", func(t *testing.T) {
+		actionRepo, _, svc := newTestService(t)
+		svc.abortReconciler = NewAbortReconciler(nil, nil, AbortReconcilerConfig{})
+		actionID := &common.ActionIdentifier{Run: runID, Name: "child"}
+		actionRepo.On("AbortAction", mock.Anything, actionID, mock.Anything, mock.Anything).Return(interfaces.ErrActionAborted)
+		_, err := svc.AbortAction(context.Background(), connect.NewRequest(&workflow.AbortActionRequest{ActionId: actionID}))
+		assert.NoError(t, err)
+		assert.Contains(t, svc.abortReconciler.queue.keys, "p/d/raborted12/child")
+	})
 }

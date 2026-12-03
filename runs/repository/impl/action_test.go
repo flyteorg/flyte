@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,6 +51,7 @@ var testNotificationConfig = NewNotificationConfig(
 	notifyRetryMinBackoff,
 	notifyRetryMaxBackoff,
 	defaultWatchBufferSize,
+	defaultNotifyBatchSize,
 )
 
 func setupActionDB(t *testing.T) *sqlx.DB {
@@ -670,6 +673,10 @@ func TestListRuns_SearchFilter(t *testing.T) {
 		"EQUAL selects exactly the named run")
 	assert.Empty(t, search(t, common.Filter_CONTAINS_CASE_INSENSITIVE, "nomatch"),
 		"a term matching neither column returns nothing")
+	assert.Empty(t, search(t, common.Filter_CONTAINS_CASE_INSENSITIVE, "%"),
+		"% matches literally, not as a wildcard")
+	assert.Empty(t, search(t, common.Filter_CONTAINS, "runone_abc"),
+		"_ matches literally, not as a single-character wildcard")
 }
 
 // TestListRuns_LabelFilter runs the run label predicates against a real database.
@@ -1218,12 +1225,96 @@ func collectNotificationMetric(t *testing.T, reader *sdkmetric.ManualReader, nam
 	return metricdata.Metrics{}
 }
 
+func TestRegisterActiveRunsGaugeNoop(t *testing.T) {
+	require.NoError(t, registerActiveRunsGauge(nil, nil))
+	require.NoError(t, registerActiveRunsGauge(metricnoop.NewMeterProvider(), nil))
+}
+
+func TestActiveRunsGauge(t *testing.T) {
+	db := setupActionDB(t)
+	defer func() { db.Exec("DELETE FROM actions") }()
+
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	actionRepo, err := NewActionRepo(db, testDbConfig, testNotificationConfig, provider)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	createRun := func(name string, phase common.ActionPhase) {
+		_, err := actionRepo.CreateAction(ctx, &models.Run{
+			Project: "proj1",
+			Domain:  "domain1",
+			RunName: name,
+			Name:    rootActionName,
+			Phase:   int32(phase),
+		}, false)
+		require.NoError(t, err)
+	}
+	createRun("running-1", common.ActionPhase_ACTION_PHASE_RUNNING)
+	createRun("running-2", common.ActionPhase_ACTION_PHASE_RUNNING)
+	createRun("queued", common.ActionPhase_ACTION_PHASE_QUEUED)
+	createRun("succeeded", common.ActionPhase_ACTION_PHASE_SUCCEEDED)
+
+	// A RUNNING child action is not a run and must not be counted. It hangs off an
+	// already-RUNNING run, because creating a child promotes a QUEUED parent to RUNNING.
+	_, err = actionRepo.CreateAction(ctx, &models.Action{
+		Project:          "proj1",
+		Domain:           "domain1",
+		RunName:          "running-1",
+		Name:             "a1",
+		ParentActionName: sql.NullString{String: rootActionName, Valid: true},
+		Phase:            int32(common.ActionPhase_ACTION_PHASE_RUNNING),
+	}, false)
+	require.NoError(t, err)
+
+	gauge, ok := collectNotificationMetric(t, reader, activeRunsMetricName).Data.(metricdata.Gauge[int64])
+	require.True(t, ok)
+	byPhase := make(map[string]int64, len(gauge.DataPoints))
+	for _, dp := range gauge.DataPoints {
+		phase, _ := dp.Attributes.Value(attribute.Key("phase"))
+		byPhase[phase.AsString()] = dp.Value
+	}
+	assert.Equal(t, map[string]int64{
+		"QUEUED":                1,
+		"WAITING_FOR_RESOURCES": 0,
+		"INITIALIZING":          0,
+		"RUNNING":               2, // the RUNNING child action is not a run
+		"PAUSED":                0,
+	}, byPhase)
+}
+
+func TestActiveRunsGaugeQueryErrorDoesNotFailCollect(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	require.NoError(t, registerActiveRunsGauge(provider, func(context.Context) (map[interfaces.PhaseKey]int64, error) {
+		return nil, errors.New("db down")
+	}))
+
+	// A failing callback must not fail the whole collection; otherwise the
+	// periodic reader would skip exporting every runs-service metric.
+	var rm metricdata.ResourceMetrics
+	require.NoError(t, reader.Collect(context.Background(), &rm))
+
+	// A failed query is skipped, not reported as 0, so runs.active must have no
+	// data point this round.
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name == activeRunsMetricName {
+				gauge, ok := m.Data.(metricdata.Gauge[int64])
+				require.True(t, ok)
+				assert.Empty(t, gauge.DataPoints)
+			}
+		}
+	}
+}
+
 func TestNotificationBufferLimitConfig(t *testing.T) {
 	r := newNotifyTestRepo(NewNotificationConfig(
 		defaultNotificationBufferSize,
 		testNotificationConfig.retryMinBackoff,
 		testNotificationConfig.retryMaxBackoff,
 		testNotificationConfig.watchBufferSize,
+		testNotificationConfig.batchSize,
 	))
 
 	for i := 0; i <= defaultNotificationBufferSize; i++ {
@@ -1242,6 +1333,7 @@ func TestNewNotificationConfig(t *testing.T) {
 		retryMinBackoff time.Duration
 		retryMaxBackoff time.Duration
 		watchBufferSize int
+		batchSize       int
 		want            NotificationConfig
 	}{
 		"valid": {
@@ -1249,11 +1341,13 @@ func TestNewNotificationConfig(t *testing.T) {
 			retryMinBackoff: time.Second,
 			retryMaxBackoff: 10 * time.Second,
 			watchBufferSize: 1_000,
+			batchSize:       500,
 			want: NotificationConfig{
 				bufferLimit:     1_000,
 				retryMinBackoff: time.Second,
 				retryMaxBackoff: 10 * time.Second,
 				watchBufferSize: 1_000,
+				batchSize:       500,
 			},
 		},
 		"zero watch buffer size": {
@@ -1270,6 +1364,7 @@ func TestNewNotificationConfig(t *testing.T) {
 				retryMinBackoff: notifyRetryMinBackoff,
 				retryMaxBackoff: notifyRetryMaxBackoff,
 				watchBufferSize: defaultWatchBufferSize,
+				batchSize:       defaultNotifyBatchSize,
 			},
 		},
 		"buffer limit below pending capacity": {
@@ -1281,6 +1376,7 @@ func TestNewNotificationConfig(t *testing.T) {
 				retryMinBackoff: notifyRetryMinBackoff,
 				retryMaxBackoff: notifyRetryMaxBackoff,
 				watchBufferSize: defaultWatchBufferSize,
+				batchSize:       defaultNotifyBatchSize,
 			},
 		},
 		"buffer limit equals pending capacity": {
@@ -1292,6 +1388,7 @@ func TestNewNotificationConfig(t *testing.T) {
 				retryMinBackoff: notifyRetryMinBackoff,
 				retryMaxBackoff: notifyRetryMaxBackoff,
 				watchBufferSize: defaultWatchBufferSize,
+				batchSize:       defaultNotifyBatchSize,
 			},
 		},
 		"zero retry min backoff": {
@@ -1310,11 +1407,52 @@ func TestNewNotificationConfig(t *testing.T) {
 			retryMaxBackoff: time.Second,
 			want:            testNotificationConfig,
 		},
+		"zero batch size": {
+			bufferLimit:     testNotificationBufferLimit,
+			retryMinBackoff: notifyRetryMinBackoff,
+			retryMaxBackoff: notifyRetryMaxBackoff,
+			want:            testNotificationConfig,
+		},
+		"negative batch size": {
+			bufferLimit:     testNotificationBufferLimit,
+			retryMinBackoff: notifyRetryMinBackoff,
+			retryMaxBackoff: notifyRetryMaxBackoff,
+			batchSize:       -1,
+			want:            testNotificationConfig,
+		},
+		"batch size at max": {
+			bufferLimit:     testNotificationBufferLimit,
+			retryMinBackoff: notifyRetryMinBackoff,
+			retryMaxBackoff: notifyRetryMaxBackoff,
+			watchBufferSize: defaultWatchBufferSize,
+			batchSize:       maxNotifyBatchSize,
+			want: NotificationConfig{
+				bufferLimit:     testNotificationBufferLimit,
+				retryMinBackoff: notifyRetryMinBackoff,
+				retryMaxBackoff: notifyRetryMaxBackoff,
+				watchBufferSize: defaultWatchBufferSize,
+				batchSize:       maxNotifyBatchSize,
+			},
+		},
+		"batch size above max": {
+			bufferLimit:     testNotificationBufferLimit,
+			retryMinBackoff: notifyRetryMinBackoff,
+			retryMaxBackoff: notifyRetryMaxBackoff,
+			watchBufferSize: defaultWatchBufferSize,
+			batchSize:       maxNotifyBatchSize + 1,
+			want: NotificationConfig{
+				bufferLimit:     testNotificationBufferLimit,
+				retryMinBackoff: notifyRetryMinBackoff,
+				retryMaxBackoff: notifyRetryMaxBackoff,
+				watchBufferSize: defaultWatchBufferSize,
+				batchSize:       maxNotifyBatchSize,
+			},
+		},
 	}
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			actual := NewNotificationConfig(tt.bufferLimit, tt.retryMinBackoff, tt.retryMaxBackoff, tt.watchBufferSize)
+			actual := NewNotificationConfig(tt.bufferLimit, tt.retryMinBackoff, tt.retryMaxBackoff, tt.watchBufferSize, tt.batchSize)
 			require.Equal(t, tt.want, actual)
 		})
 	}
@@ -1441,7 +1579,7 @@ func TestProcessNotifications_ResyncsSubscribersOnReconnect(t *testing.T) {
 		listenerPingInterval: time.Hour,
 		runSubscribers:       make(map[*subscription]struct{}),
 		actionSubscribers:    make(map[*subscription]struct{}),
-		notificationConfig:   NewNotificationConfig(testNotificationBufferLimit, notifyRetryMinBackoff, notifyRetryMaxBackoff, 1),
+		notificationConfig:   NewNotificationConfig(testNotificationBufferLimit, notifyRetryMinBackoff, notifyRetryMaxBackoff, 1, defaultNotifyBatchSize),
 	}
 	runSub := r.subscribe(r.runSubscribers)
 	actionSub := r.subscribe(r.actionSubscribers)
@@ -1829,6 +1967,105 @@ func TestNotifyPump_DeliversPendingActionsFIFO(t *testing.T) {
 	}
 }
 
+func TestNotifyPump_BatchedDeliveryAcrossChunks(t *testing.T) {
+	r, sqlDB, conn := newNotifyRepoWithDB(t)
+	const total = 2*defaultNotifyBatchSize + 5
+	delivered := subscribeActions(t, r, total)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	for i := 0; i < total; i++ {
+		r.notifyActionUpdate(ctx, notifyTestActionID(fmt.Sprintf("action-%04d", i)))
+	}
+
+	go r.runNotifyLoop(ctx, sqlDB, conn)
+
+	for i := 0; i < total; i++ {
+		select {
+		case payload := <-delivered:
+			assert.Equal(t, fmt.Sprintf("proj/domain/run/action-%04d", i), payload)
+		case <-time.After(15 * time.Second):
+			t.Fatalf("notification %d was never delivered", i)
+		}
+	}
+}
+
+// notifyCountingConnector counts pg_notify statements, i.e. NOTIFY round trips, sent through its connections.
+type notifyCountingConnector struct {
+	driver.Connector
+	notifyExecs atomic.Int64
+}
+
+func (c *notifyCountingConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &notifyCountingConn{Conn: conn, notifyExecs: &c.notifyExecs}, nil
+}
+
+type notifyCountingConn struct {
+	driver.Conn
+	notifyExecs *atomic.Int64
+}
+
+func (c *notifyCountingConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if strings.Contains(query, "pg_notify") {
+		c.notifyExecs.Add(1)
+	}
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
+}
+
+func (c *notifyCountingConn) CheckNamedValue(nv *driver.NamedValue) error {
+	return c.Conn.(driver.NamedValueChecker).CheckNamedValue(nv)
+}
+
+// N pending notifications must cost one round trip per batch, not one per payload.
+func TestNotifyPump_OneRoundTripPerBatch(t *testing.T) {
+	const batchSize = 10
+	const total = 2*batchSize + 5
+
+	r, _, _ := newNotifyRepoWithDB(t)
+	r.notificationConfig = NewNotificationConfig(
+		testNotificationBufferLimit,
+		notifyRetryMinBackoff,
+		notifyRetryMaxBackoff,
+		defaultWatchBufferSize,
+		batchSize,
+	)
+	delivered := subscribeActions(t, r, total)
+
+	pqConnector, err := pq.NewConnector(r.dsn)
+	require.NoError(t, err)
+	connector := &notifyCountingConnector{Connector: pqConnector}
+	sqlDB := sql.OpenDB(connector)
+	t.Cleanup(func() { sqlDB.Close() }) //nolint:errcheck
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	conn, err := sqlDB.Conn(ctx)
+	require.NoError(t, err)
+
+	for i := 0; i < total; i++ {
+		r.notifyActionUpdate(ctx, notifyTestActionID(fmt.Sprintf("action-%04d", i)))
+	}
+
+	go r.runNotifyLoop(ctx, sqlDB, conn)
+
+	for i := 0; i < total; i++ {
+		select {
+		case payload := <-delivered:
+			assert.Equal(t, fmt.Sprintf("proj/domain/run/action-%04d", i), payload)
+		case <-time.After(15 * time.Second):
+			t.Fatalf("notification %d was never delivered", i)
+		}
+	}
+	assert.Equal(t, int64(3), connector.notifyExecs.Load(),
+		"%d notifications with batch size %d must take 3 round trips", total, batchSize)
+}
+
 func TestIsConnError(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -2148,4 +2385,171 @@ func TestCreateActionPromotesOnlyPendingParent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// abortTestRun creates a root action (a run) and moves it to phase.
+func abortTestRun(t *testing.T, repo interfaces.ActionRepo, name string, phase common.ActionPhase) *common.RunIdentifier {
+	t.Helper()
+	ctx := context.Background()
+	runID := &common.RunIdentifier{Project: "p", Domain: "d", Name: name}
+	_, err := repo.CreateAction(ctx, &models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: rootActionName,
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED),
+	}, false)
+	require.NoError(t, err)
+	if phase != common.ActionPhase_ACTION_PHASE_QUEUED {
+		endTime := time.Now()
+		require.NoError(t, repo.UpdateActionPhase(ctx, &common.ActionIdentifier{Run: runID, Name: rootActionName},
+			phase, 1, core.CatalogCacheStatus_CACHE_DISABLED, &endTime, nil))
+	}
+	return runID
+}
+
+// Aborting a run that already reached a final phase must not rewrite it: a
+// SUCCEEDED run that is aborted afterwards stays SUCCEEDED (and keeps its outputs).
+func TestAbortRun_FinalPhaseIsNoOp(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	for _, phase := range []common.ActionPhase{
+		common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+		common.ActionPhase_ACTION_PHASE_FAILED,
+		common.ActionPhase_ACTION_PHASE_TIMED_OUT,
+		common.ActionPhase_ACTION_PHASE_RECOVERED,
+	} {
+		t.Run(phase.String(), func(t *testing.T) {
+			runID := abortTestRun(t, repo, "final-"+strings.ToLower(phase.String()[13:]), phase)
+			err := repo.AbortRun(ctx, runID, "late abort", nil)
+			assert.ErrorIs(t, err, interfaces.ErrActionFinished)
+
+			run, err := repo.GetRun(ctx, runID)
+			require.NoError(t, err)
+			assert.Equal(t, int32(phase), run.Phase, "a final phase must not be rewritten by an abort")
+			assert.Nil(t, run.AbortReason, "a no-op abort must not record a reason")
+			assert.Nil(t, run.AbortRequestedAt, "a no-op abort must not request pod termination")
+		})
+	}
+}
+
+// Aborting a run that is already ABORTED keeps the original abort (phase, reason and
+// end time) but re-arms the abort request, so the reconciler can retry terminating its
+// pods after an earlier abort gave up. A pending abort keeps its attempt count.
+func TestAbortRun_RepeatAbortReRequestsTermination(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	runID := abortTestRun(t, repo, "repeat-abort", common.ActionPhase_ACTION_PHASE_RUNNING)
+	rootID := &common.ActionIdentifier{Run: runID, Name: rootActionName}
+	require.NoError(t, repo.AbortRun(ctx, runID, "first abort", nil))
+	first, err := repo.GetRun(ctx, runID)
+	require.NoError(t, err)
+
+	// While the first abort is still pending, a repeat keeps its attempt count.
+	_, err = repo.MarkAbortAttempt(ctx, rootID)
+	require.NoError(t, err)
+	assert.ErrorIs(t, repo.AbortRun(ctx, runID, "second abort", nil), interfaces.ErrActionAborted)
+	pending, err := repo.GetRun(ctx, runID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, pending.AbortAttemptCount)
+	require.NotNil(t, pending.AbortRequestedAt)
+	assert.True(t, first.AbortRequestedAt.Equal(*pending.AbortRequestedAt), "a pending abort request is kept as is")
+
+	// After the reconciler gave up (request cleared), a repeat re-arms it.
+	require.NoError(t, repo.ClearAbortRequest(ctx, rootID))
+	assert.ErrorIs(t, repo.AbortRun(ctx, runID, "third abort", nil), interfaces.ErrActionAborted)
+	got, err := repo.GetRun(ctx, runID)
+	require.NoError(t, err)
+	assert.Equal(t, int32(common.ActionPhase_ACTION_PHASE_ABORTED), got.Phase)
+	require.NotNil(t, got.AbortReason)
+	assert.Equal(t, "first abort", *got.AbortReason, "the original abort reason is kept")
+	assert.Equal(t, first.EndedAt, got.EndedAt, "the end time is kept")
+	assert.NotNil(t, got.AbortRequestedAt, "the abort request is re-armed")
+	assert.Equal(t, 0, got.AbortAttemptCount)
+}
+
+// Runs still in progress are aborted.
+func TestAbortRun_NonFinalPhaseIsAborted(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	for _, phase := range []common.ActionPhase{
+		common.ActionPhase_ACTION_PHASE_QUEUED,
+		common.ActionPhase_ACTION_PHASE_INITIALIZING,
+		common.ActionPhase_ACTION_PHASE_RUNNING,
+	} {
+		t.Run(phase.String(), func(t *testing.T) {
+			runID := abortTestRun(t, repo, "live-"+strings.ToLower(phase.String()[13:]), phase)
+			require.NoError(t, repo.AbortRun(ctx, runID, "user abort", nil))
+
+			run, err := repo.GetRun(ctx, runID)
+			require.NoError(t, err)
+			assert.Equal(t, int32(common.ActionPhase_ACTION_PHASE_ABORTED), run.Phase)
+		})
+	}
+}
+
+func TestAbortRun_MissingRunIsNotFound(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+
+	err = repo.AbortRun(context.Background(), &common.RunIdentifier{Project: "p", Domain: "d", Name: "missing"}, "x", nil)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.NotErrorIs(t, err, interfaces.ErrActionFinished)
+}
+
+func TestAbortAction_FinalPhaseIsNoOp(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	runID := abortTestRun(t, repo, "abort-action", common.ActionPhase_ACTION_PHASE_RUNNING)
+	child := &common.ActionIdentifier{Run: runID, Name: "child"}
+	childModel := models.NewActionModel(child)
+	childModel.ParentActionName = sql.NullString{String: rootActionName, Valid: true}
+	_, err = repo.CreateAction(ctx, childModel, false)
+	require.NoError(t, err)
+	endTime := time.Now()
+	require.NoError(t, repo.UpdateActionPhase(ctx, child, common.ActionPhase_ACTION_PHASE_SUCCEEDED, 1,
+		core.CatalogCacheStatus_CACHE_DISABLED, &endTime, nil))
+
+	assert.ErrorIs(t, repo.AbortAction(ctx, child, "late abort", nil), interfaces.ErrActionFinished)
+	got, err := repo.GetAction(ctx, child)
+	require.NoError(t, err)
+	assert.Equal(t, int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED), got.Phase)
+
+	err = repo.AbortAction(ctx, &common.ActionIdentifier{Run: runID, Name: "missing"}, "x", nil)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// An already ABORTED action keeps its abort, and its abort request is re-armed.
+	aborted := &common.ActionIdentifier{Run: runID, Name: "aborted-child"}
+	abortedModel := models.NewActionModel(aborted)
+	abortedModel.ParentActionName = sql.NullString{String: rootActionName, Valid: true}
+	_, err = repo.CreateAction(ctx, abortedModel, false)
+	require.NoError(t, err)
+	require.NoError(t, repo.AbortAction(ctx, aborted, "first abort", nil))
+	require.NoError(t, repo.ClearAbortRequest(ctx, aborted))
+	assert.ErrorIs(t, repo.AbortAction(ctx, aborted, "second abort", nil), interfaces.ErrActionAborted)
+	got, err = repo.GetAction(ctx, aborted)
+	require.NoError(t, err)
+	assert.Equal(t, int32(common.ActionPhase_ACTION_PHASE_ABORTED), got.Phase)
+	require.NotNil(t, got.AbortReason)
+	assert.Equal(t, "first abort", *got.AbortReason)
+	assert.NotNil(t, got.AbortRequestedAt)
+}
+
+func TestGetRun_NotFoundWrapsErrNoRows(t *testing.T) {
+	db := setupActionDB(t)
+	repo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+
+	_, err = repo.GetRun(context.Background(), &common.RunIdentifier{Project: "p", Domain: "d", Name: "nope"})
+	assert.ErrorIs(t, err, sql.ErrNoRows)
 }

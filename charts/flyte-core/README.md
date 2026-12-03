@@ -389,6 +389,7 @@ Distributed Flyte 2 core services
 | components.secret.strategy | object | `{}` |  |
 | components.secret.tolerations | list | `[]` |  |
 | components.secret.topologySpreadConstraints | list | `[]` |  |
+| configuration.actions.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.actions.recordFilterSize | int | `8388608` |  |
 | configuration.actions.runService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"runs\") }}"` |  |
 | configuration.actions.server.host | string | `"0.0.0.0"` |  |
@@ -397,10 +398,12 @@ Distributed Flyte 2 core services
 | configuration.actions.watchWorkers | int | `100` |  |
 | configuration.app.cacheTtl | string | `"30s"` |  |
 | configuration.app.internalAppService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"app\") }}"` |  |
+| configuration.app.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.app.server.host | string | `"0.0.0.0"` |  |
 | configuration.app.server.port | int | `8080` |  |
 | configuration.cache.heartbeatGracePeriodMultiplier | int | `3` |  |
 | configuration.cache.maxReservationHeartbeat | string | `"10s"` |  |
+| configuration.cache.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.cache.server.host | string | `"0.0.0.0"` |  |
 | configuration.cache.server.port | int | `8080` |  |
 | configuration.coPilot.image.repository | string | `"cr.flyte.org/flyteorg/flyte-binary-v2"` |  |
@@ -418,6 +421,19 @@ Distributed Flyte 2 core services
 | configuration.database.postgres.readReplicaHost | string | `""` |  |
 | configuration.database.postgres.username | string | `"postgres"` |  |
 | configuration.dataproxy.download.maxExpiresIn | string | `"1h"` |  |
+| configuration.dataproxy.logs.loki.basicAuth | object | `{"password":"","passwordPath":"","username":""}` | Rendered into the configuration Secret. passwordPath names a mounted file instead; mutually exclusive with password. |
+| configuration.dataproxy.logs.loki.bearerToken | string | `""` | Rendered into the configuration Secret. |
+| configuration.dataproxy.logs.loki.bearerTokenPath | string | `""` | File holding the bearer token; mutually exclusive with bearerToken. |
+| configuration.dataproxy.logs.loki.lookback | string | `"168h"` | Window queried when no container start time was recorded. |
+| configuration.dataproxy.logs.loki.maxLines | int | `0` | 0 for unlimited. |
+| configuration.dataproxy.logs.loki.pageSize | int | `1000` | Keep at or below Loki's max_entries_limit_per_query. |
+| configuration.dataproxy.logs.loki.queryTemplate | string | `""` | LogQL selector (fields .Namespace, .PodName, .ContainerName). Empty uses the binary default (Promtail/Alloy labels). Rendered through tpl, so escape braces: '{k8s_pod_name="{{ "{{" }} .PodName {{ "}}" }}"}' |
+| configuration.dataproxy.logs.loki.tenantId | string | `""` | Sent as X-Scope-OrgID. |
+| configuration.dataproxy.logs.loki.timePadding | string | `"1m"` | Widens the query window around the recorded container start/end. |
+| configuration.dataproxy.logs.loki.timeout | string | `"30s"` |  |
+| configuration.dataproxy.logs.loki.url | string | `""` |  |
+| configuration.dataproxy.logs.streamers | list | `["k8s"]` | Tried in order; the next is used when one reports the logs as not found. Supported: k8s, loki. |
+| configuration.dataproxy.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.dataproxy.runService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"runs\") }}"` |  |
 | configuration.dataproxy.server.host | string | `"0.0.0.0"` |  |
 | configuration.dataproxy.server.port | int | `8080` |  |
@@ -425,6 +441,7 @@ Distributed Flyte 2 core services
 | configuration.dataproxy.upload.maxExpiresIn | string | `"1h"` |  |
 | configuration.dataproxy.upload.maxSize | string | `"100Mi"` |  |
 | configuration.dataproxy.upload.storagePrefix | string | `"uploads"` |  |
+| configuration.events.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.events.runService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"runs\") }}"` |  |
 | configuration.events.server.host | string | `"0.0.0.0"` |  |
 | configuration.events.server.port | int | `8080` |  |
@@ -440,6 +457,7 @@ Distributed Flyte 2 core services
 | configuration.executor.maxSystemFailures | int | `3` |  |
 | configuration.executor.metricsPort | int | `10254` |  |
 | configuration.executor.metricsSecure | bool | `false` |  |
+| configuration.executor.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.executor.requeueDuration | string | `"10s"` |  |
 | configuration.externalConfigMap | string | `""` |  |
 | configuration.externalSecretRef | string | `""` |  |
@@ -469,6 +487,8 @@ Distributed Flyte 2 core services
 | configuration.kubernetes.timeout | string | `"30s"` |  |
 | configuration.logging.level | int | `1` |  |
 | configuration.logging.showSource | bool | `true` |  |
+| configuration.namespaceMapping.createNamespaces | bool | `true` |  |
+| configuration.namespaceMapping.template | string | `""` |  |
 | configuration.runs.actionsService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"actions\") }}"` |  |
 | configuration.runs.authMetadata | object | `{}` |  |
 | configuration.runs.domains[0].id | string | `"development"` |  |
@@ -481,8 +501,10 @@ Distributed Flyte 2 core services
 | configuration.runs.identityHeaders.emailHeader | string | `""` |  |
 | configuration.runs.identityHeaders.subjectHeader | string | `"X-Amzn-Oidc-Identity"` |  |
 | configuration.runs.notificationBufferLimit | int | `65000` |  |
+| configuration.runs.notifyBatchSize | int | `100` |  |
 | configuration.runs.notifyRetryMaxBackoff | string | `"5s"` |  |
 | configuration.runs.notifyRetryMinBackoff | string | `"50ms"` |  |
+| configuration.runs.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.runs.seedProjects[0] | string | `"flytesnacks"` |  |
 | configuration.runs.server.host | string | `"0.0.0.0"` |  |
 | configuration.runs.server.port | int | `8080` |  |
@@ -494,6 +516,7 @@ Distributed Flyte 2 core services
 | configuration.runs.triggerScheduler.resyncInterval | string | `"30s"` |  |
 | configuration.runs.trustForwardedIdentityHeaders | bool | `true` |  |
 | configuration.runs.watchBufferSize | int | `100` |  |
+| configuration.secret.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
 | configuration.secret.server.host | string | `"0.0.0.0"` |  |
 | configuration.secret.server.port | int | `8080` |  |
 | configuration.secret.webhook.url | string | `"{{ include \"flyte-core.executorCacheServiceURL\" . }}"` |  |
