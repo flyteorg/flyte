@@ -913,6 +913,9 @@ func TestDispatchEvent_SameNameInTwoNamespaces(t *testing.T) {
 	inA.Namespace = "proj-a-development"
 	inB := newTaskAction("run1-a0")
 	inB.Namespace = "proj-b-development"
+	c.namespaceTemplate = projectDomainTemplate
+	inA.Spec.Project, inA.Spec.Domain = "proj-a", "development"
+	inB.Spec.Project, inB.Spec.Domain = "proj-b", "development"
 
 	c.dispatchEvent(inA, watch.Modified)
 	c.dispatchEvent(inB, watch.Modified)

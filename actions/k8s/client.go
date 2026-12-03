@@ -26,6 +26,7 @@ import (
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
+	k8sutil "github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
@@ -607,7 +608,7 @@ func (c *ActionsClient) worker(ctx context.Context, ch <-chan watch.Event, stopC
 // TaskAction, using FNV-32a hashing for consistent sharding. TaskActions are keyed
 // by namespace and name, since the same name can exist in two namespaces.
 func (c *ActionsClient) dispatchEvent(taskAction *executorv1.TaskAction, eventType watch.EventType) {
-	if taskAction == nil {
+	if taskAction == nil || !c.ownsTaskAction(taskAction) {
 		return
 	}
 
@@ -678,9 +679,6 @@ func (c *ActionsClient) getLatestFromCache(ctx context.Context, key client.Objec
 }
 
 func (c *ActionsClient) handleTaskActionEvent(ctx context.Context, taskAction *executorv1.TaskAction, eventType watch.EventType) {
-	if !c.ownsTaskAction(taskAction) {
-		return
-	}
 	update := buildActionUpdate(ctx, taskAction, eventType)
 	if update == nil {
 		return
@@ -1011,11 +1009,10 @@ func (c *ActionsClient) markTerminalStatusRecorded(ctx context.Context, taskActi
 // newTaskActionCR builds the CR skeleton (name, labels) shared by all action
 // types. Its namespace is set by placeRootAction or setParentOwnership.
 func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actionType string, isRoot bool) *executorv1.TaskAction {
-	return &executorv1.TaskAction{
+	taskAction := &executorv1.TaskAction{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: buildTaskActionName(actionID),
 			Labels: map[string]string{
-				"flyte.org/org":         actionID.Run.Org,
 				"flyte.org/project":     actionID.Run.Project,
 				"flyte.org/domain":      actionID.Run.Domain,
 				"flyte.org/run":         actionID.Run.Name,
@@ -1026,6 +1023,11 @@ func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actio
 		},
 		Spec: executorv1.TaskActionSpec{},
 	}
+	// Only set when known, so a child without an org inherits its parent's label.
+	if org := actionID.Run.GetOrg(); org != "" {
+		taskAction.Labels["flyte.org/org"] = org
+	}
+	return taskAction
 }
 
 // setParentOwnership resolves the parent TaskAction and wires an OwnerReference
@@ -1072,7 +1074,7 @@ func (c *ActionsClient) placeRootAction(ctx context.Context, taskAction *executo
 	// started before the template was set may already have its root in the
 	// default namespace. Report it as launched rather than start a second root.
 	if namespace != c.namespace {
-		err := c.getLegacyTaskAction(ctx, actionID, &executorv1.TaskAction{})
+		err := c.getTaskActionIn(ctx, c.sharedCache, c.namespace, actionID, &executorv1.TaskAction{})
 		if err == nil {
 			return connect.NewError(connect.CodeAlreadyExists,
 				fmt.Errorf("TaskAction CR %s already exists in namespace %s", taskAction.Name, c.namespace))
@@ -1108,10 +1110,8 @@ func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) e
 		return connect.NewError(connect.CodeFailedPrecondition,
 			fmt.Errorf("namespace %q does not exist; create it before running in this project and domain", namespace))
 	default:
-		logger.Infof(ctx, "Creating namespace %s", namespace)
-		err := c.k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
-		if err != nil && !apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("failed to create namespace %s: %w", namespace, err)
+		if err := k8sutil.EnsureNamespaceExists(ctx, c.k8sClient, namespace); err != nil {
+			return fmt.Errorf("failed to ensure namespace %s: %w", namespace, err)
 		}
 	}
 	c.knownNamespaces.Store(namespace, struct{}{})
@@ -1127,13 +1127,26 @@ func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *execut
 	if err == nil || !namespaceGone(err) {
 		return err
 	}
+	namespaceMissing := false
+	if apierrors.IsNotFound(err) {
+		// NotFound can also mean the TaskAction resource itself is not served, so confirm.
+		ns := &corev1.Namespace{}
+		nsErr := c.k8sClient.Get(ctx, client.ObjectKey{Name: taskAction.Namespace}, ns)
+		switch {
+		case nsErr == nil && ns.Status.Phase != corev1.NamespaceTerminating:
+			return err
+		case nsErr != nil && !apierrors.IsNotFound(nsErr):
+			return fmt.Errorf("failed to check namespace %s: %w", taskAction.Namespace, nsErr)
+		}
+		namespaceMissing = nsErr != nil
+	}
 	c.knownNamespaces.Delete(taskAction.Namespace)
-	if isRoot && !c.requireExistingNamespaces && apierrors.IsNotFound(err) {
+	if isRoot && !c.requireExistingNamespaces && namespaceMissing {
 		if err := c.ensureNamespace(ctx, taskAction.Namespace); err != nil {
 			return err
 		}
-		if err = c.k8sClient.Create(ctx, taskAction); err == nil {
-			return nil
+		if err = c.k8sClient.Create(ctx, taskAction); err == nil || !namespaceGone(err) {
+			return err
 		}
 	}
 	return connect.NewError(connect.CodeFailedPrecondition,
@@ -1173,24 +1186,18 @@ func (c *ActionsClient) lookupNamespaces(runID *common.RunIdentifier) []string {
 func (c *ActionsClient) getTaskAction(ctx context.Context, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
 	var err error
 	for _, namespace := range c.lookupNamespaces(actionID.GetRun()) {
-		if err = c.getTaskActionIn(ctx, namespace, actionID, taskAction); !apierrors.IsNotFound(err) {
+		if err = c.getTaskActionIn(ctx, c.k8sClient, namespace, actionID, taskAction); !apierrors.IsNotFound(err) {
 			return err
 		}
 	}
 	return err
 }
 
-// getLegacyTaskAction reads from the client's namespace, which holds runs started before
-// the template was set.
-func (c *ActionsClient) getLegacyTaskAction(ctx context.Context, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
-	return c.getTaskActionIn(ctx, c.namespace, actionID, taskAction)
-}
-
 // getTaskActionIn reads the action from namespace. Another run's same-named action in a
 // shared namespace is NotFound.
-func (c *ActionsClient) getTaskActionIn(ctx context.Context, namespace string, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
+func (c *ActionsClient) getTaskActionIn(ctx context.Context, reader client.Reader, namespace string, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
 	name := buildTaskActionName(actionID)
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, taskAction); err != nil {
+	if err := reader.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, taskAction); err != nil {
 		return err
 	}
 	if c.sharedNamespace(namespace) && !belongsToRun(taskAction, actionID.GetRun()) {

@@ -258,10 +258,12 @@ func TestEnqueue_RemembersExistingNamespaces(t *testing.T) {
 	assert.Equal(t, 1, namespaceGets, "the namespace should be checked once and then remembered")
 
 	// A namespace deleted after it was remembered fails the run, as Flyte must not create it.
+	require.NoError(t, c.k8sClient.Delete(ctx, namespaceObj("flytesnacks-development")))
 	failNextCreate = true
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(enqueueRoot("run3")))
+	require.NoError(t, c.k8sClient.Create(ctx, namespaceObj("flytesnacks-development")))
 	require.NoError(t, enqueueRoot("run4"))
-	assert.Equal(t, 2, namespaceGets, "a namespace reported missing should be checked again")
+	assert.Equal(t, 3, namespaceGets, "a namespace reported missing is confirmed gone, then checked again")
 }
 
 // Runs with the same name in two projects get their own TaskActions.
@@ -366,32 +368,73 @@ func TestEnqueue_TerminatingNamespace(t *testing.T) {
 
 // The informer is cluster-wide. TaskActions outside the namespaces this client places
 // actions in belong to another install and must not be recorded or notified.
-func TestHandleWatchEvent_IgnoresTaskActionsOfOtherInstalls(t *testing.T) {
-	ctx := context.Background()
+func TestDispatchEvent_IgnoresTaskActionsOfOtherInstalls(t *testing.T) {
 	c := newMappedClient(t, true)
-	c.bufferSize = 10
-	c.subscribers = make(map[string]map[chan *ActionUpdate]struct{})
-	parent := "a0"
-	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
-	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
-		ta := runningTaskAction("c1")
-		ta.Namespace = key.Namespace
-		ta.Spec.ParentActionName = &parent
-		return ta, true, nil
-	}
-	event := func(namespace string) watch.Event {
-		ta := runningTaskAction("c1")
+	c.numWorkers = 1
+	c.workerChs = []chan watch.Event{make(chan watch.Event, 8)}
+	c.dispatchedActions = map[string]struct{}{}
+	dispatch := func(namespace, name string) {
+		ta := runningTaskAction(name)
 		ta.Namespace = namespace
-		return watch.Event{Type: watch.Modified, Object: ta}
+		c.dispatchEvent(ta, watch.Modified)
 	}
 
-	c.handleWatchEvent(ctx, event("other-install"))
-	assert.Empty(t, ch)
+	dispatch("other-install", "c1")
+	assert.Empty(t, c.workerChs[0])
+	assert.Empty(t, c.dispatchedActions)
 
-	c.handleWatchEvent(ctx, event("p-d"))
-	assert.Len(t, ch, 1, "the mapped namespace for project p, domain d is this install's")
-	c.handleWatchEvent(ctx, event("flyte"))
-	assert.Len(t, ch, 2, "the default namespace is this install's")
+	dispatch("p-d", "c1")
+	assert.Len(t, c.workerChs[0], 1, "the mapped namespace for project p, domain d is this install's")
+	dispatch("flyte", "c2")
+	assert.Len(t, c.workerChs[0], 2, "the default namespace is this install's")
+}
+
+// A NotFound from Create does not always mean the namespace is gone (the TaskAction
+// resource may not be served yet), so it is confirmed before the run is failed.
+func TestEnqueue_NotFoundWithExistingNamespaceIsNotFatal(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClientWithFuncs(t, true, interceptor.Funcs{
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*executorv1.TaskAction); ok {
+				return apierrors.NewNotFound(schema.GroupResource{Group: "flyte.org", Resource: "taskactions"}, obj.GetName())
+			}
+			return cl.Create(ctx, obj, opts...)
+		},
+	})
+	runID := mappedRunID("flytesnacks")
+
+	err := c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil)
+	require.Error(t, err)
+	assert.NotEqual(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, known := c.knownNamespaces.Load("flytesnacks-development")
+	assert.True(t, known, "the namespace exists and stays remembered")
+}
+
+// Only the namespace being gone is a definite rejection; a transient failure of the
+// retried create is returned as is so the run is not failed.
+func TestEnqueue_RetryAfterRecreateKeepsTransientErrors(t *testing.T) {
+	ctx := context.Background()
+	taskActionCreates := 0
+	c := newMappedClientWithFuncs(t, true, interceptor.Funcs{
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*executorv1.TaskAction); !ok {
+				return cl.Create(ctx, obj, opts...)
+			}
+			taskActionCreates++
+			if taskActionCreates == 1 {
+				// The namespace is deleted between the check and the create.
+				require.NoError(t, cl.Delete(ctx, namespaceObj(obj.GetNamespace())))
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "namespaces"}, obj.GetNamespace())
+			}
+			return apierrors.NewServiceUnavailable("etcd leader changed")
+		},
+	})
+	runID := mappedRunID("flytesnacks")
+
+	err := c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil)
+	require.Error(t, err)
+	assert.Equal(t, 2, taskActionCreates)
+	assert.NotEqual(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }
 
 // With a template that leaves out the project, projects share a namespace and a

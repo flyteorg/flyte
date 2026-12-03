@@ -39,10 +39,11 @@ import (
 // action to the run service.
 func TestEnqueueReconcile_MappedNamespace(t *testing.T) {
 	// Enqueue and watch through a client with the mapping: the suite's actionsClient
-	// has no template, so it ignores the mapped namespace as another install's.
+	// has no template, so it ignores the mapped namespace as another install's. Its own
+	// default namespace differs from the suite's so the two never handle the same CR.
 	filter, err := fastcheck.NewOppoBloomFilter(1024, "integration_actions_mapped_filter", noop.NewMeterProvider())
 	require.NoError(t, err)
-	mappedClient, err := actionsk8s.NewActionsClient(k8sClient, sharedCache, "flyte", 32, 1, runClient, filter,
+	mappedClient, err := actionsk8s.NewActionsClient(k8sClient, sharedCache, "flyte-mapped", 32, 1, runClient, filter,
 		"{{ project }}-{{ domain }}", true)
 	require.NoError(t, err)
 	require.NoError(t, mappedClient.StartWatching(ctx))

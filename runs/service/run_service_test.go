@@ -1439,8 +1439,50 @@ func TestCreateRun_EnqueueFailureFailsRun(t *testing.T) {
 		return proto.Equal(id, rootID)
 	}), common.ActionPhase_ACTION_PHASE_FAILED, uint32(1), mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
-	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	resp, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
 	require.NoError(t, err)
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_FAILED, resp.Msg.GetRun().GetAction().GetStatus().GetPhase())
+	actionRepo.AssertExpectations(t)
+}
+
+// Resuming a queued run whose enqueue is definitely rejected fails it, like a first
+// CreateRun would, instead of leaving it queued forever.
+func TestCreateRun_ResumedQueuedRunThatCannotStartIsFailed(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued2"}
+	rootID := &common.ActionIdentifier{Run: runID, Name: "a0"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId: rootID,
+		InputUri: "s3://flyte-data/original/inputs.pb",
+		Spec:     &workflow.ActionSpec_Task{Task: &workflow.TaskAction{Id: &task.TaskIdentifier{Name: "t"}}},
+	})
+	require.NoError(t, err)
+
+	actionRepo := &repoMocks.ActionRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Return(actionRepo)
+	svc := &RunService{
+		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+	}
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
+	}, nil).Once()
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(nil,
+		connect.NewError(connect.CodeFailedPrecondition, errors.New(`namespace "myproj-production" does not exist`))).Once()
+	actionRepo.On("InsertEvents", mock.Anything, mock.MatchedBy(func(events []*models.ActionEvent) bool {
+		return len(events) == 1 && events[0].Phase == int32(common.ActionPhase_ACTION_PHASE_FAILED)
+	})).Return(nil).Once()
+	actionRepo.On("UpdateActionPhase", mock.Anything, mock.MatchedBy(func(id *common.ActionIdentifier) bool {
+		return proto.Equal(id, rootID)
+	}), common.ActionPhase_ACTION_PHASE_FAILED, uint32(1), mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+	}))
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 	actionRepo.AssertExpectations(t)
 }
 

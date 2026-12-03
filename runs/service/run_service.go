@@ -452,6 +452,7 @@ func (s *RunService) CreateRun(
 		// AlreadyExists from a resubmitted run or a timeout, may have launched it.
 		if code := connect.CodeOf(err); code == connect.CodeFailedPrecondition || code == connect.CodeInvalidArgument {
 			s.failUnstartedAction(ctx, actionID, err)
+			run.Phase = int32(common.ActionPhase_ACTION_PHASE_FAILED)
 		}
 	} else {
 		logger.Infof(ctx, "Successfully enqueued root action for run %s", runId.Name)
@@ -516,6 +517,9 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 		logger.Infof(ctx, "CreateRun: re-enqueued queued run %s from its stored spec", run.RunName)
 	case connect.CodeOf(err) == connect.CodeAlreadyExists:
 		// Already enqueued: nothing to resume.
+	case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeInvalidArgument:
+		logger.Warnf(ctx, "CreateRun: queued run %s can never start: %v", run.RunName, err)
+		s.failUnstartedAction(ctx, spec.GetActionId(), err)
 	default:
 		logger.Warnf(ctx, "CreateRun: failed to re-enqueue queued run %s: %v", run.RunName, err)
 	}

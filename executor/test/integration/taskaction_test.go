@@ -231,9 +231,6 @@ func TestDeletingTerminalTaskActionDoesNotEmitAborted(t *testing.T) {
 			Name:       name,
 			Namespace:  "default",
 			Finalizers: []string{"flyte.org/plugin-finalizer"},
-			// Marked as already recorded, so the suite's actions watcher leaves it alone
-			// instead of labelling it while the reconciler below is updating it.
-			Labels: map[string]string{"flyte.org/terminal-status-recorded": "true"},
 		},
 		Spec: flyteorgv1.TaskActionSpec{
 			RunName:       name,
