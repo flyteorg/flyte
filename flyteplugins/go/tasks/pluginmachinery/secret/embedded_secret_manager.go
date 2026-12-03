@@ -276,6 +276,13 @@ func (i *EmbeddedSecretManagerInjector) addImagePullSecretToPod(
 	} else if err != nil {
 		logger.Errorf(ctx, "Failed to check for mirrored secret [%s] in namespace [%s]: %v", secret.GetName(), pod.GetNamespace(), err)
 		return pod, fmt.Errorf("failed to check for mirrored secret [%s] in namespace [%s]: %w", secret.GetName(), pod.GetNamespace(), err)
+	} else if pod.GetNamespace() != i.referenceNamespace && mirroredSecret.GetLabels()[MirroredFromLabel] != i.referenceNamespace {
+		// A copy made before copies were marked: mark it on use so the garbage collector can
+		// find it. Failing to mark it does not stop the pod.
+		mirroredSecret.Labels = utils.UnionMaps(mirroredSecret.Labels, map[string]string{MirroredFromLabel: i.referenceNamespace})
+		if err := i.k8sClient.Update(ctx, mirroredSecret); err != nil {
+			logger.Warnf(ctx, "Failed to mark mirrored secret [%s] in namespace [%s]: %v", secret.GetName(), pod.GetNamespace(), err)
+		}
 	}
 
 	// Now add the image pull secret reference to the pod

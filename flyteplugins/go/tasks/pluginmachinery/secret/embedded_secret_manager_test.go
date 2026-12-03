@@ -825,6 +825,45 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 		assert.Equal(t, []corev1.LocalObjectReference{{Name: kubernetesSecretName}}, resultPod.Spec.ImagePullSecrets)
 	})
 
+	// A copy made before copies were marked gets the marker on its next use, so the garbage
+	// collector can find it.
+	t.Run("existing unmarked image pull secret is marked", func(t *testing.T) {
+		testPod := pod.DeepCopy()
+		unmarked := existingMirrorImagePullSecret.DeepCopy()
+		unmarked.SetLabels(nil)
+		marked := existingMirrorImagePullSecret.DeepCopy()
+
+		mockClient := &mocks.MockableControllerRuntimeClient{}
+		mockClient.
+			On("Get", ctx, types.NamespacedName{Name: kubernetesSecretName, Namespace: testReferenceNamespace}, &corev1.Secret{}).
+			Run(func(args mock.Arguments) {
+				secret := args.Get(2).(*corev1.Secret)
+				*secret = *referenceImagePullSecret
+			}).
+			Return(nil)
+		mockClient.
+			On("Get", ctx, types.NamespacedName{Name: kubernetesSecretName, Namespace: testNamespace}, &corev1.Secret{}).
+			Run(func(args mock.Arguments) {
+				secret := args.Get(2).(*corev1.Secret)
+				*secret = *unmarked
+			}).
+			Return(nil)
+		mockClient.On("Update", ctx, marked).Return(nil).Once()
+		expectStoredSecret(mockClient, secretName, testNamespace)
+
+		injector := NewEmbeddedSecretManagerInjector(
+			enabledConfig,
+			[]SecretFetcher{secretFetcherMock{
+				Secrets: map[string]SecretValue{secretName: {BinaryValue: []byte("test-credentials")}},
+			}}, mockClient, testReferenceNamespace, newAlwaysMissCache(t), &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+
+		resultPod, injected, err := injector.Inject(ctx, secret, testPod)
+		assert.NoError(t, err)
+		assert.True(t, injected)
+		assert.Equal(t, []corev1.LocalObjectReference{{Name: kubernetesSecretName}}, resultPod.Spec.ImagePullSecrets)
+		mockClient.AssertExpectations(t)
+	})
+
 	t.Run("missing image pull secret", func(t *testing.T) {
 		testPod := pod.DeepCopy()
 
