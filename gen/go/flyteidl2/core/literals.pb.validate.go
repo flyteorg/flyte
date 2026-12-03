@@ -3657,35 +3657,6 @@ func (m *RetryStrategy) validate(all bool) error {
 	}
 
 	if all {
-		switch v := interface{}(m.GetOnResourceError()).(type) {
-		case interface{ ValidateAll() error }:
-			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, RetryStrategyValidationError{
-					field:  "OnResourceError",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		case interface{ Validate() error }:
-			if err := v.Validate(); err != nil {
-				errors = append(errors, RetryStrategyValidationError{
-					field:  "OnResourceError",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		}
-	} else if v, ok := interface{}(m.GetOnResourceError()).(interface{ Validate() error }); ok {
-		if err := v.Validate(); err != nil {
-			return RetryStrategyValidationError{
-				field:  "OnResourceError",
-				reason: "embedded message failed validation",
-				cause:  err,
-			}
-		}
-	}
-
-	if all {
 		switch v := interface{}(m.GetOnSystemError()).(type) {
 		case interface{ ValidateAll() error }:
 			if err := v.ValidateAll(); err != nil {
