@@ -38,13 +38,14 @@ import (
 // pod there, a child follows its parent, and the shared watcher still reports the
 // action to the run service.
 func TestEnqueueReconcile_MappedNamespace(t *testing.T) {
-	// Enqueue through a client with the mapping; the suite's actionsClient keeps
-	// watching every namespace through the shared cache.
+	// Enqueue and watch through a client with the mapping: the suite's actionsClient
+	// has no template, so it ignores the mapped namespace as another install's.
 	filter, err := fastcheck.NewOppoBloomFilter(1024, "integration_actions_mapped_filter", noop.NewMeterProvider())
 	require.NoError(t, err)
 	mappedClient, err := actionsk8s.NewActionsClient(k8sClient, sharedCache, "flyte", 32, 1, runClient, filter,
 		"{{ project }}-{{ domain }}", true)
 	require.NoError(t, err)
+	require.NoError(t, mappedClient.StartWatching(ctx))
 
 	runID := &common.RunIdentifier{
 		Org:     "test-org",
@@ -83,7 +84,7 @@ func TestEnqueueReconcile_MappedNamespace(t *testing.T) {
 	require.NotEmpty(t, childCR.OwnerReferences)
 	assert.Equal(t, crKey.Name, childCR.OwnerReferences[0].Name)
 
-	// The watcher looks the action up in its own namespace and records it.
+	// The mapped watcher looks the action up in its own namespace and records it.
 	require.Eventually(t, func() bool {
 		for _, r := range runClient.recordedActions() {
 			if r.GetActionId().GetRun().GetName() == runID.Name && r.GetActionId().GetName() == runID.Name {

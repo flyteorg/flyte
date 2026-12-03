@@ -2,6 +2,7 @@ package namespaceutils
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -20,13 +21,16 @@ func GetNamespaceName(template string, org, project, domain string) string {
 	).Replace(template)
 }
 
+var repeatedDashes = regexp.MustCompile("-{2,}")
+
 // MappedNamespace renders template for a project-domain, or returns defaultNamespace when
-// template is empty. It fails if the result is not a valid namespace name.
+// template is empty. Dashes left by an empty placeholder, such as {{ org }} without an org,
+// are dropped. It fails if the result is not a valid namespace name.
 func MappedNamespace(template, defaultNamespace, org, project, domain string) (string, error) {
 	if template == "" {
 		return defaultNamespace, nil
 	}
-	namespace := GetNamespaceName(template, org, project, domain)
+	namespace := strings.Trim(repeatedDashes.ReplaceAllString(GetNamespaceName(template, org, project, domain), "-"), "-")
 	if errs := validation.IsDNS1123Label(namespace); len(errs) > 0 {
 		return "", fmt.Errorf("namespace %q for project %q and domain %q is not a valid Kubernetes namespace name: %s",
 			namespace, project, domain, strings.Join(errs, "; "))

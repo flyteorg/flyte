@@ -26,7 +26,6 @@ import (
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
-	k8sutil "github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
@@ -166,15 +165,15 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			return fmt.Errorf("failed to embed task template: %w", err)
 		}
 
-		if err := c.k8sClient.Create(ctx, taskAction); err != nil {
+		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			// Surface AlreadyExists so callers can treat a re-enqueue (e.g. from
 			// a restarted parent) as already launched.
 			if apierrors.IsAlreadyExists(err) {
 				return connect.NewError(connect.CodeAlreadyExists,
 					fmt.Errorf("TaskAction CR %s already exists: %w", taskAction.Name, err))
 			}
-			if apierrors.IsNotFound(err) {
-				return c.rejectMissingNamespace(taskAction, err)
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return err
 			}
 			return fmt.Errorf("failed to create TaskAction CR %s: %w", taskAction.Name, err)
 		}
@@ -210,13 +209,13 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		// carries the ConditionSpec and stays pending until an external signal
 		// resolves it. So no TaskTemplate or CacheKey is needed here.
 
-		if err := c.k8sClient.Create(ctx, taskAction); err != nil {
+		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				return connect.NewError(connect.CodeAlreadyExists,
 					fmt.Errorf("condition TaskAction CR %s already exists: %w", taskAction.Name, err))
 			}
-			if apierrors.IsNotFound(err) {
-				return c.rejectMissingNamespace(taskAction, err)
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return err
 			}
 			return fmt.Errorf("failed to create condition TaskAction CR %s: %w", taskAction.Name, err)
 		}
@@ -683,6 +682,9 @@ func (c *ActionsClient) getLatestFromCache(ctx context.Context, key client.Objec
 }
 
 func (c *ActionsClient) handleTaskActionEvent(ctx context.Context, taskAction *executorv1.TaskAction, eventType watch.EventType) {
+	if !c.ownsTaskAction(taskAction) {
+		return
+	}
 	update := buildActionUpdate(ctx, taskAction, eventType)
 	if update == nil {
 		return
@@ -1017,6 +1019,7 @@ func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actio
 		ObjectMeta: metav1.ObjectMeta{
 			Name: buildTaskActionName(actionID),
 			Labels: map[string]string{
+				"flyte.org/org":         actionID.Run.Org,
 				"flyte.org/project":     actionID.Run.Project,
 				"flyte.org/domain":      actionID.Run.Domain,
 				"flyte.org/run":         actionID.Run.Name,
@@ -1089,32 +1092,74 @@ func (c *ActionsClient) placeRootAction(ctx context.Context, taskAction *executo
 	return nil
 }
 
+// ensureNamespace checks a namespace once and remembers it. A namespace being deleted
+// is reported as FailedPrecondition: Kubernetes refuses new objects in it, and it may
+// take minutes to go away.
 func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) error {
 	if _, ok := c.knownNamespaces.Load(namespace); ok {
 		return nil
 	}
-	if c.requireExistingNamespaces {
-		err := c.k8sClient.Get(ctx, client.ObjectKey{Name: namespace}, &corev1.Namespace{})
-		if apierrors.IsNotFound(err) {
-			return connect.NewError(connect.CodeFailedPrecondition,
-				fmt.Errorf("namespace %q does not exist; create it before running in this project and domain", namespace))
+	ns := &corev1.Namespace{}
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Name: namespace}, ns)
+	switch {
+	case err == nil && ns.Status.Phase == corev1.NamespaceTerminating:
+		return connect.NewError(connect.CodeFailedPrecondition,
+			fmt.Errorf("namespace %q is being deleted; retry once it is gone", namespace))
+	case err == nil:
+	case !apierrors.IsNotFound(err):
+		return fmt.Errorf("failed to check namespace %s: %w", namespace, err)
+	case c.requireExistingNamespaces:
+		return connect.NewError(connect.CodeFailedPrecondition,
+			fmt.Errorf("namespace %q does not exist; create it before running in this project and domain", namespace))
+	default:
+		logger.Infof(ctx, "Creating namespace %s", namespace)
+		err := c.k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("failed to create namespace %s: %w", namespace, err)
 		}
-		if err != nil {
-			return fmt.Errorf("failed to check namespace %s: %w", namespace, err)
-		}
-	} else if err := k8sutil.EnsureNamespaceExists(ctx, c.k8sClient, namespace); err != nil {
-		return fmt.Errorf("failed to ensure namespace %s: %w", namespace, err)
 	}
 	c.knownNamespaces.Store(namespace, struct{}{})
 	return nil
 }
 
-// rejectMissingNamespace forgets a namespace deleted after it was cached, and returns
-// FailedPrecondition so CreateRun fails the run instead of leaving it queued.
-func (c *ActionsClient) rejectMissingNamespace(taskAction *executorv1.TaskAction, err error) error {
+// createTaskAction creates the CR. When its namespace was deleted after it was
+// remembered, the namespace is forgotten; a root action in a namespace Flyte manages
+// is then created again in a fresh namespace, otherwise the error is FailedPrecondition
+// so CreateRun fails the run instead of leaving it queued.
+func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *executorv1.TaskAction, isRoot bool) error {
+	err := c.k8sClient.Create(ctx, taskAction)
+	if err == nil || !namespaceGone(err) {
+		return err
+	}
 	c.knownNamespaces.Delete(taskAction.Namespace)
+	if isRoot && !c.requireExistingNamespaces && apierrors.IsNotFound(err) {
+		if err := c.ensureNamespace(ctx, taskAction.Namespace); err != nil {
+			return err
+		}
+		if err = c.k8sClient.Create(ctx, taskAction); err == nil {
+			return nil
+		}
+	}
 	return connect.NewError(connect.CodeFailedPrecondition,
 		fmt.Errorf("failed to create TaskAction CR %s: %w", taskAction.Name, err))
+}
+
+// namespaceGone reports a Create refused because the object's namespace does not exist
+// or is being deleted.
+func namespaceGone(err error) bool {
+	return apierrors.IsNotFound(err) || apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause)
+}
+
+// ownsTaskAction reports whether taskAction is in a namespace this client places actions
+// in: the default one, or the one the template renders for its project and domain. The
+// informer is cluster-wide, so TaskActions of another Flyte install are skipped.
+func (c *ActionsClient) ownsTaskAction(taskAction *executorv1.TaskAction) bool {
+	if taskAction.Namespace == c.namespace {
+		return true
+	}
+	namespace, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace,
+		taskAction.GetLabels()["flyte.org/org"], taskAction.Spec.Project, taskAction.Spec.Domain)
+	return err == nil && namespace == taskAction.Namespace
 }
 
 // lookupNamespaces also returns the client's namespace, which holds runs started before

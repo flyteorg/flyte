@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -255,7 +257,7 @@ func TestEnqueue_RemembersExistingNamespaces(t *testing.T) {
 	require.NoError(t, enqueueRoot("run2"))
 	assert.Equal(t, 1, namespaceGets, "the namespace should be checked once and then remembered")
 
-	// A namespace deleted after it was remembered fails the run, as nothing retries it.
+	// A namespace deleted after it was remembered fails the run, as Flyte must not create it.
 	failNextCreate = true
 	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(enqueueRoot("run3")))
 	require.NoError(t, enqueueRoot("run4"))
@@ -289,4 +291,105 @@ func TestEnqueue_NoTemplateUsesDefaultNamespace(t *testing.T) {
 	root, err := c.GetTaskAction(ctx, &common.ActionIdentifier{Run: runID, Name: runID.Name})
 	require.NoError(t, err)
 	assert.Equal(t, "flyte", root.Namespace)
+}
+
+// A namespace Flyte manages that was deleted after it was remembered is created again
+// for the next root action instead of failing its run.
+func TestEnqueue_RecreatesDeletedNamespace(t *testing.T) {
+	ctx := context.Background()
+	namespaceCreates := 0
+	failNextCreate := false
+	c := newMappedClientWithFuncs(t, true, interceptor.Funcs{
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*corev1.Namespace); ok {
+				namespaceCreates++
+			} else if failNextCreate {
+				failNextCreate = false
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "namespaces"}, obj.GetNamespace())
+			}
+			return cl.Create(ctx, obj, opts...)
+		},
+	})
+	enqueueRoot := func(runName string) error {
+		runID := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: runName}
+		return c.Enqueue(ctx, newTask(runID, runName, nil), nil)
+	}
+
+	require.NoError(t, enqueueRoot("run1"))
+	assert.Equal(t, 1, namespaceCreates)
+
+	require.NoError(t, c.k8sClient.Delete(ctx, namespaceObj("flytesnacks-development")))
+	failNextCreate = true
+	require.NoError(t, enqueueRoot("run2"))
+	assert.Equal(t, 2, namespaceCreates, "the namespace should be created again")
+	run2 := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: "run2"}
+	_, err := c.GetTaskAction(ctx, &common.ActionIdentifier{Run: run2, Name: "run2"})
+	require.NoError(t, err)
+}
+
+// A namespace being deleted refuses new objects and may take minutes to go away, so the
+// run fails instead of staying queued.
+func TestEnqueue_TerminatingNamespace(t *testing.T) {
+	ctx := context.Background()
+	runID := mappedRunID("flytesnacks")
+
+	t.Run("seen as terminating before the create", func(t *testing.T) {
+		ns := namespaceObj("flytesnacks-development")
+		ns.Status.Phase = corev1.NamespaceTerminating
+		c := newMappedClient(t, true, ns)
+
+		err := c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil)
+		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		assert.ErrorContains(t, err, "is being deleted")
+		_, known := c.knownNamespaces.Load("flytesnacks-development")
+		assert.False(t, known)
+	})
+
+	t.Run("create refused because the namespace is terminating", func(t *testing.T) {
+		c := newMappedClientWithFuncs(t, true, interceptor.Funcs{
+			Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if _, ok := obj.(*executorv1.TaskAction); ok {
+					err := apierrors.NewForbidden(schema.GroupResource{Group: "flyte.org", Resource: "taskactions"}, obj.GetName(), errors.New("namespace is being terminated"))
+					err.ErrStatus.Details.Causes = []metav1.StatusCause{{Type: corev1.NamespaceTerminatingCause}}
+					return err
+				}
+				return cl.Create(ctx, obj, opts...)
+			},
+		})
+
+		err := c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil)
+		assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+		_, known := c.knownNamespaces.Load("flytesnacks-development")
+		assert.False(t, known, "a namespace refusing objects must be checked again next time")
+	})
+}
+
+// The informer is cluster-wide. TaskActions outside the namespaces this client places
+// actions in belong to another install and must not be recorded or notified.
+func TestHandleWatchEvent_IgnoresTaskActionsOfOtherInstalls(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true)
+	c.bufferSize = 10
+	c.subscribers = make(map[string]map[chan *ActionUpdate]struct{})
+	parent := "a0"
+	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
+	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
+		ta := runningTaskAction("c1")
+		ta.Namespace = key.Namespace
+		ta.Spec.ParentActionName = &parent
+		return ta, true, nil
+	}
+	event := func(namespace string) watch.Event {
+		ta := runningTaskAction("c1")
+		ta.Namespace = namespace
+		return watch.Event{Type: watch.Modified, Object: ta}
+	}
+
+	c.handleWatchEvent(ctx, event("other-install"))
+	assert.Empty(t, ch)
+
+	c.handleWatchEvent(ctx, event("p-d"))
+	assert.Len(t, ch, 1, "the mapped namespace for project p, domain d is this install's")
+	c.handleWatchEvent(ctx, event("flyte"))
+	assert.Len(t, ch, 2, "the default namespace is this install's")
 }

@@ -506,6 +506,11 @@ configuration:
   # project and domain, such as "{{ project }}-{{ domain }}" ({{ org }} is also supported), and is
   # not passed through tpl. Empty runs everything in kubernetes.namespace. Set createNamespaces
   # to false when namespaces are provisioned separately; runs mapped to a missing one then fail.
+  # A namespace Flyte creates is empty: add the service account, image pull secrets, quotas and
+  # RBAC its pods need yourself. Secrets from the Kubernetes secret manager are only injected into
+  # pods in its own namespace, so tasks in a mapped namespace need another secret manager or
+  # envVarsFromValues. Do not change the template while runs are active: their actions are only
+  # looked up in the namespace the current template renders and in the default one.
   namespaceMapping:
     template: ""
     createNamespaces: true

@@ -41,6 +41,17 @@ func TestMappedNamespace(t *testing.T) {
 		assert.Equal(t, "flytesnacks-development", got)
 	})
 
+	t.Run("empty org leaves no dangling dashes", func(t *testing.T) {
+		for _, template := range []string{"{{ org }}-{{ project }}-{{ domain }}", "{{ project }}-{{ org }}-{{ domain }}", "{{ project }}-{{ domain }}-{{ org }}"} {
+			got, err := MappedNamespace(template, "flyte", "", "flytesnacks", "development")
+			assert.NoError(t, err, template)
+			assert.Equal(t, "flytesnacks-development", got, template)
+		}
+		got, err := MappedNamespace("{{ org }}-{{ project }}-{{ domain }}", "flyte", "acme", "flytesnacks", "development")
+		assert.NoError(t, err)
+		assert.Equal(t, "acme-flytesnacks-development", got)
+	})
+
 	invalid := []struct {
 		name    string
 		project string
