@@ -3305,3 +3305,35 @@ func TestAbort_AlreadyAbortedRetriesTermination(t *testing.T) {
 		assert.Contains(t, svc.abortReconciler.queue.keys, "p/d/raborted12/child")
 	})
 }
+
+func TestFetchTaskSpecByID_NotFound(t *testing.T) {
+	taskRepo := &repoMocks.TaskRepo{}
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("%w: key", interfaces.ErrTaskNotFound))
+
+	_, err := fetchTaskSpecByID(context.Background(), taskRepo, &task.TaskIdentifier{Name: "missing"})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+func TestValidateProjectExists_KeepsInvalidArgument(t *testing.T) {
+	pc := projectMocks.NewProjectServiceClient(t)
+	pc.EXPECT().GetProject(mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeInvalidArgument, errors.New("id is required")))
+
+	err := validateProjectExists(context.Background(), pc, "")
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestDeployTrigger_RevisionConflictIsAborted(t *testing.T) {
+	triggerRepo := &repoMocks.TriggerRepo{}
+	triggerRepo.On("SaveTrigger", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, interfaces.ErrTriggerRevisionConflict)
+	repo := &repoMocks.Repository{}
+	repo.On("TriggerRepo").Return(triggerRepo)
+
+	_, err := NewTriggerService(repo).DeployTrigger(context.Background(), connect.NewRequest(&triggerpb.DeployTriggerRequest{
+		Name:     &common.TriggerName{Project: "p", Domain: "d", TaskName: "t", Name: "n"},
+		Revision: 1,
+	}))
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+}
