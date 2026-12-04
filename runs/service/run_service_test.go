@@ -1779,6 +1779,29 @@ func TestCreateRun_RejectsInvalidPodTemplateName(t *testing.T) {
 	assert.ErrorContains(t, err, "pod template name")
 }
 
+func TestCreateRun_RejectsMissingTask(t *testing.T) {
+	svc := &RunService{projectClient: newMockProjectClientAlwaysOK(t)}
+
+	for name, nilTaskSpec := range map[string]bool{"no task": false, "nil task spec": true} {
+		t.Run(name, func(t *testing.T) {
+			req := &workflow.CreateRunRequest{
+				Id: &workflow.CreateRunRequest_RunId{
+					RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rq-123"},
+				},
+				InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
+			}
+			if nilTaskSpec {
+				req.Task = &workflow.CreateRunRequest_TaskSpec{}
+			}
+
+			_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.ErrorContains(t, err, "task is required")
+		})
+	}
+}
+
 func TestCreateRun_PreservesInputContextAndRawDataPath(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{}
 	taskRepo := &repoMocks.TaskRepo{}
