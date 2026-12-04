@@ -2,8 +2,11 @@ package otelutils
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/jaeger" // nolint:staticcheck
@@ -134,19 +137,57 @@ func RegisterProvidersWithContext(ctx context.Context, serviceName string, confi
 }
 
 func newTelemetryResource(serviceName string) *resource.Resource {
+	return newTelemetryResourceFrom(resource.Default().Attributes(), serviceName, processInstanceID)
+}
+
+var (
+	instanceIDOnce sync.Once
+	instanceID     string
+)
+
+// processInstanceID returns an id that is unique to this process and stable for its
+// lifetime. The OTel SDK does not set service.instance.id by itself.
+func processInstanceID() string {
+	instanceIDOnce.Do(func() {
+		b := make([]byte, 16)
+		if _, err := rand.Read(b); err != nil {
+			// Fall back to something that still differs between pods on different hosts.
+			host, _ := os.Hostname()
+			instanceID = fmt.Sprintf("%s-%d", host, os.Getpid())
+			return
+		}
+		instanceID = hex.EncodeToString(b)
+	})
+	return instanceID
+}
+
+func newTelemetryResourceFrom(defaultAttrs []attribute.KeyValue, serviceName string, newInstanceID func() string) *resource.Resource {
 	// Carry over the attributes from resource.Default() (telemetry.sdk.*,
 	// OTEL_RESOURCE_ATTRIBUTES / OTEL_SERVICE_NAME env vars, host info) but
 	// stamp them with semconv.SchemaURL instead of calling resource.Merge.
 	// Merge panics when the two sides declare different schema URLs, which
 	// happens whenever the installed otel/sdk's internal semconv version
 	// drifts apart from the semconv version imported above.
-	defaultAttrs := resource.Default().Attributes()
-	attrs := make([]attribute.KeyValue, 0, len(defaultAttrs)+2)
+	attrs := make([]attribute.KeyValue, 0, len(defaultAttrs)+3)
 	attrs = append(attrs, defaultAttrs...)
 	attrs = append(attrs,
 		semconv.ServiceNameKey.String(serviceName),
 		semconv.ServiceVersionKey.String(version.Version),
 	)
+	// Replicas of one service share service.name, so without service.instance.id
+	// their metrics have the same identity and a Prometheus exporter keeps one series
+	// per name, written by whichever replica reported last. An id set in
+	// OTEL_RESOURCE_ATTRIBUTES (for example the pod name) is kept.
+	hasInstanceID := false
+	for _, kv := range defaultAttrs {
+		if kv.Key == semconv.ServiceInstanceIDKey {
+			hasInstanceID = true
+			break
+		}
+	}
+	if !hasInstanceID {
+		attrs = append(attrs, semconv.ServiceInstanceIDKey.String(newInstanceID()))
+	}
 	return resource.NewWithAttributes(semconv.SchemaURL, attrs...)
 }
 

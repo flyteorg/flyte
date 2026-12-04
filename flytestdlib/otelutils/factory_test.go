@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 )
 
 func TestRegisterTracerProviderWithContext(t *testing.T) {
@@ -69,4 +71,50 @@ func TestRegisterProvidersWithContextReusesProviders(t *testing.T) {
 	assert.NoError(t, RegisterProvidersWithContext(ctx, serviceName, &cfg))
 	assert.Same(t, tp, GetTracerProvider(serviceName))
 	assert.Same(t, mp, GetMeterProvider(serviceName))
+}
+
+func instanceIDOf(attrs []attribute.KeyValue) (string, bool) {
+	for _, kv := range attrs {
+		if kv.Key == semconv.ServiceInstanceIDKey {
+			return kv.Value.AsString(), true
+		}
+	}
+	return "", false
+}
+
+// Two replicas of one service share service.name, so the resource is the only thing
+// that tells their metrics apart.
+func TestTelemetryResourceCarriesAnInstanceID(t *testing.T) {
+	a := newTelemetryResourceFrom(nil, "actions-service", func() string { return "a" })
+	b := newTelemetryResourceFrom(nil, "actions-service", func() string { return "b" })
+	idA, okA := instanceIDOf(a.Attributes())
+	idB, okB := instanceIDOf(b.Attributes())
+	assert.True(t, okA)
+	assert.True(t, okB)
+	assert.NotEqual(t, idA, idB)
+	assert.False(t, a.Equal(b))
+}
+
+func TestTelemetryResourceKeepsAnInstanceIDFromTheEnvironment(t *testing.T) {
+	fromEnv := []attribute.KeyValue{semconv.ServiceInstanceIDKey.String("actions-0")}
+	r := newTelemetryResourceFrom(fromEnv, "actions-service", func() string { return "generated" })
+	id, ok := instanceIDOf(r.Attributes())
+	assert.True(t, ok)
+	assert.Equal(t, "actions-0", id)
+	count := 0
+	for _, kv := range r.Attributes() {
+		if kv.Key == semconv.ServiceInstanceIDKey {
+			count++
+		}
+	}
+	assert.Equal(t, 1, count)
+}
+
+func TestProcessInstanceIDIsStableAndNotEmpty(t *testing.T) {
+	first := processInstanceID()
+	assert.NotEmpty(t, first)
+	assert.Equal(t, first, processInstanceID())
+	id, ok := instanceIDOf(newTelemetryResource("actions-service").Attributes())
+	assert.True(t, ok)
+	assert.Equal(t, first, id)
 }
