@@ -303,6 +303,9 @@ func (s *RunService) CreateRun(
 		}
 		triggerKickoffArg = triggerDetails.GetAutomationSpec().GetSchedule().GetKickoffTimeInputArg()
 	}
+	if taskSpec == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("task is required: set task_id, task_spec or trigger_name"))
+	}
 
 	if runSpec == nil {
 		runSpec = &task.RunSpec{}
