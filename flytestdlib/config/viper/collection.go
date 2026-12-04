@@ -29,10 +29,11 @@ type Viper interface {
 
 // A proxy object for a collection of Viper instances.
 type CollectionProxy struct {
-	underlying   []Viper
-	pflags       *pflag.FlagSet
-	envVars      [][]string
-	automaticEnv bool
+	underlying     []Viper
+	pflags         *pflag.FlagSet
+	envVars        [][]string
+	automaticEnv   bool
+	onConfigChange func(in fsnotify.Event)
 }
 
 func (c *CollectionProxy) BindPFlags(flags *pflag.FlagSet) error {
@@ -78,16 +79,15 @@ func (c CollectionProxy) ReadInConfig() error {
 	return err.ErrorOrDefault()
 }
 
-func (c CollectionProxy) OnConfigChange(run func(in fsnotify.Event)) {
-	for _, v := range c.underlying {
-		v.OnConfigChange(run)
-	}
+// OnConfigChange sets the callback fired (once per file system event) when any of the watched config files change.
+func (c *CollectionProxy) OnConfigChange(run func(in fsnotify.Event)) {
+	c.onConfigChange = run
 }
 
-func (c CollectionProxy) WatchConfig() {
-	for _, v := range c.underlying {
-		v.WatchConfig()
-	}
+// WatchConfig watches all underlying config files using a single shared file watcher, rather than calling WatchConfig
+// on each underlying viper (which creates one watcher, and thus one inotify instance, per config file).
+func (c *CollectionProxy) WatchConfig() {
+	c.watchConfigFiles()
 }
 
 func (c CollectionProxy) AllSettings() map[string]interface{} {
