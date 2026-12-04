@@ -68,7 +68,7 @@ func TestNotifyRunService_DeduplicateRecordAction(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-1")
@@ -97,7 +97,7 @@ func TestNotifyRunService_FailedRecordAllowsRetry(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-2")
@@ -129,7 +129,7 @@ func TestNotifyRunService_UpdateActionStatusIncludesAttemptsAndCacheStatus(t *te
 	c := &ActionsClient{
 		recordedFilter: testFilter(),
 		runClient:      mockClient,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-4")
@@ -177,7 +177,7 @@ func TestNotifyRunService_RejectedStatusUpdateSkipsTerminalLabel(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: testFilter(),
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 		k8sClient: fake.NewClientBuilder().
 			WithScheme(scheme).
 			WithObjects(ta.DeepCopy()).
@@ -702,7 +702,7 @@ func TestNotifyRunService_SkipsTerminalAddedEventsOnlyWhenInBloomFilter(t *testi
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Create a terminal TaskAction CRD (SUCCEEDED)
@@ -757,7 +757,7 @@ func TestNotifyRunService_ProcessesNonTerminalAddedEvents(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Create a non-terminal TaskAction CRD (QUEUED)
@@ -804,7 +804,7 @@ func TestNotifyRunService_DuplicateAddedSkipsRecordAction(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-dup")
@@ -834,7 +834,7 @@ func TestNotifyRunService_TerminalDuplicateRepairsTimestamps(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-terminal-dup")
@@ -862,7 +862,7 @@ func TestNotifyRunService_RootActionAddedDoesNotPromoteParent(t *testing.T) {
 	c := &ActionsClient{
 		recordedFilter: testFilter(),
 		runClient:      mockClient,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Root action has no parent
@@ -991,7 +991,7 @@ func TestHandleWatchEvent_CoalescedReadsLatestPhase(t *testing.T) {
 	c := &ActionsClient{
 		runClient:         mockClient,
 		recordedFilter:    filter,
-		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:       make(map[string]map[chan *ActionUpdate]*subscription),
 		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "a3"}.String(): {}}, // an event for a3 is already dispatched
 	}
 	// The executor advanced the CRD to SUCCEEDED before the worker ran.
@@ -1028,7 +1028,7 @@ func TestHandleWatchEvent_CreateThenDeleteStillRecords(t *testing.T) {
 	c := &ActionsClient{
 		runClient:         mockClient,
 		recordedFilter:    filter,
-		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:       make(map[string]map[chan *ActionUpdate]*subscription),
 		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "d1"}.String(): {}},
 	}
 	// The CR was deleted before the worker reached the coalesced ADDED, so the cache
@@ -1069,7 +1069,7 @@ func TestHandleWatchEvent_DeleteAfterRecordDoesNotDoubleRecord(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	// Pre-mark the action as already recorded (normal ADDED/MODIFIED lifecycle).
 	c.recordedFilter.Add(ctx, recordedFilterKey(runningTaskAction("d2")))
@@ -1099,7 +1099,7 @@ func TestHandleWatchEvent_LabelledDeleteOnlyRemovesFilterEntry(t *testing.T) {
 		runClient:      mockClient,
 		recordedFilter: filter,
 		bufferSize:     10,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Deleted, Object: ta})
@@ -1120,7 +1120,7 @@ func TestHandleWatchEvent_LabelledLatestStillNotifiesSubscribers(t *testing.T) {
 		runClient:      mockClient,
 		recordedFilter: testFilter(),
 		bufferSize:     10,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	parent := "a0"
 	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
@@ -1133,12 +1133,8 @@ func TestHandleWatchEvent_LabelledLatestStillNotifiesSubscribers(t *testing.T) {
 
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Modified, Object: runningTaskAction("c1")})
 
-	select {
-	case got := <-ch:
-		assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, got.Phase)
-	default:
-		t.Fatal("subscriber did not receive the labelled terminal update")
-	}
+	got := receive(t, ch)
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, got.Phase)
 	mockClient.AssertNotCalled(t, "RecordAction")
 	mockClient.AssertNotCalled(t, "UpdateActionStatus")
 }
