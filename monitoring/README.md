@@ -24,6 +24,24 @@ Metrics only reach Prometheus if flyte2 exports them, so the deployment needs an
 `otel` config section pointing at a collector, and the collector's Prometheus
 exporter needs to be scraped.
 
+## Actions service metrics
+
+The actions service exports three gauges for its `WatchForUpdates` subscriptions,
+the long-lived streams a client opens to follow one parent action's children. Each
+replica reports its own, so a fleet-wide sum is the number of open watches in the
+deployment and a per-instance `max` shows a replica carrying more than its share.
+
+| metric | meaning |
+| --- | --- |
+| `actions.watch.subscriptions` | open `WatchForUpdates` streams on this replica |
+| `actions.watch.parents` | watched `(run, parent action)` keys, meaning parents with at least one open stream |
+| `actions.watch.subscriptions.max_subscriptions_per_parent` | most streams on a single `(run, parent action)` key |
+
+A stream that ends with an error leaves the count the same way a clean finish
+does, because `WatchForUpdates` defers its `Unsubscribe`. There is no cap on
+streams overall or per parent: the gauges report load, and a parent whose count
+keeps climbing is a client that opened a watch it never closed.
+
 ## Using it
 
 **Devbox** — bundled, nothing to do:
