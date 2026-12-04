@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	appconfig "github.com/flyteorg/flyte/v2/app/config"
 	"github.com/flyteorg/flyte/v2/app/internal/config"
 	pluginserrors "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
@@ -93,6 +95,19 @@ func testApp(project, domain, name, image string) *flyteapp.App {
 			},
 		},
 	}
+}
+
+func TestDeploy_DefaultConfigCapsTimeoutAtKnativeDefaultMax(t *testing.T) {
+	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
+	c := NewAppK8sClient(fc, nil, AppNamespace, appconfig.GetInternalAppConfig())
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.Timeouts = &flyteapp.TimeoutConfig{RequestTimeout: durationpb.New(20 * time.Minute)}
+
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, int64(600), *ksvc.Spec.Template.Spec.TimeoutSeconds)
 }
 
 func TestDeploy_Create(t *testing.T) {
