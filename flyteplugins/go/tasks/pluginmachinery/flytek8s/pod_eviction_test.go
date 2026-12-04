@@ -42,6 +42,16 @@ func TestDemystifyFailureEviction(t *testing.T) {
 		// Kubernetes 1.36 words the clause this way when resources are set at pod level.
 		nodeLowPodOverRequest = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
 			"Pod task-pod was using 6Gi, request is 1Gi, has larger consumption of memory. "
+		// The kubelet writes the pod-level clause whatever the usage, so a pod within its request
+		// carries it too.
+		nodeLowPodUnderRequest = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
+			"Pod task-pod was using 600Mi, request is 1Gi, has larger consumption of memory. "
+		nodeLowPodAtRequest = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
+			"Pod task-pod was using 1024Mi, request is 1Gi, has larger consumption of memory. "
+		// A pod within its pod-level request whose container is above its own.
+		nodeLowPodUnderContainerOver = "The node was low on resource: memory. Threshold quantity: 100Mi, available: 60Mi. " +
+			"Pod task-pod was using 600Mi, request is 1Gi, has larger consumption of memory. " +
+			"Container primary was using 600Mi, request is 100Mi, has larger consumption of memory. "
 		// The eviction manager's own sentence, and the same as the kubelet reports it on the pod.
 		nodeRejectedBare = "The node had condition: [DiskPressure]. "
 		nodeRejected     = "Pod was rejected: " + nodeRejectedBare
@@ -100,6 +110,61 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			status: v1.PodStatus{
 				Reason: "Evicted", Message: nodeLowPodOverRequest,
 				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodOverRequest)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_USER,
+			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+		},
+		{
+			name: "node pressure, the pod under its pod-level request",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowPodUnderRequest,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodUnderRequest)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name: "node pressure, the pod under its pod-level request, without the disruption condition",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowPodUnderRequest,
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			// Only the condition carries the kubelet's sentence.
+			name: "node pressure, the pod under its pod-level request, reported on the condition",
+			status: v1.PodStatus{
+				Reason:            "Evicted",
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodUnderRequest)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name: "node pressure, the pod exactly at its pod-level request",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowPodAtRequest,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodAtRequest)},
+				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
+			},
+			wantCode:     NodePressureEviction,
+			wantKind:     core.ExecutionError_SYSTEM,
+			wantCategory: core.ExecutionError_CATEGORY_UNSPECIFIED,
+		},
+		{
+			name: "node pressure, the pod under its pod-level request but a container over its own",
+			status: v1.PodStatus{
+				Reason: "Evicted", Message: nodeLowPodUnderContainerOver,
+				Conditions:        []v1.PodCondition{terminationByKubelet(nodeLowPodUnderContainerOver)},
 				ContainerStatuses: []v1.ContainerStatus{sigkilledContainer("primary")},
 			},
 			wantCode:     NodePressureEviction,
