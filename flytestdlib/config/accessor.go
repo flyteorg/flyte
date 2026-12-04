@@ -58,4 +58,8 @@ type Options struct {
 
 	// Defines the root section to use with the accessor.
 	RootSection Section
+
+	// Disables watching config files for changes. Short-lived (one-shot) commands should set this to avoid creating a
+	// file watcher, which consumes an inotify instance on Linux, that they never use.
+	DisableConfigWatch bool
 }

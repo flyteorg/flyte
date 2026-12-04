@@ -39,8 +39,10 @@ var (
 type viperAccessor struct {
 	// Determines whether parsing config should fail if it contains un-registered sections.
 	strictMode bool
-	viper      *CollectionProxy
-	rootConfig config.Section
+	// Determines whether config files should be watched for changes.
+	disableConfigWatch bool
+	viper              *CollectionProxy
+	rootConfig         config.Section
 	// Ensures we initialize the file Watcher once.
 	watcherInitializer *sync.Once
 	existingFlagKeys   sets.String
@@ -151,7 +153,7 @@ func (v viperAccessor) updateConfig(ctx context.Context, r config.Section) error
 		return err
 	}
 
-	if shouldWatchChanges {
+	if shouldWatchChanges && !v.disableConfigWatch {
 		v.watcherInitializer.Do(func() {
 			// Watch config files to pick up on file changes without requiring a full application restart.
 			// This call must occur after *all* config paths have been added.
@@ -571,6 +573,7 @@ func newAccessor(opts config.Options) *viperAccessor {
 
 	return &viperAccessor{
 		strictMode:         opts.StrictMode,
+		disableConfigWatch: opts.DisableConfigWatch,
 		rootConfig:         r,
 		viper:              &CollectionProxy{underlying: vipers},
 		watcherInitializer: &sync.Once{},

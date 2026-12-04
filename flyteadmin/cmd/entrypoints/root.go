@@ -19,6 +19,8 @@ var (
 	cfgFile        string
 	kubeMasterURL  string
 	configAccessor = viper.NewAccessor(config.Options{})
+	// newConfigAccessor builds the accessor used by initConfig. Overridable in tests.
+	newConfigAccessor = viper.NewAccessor
 )
 
 // RootCmd represents the base command when called without any subcommands
@@ -38,8 +40,22 @@ Or over HTTP 1.1 with curl:
     curl -X POST http://localhost:8088/api/v1/projects'
 `,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		return initConfig(cmd.Flags())
+		return initConfig(cmd.Flags(), isOneShotCommand(cmd))
 	},
+}
+
+// oneShotAnnotation marks short-lived commands (and all their subcommands) that should not watch config files for
+// changes. Each file watcher consumes an inotify instance, which is a limited per-user resource on the node.
+const oneShotAnnotation = "flyteadmin/one-shot"
+
+func isOneShotCommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c.Annotations[oneShotAnnotation] == "true" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Execute adds all child commands to the root command sets flags appropriately.
@@ -73,10 +89,11 @@ func init() {
 	}
 }
 
-func initConfig(flags *pflag.FlagSet) error {
-	configAccessor = viper.NewAccessor(config.Options{
-		SearchPaths: []string{cfgFile, ".", "/etc/flyte/config", "$GOPATH/src/github.com/flyteorg/flyte/flyteadmin"},
-		StrictMode:  false,
+func initConfig(flags *pflag.FlagSet, disableConfigWatch bool) error {
+	configAccessor = newConfigAccessor(config.Options{
+		SearchPaths:        []string{cfgFile, ".", "/etc/flyte/config", "$GOPATH/src/github.com/flyteorg/flyte/flyteadmin"},
+		StrictMode:         false,
+		DisableConfigWatch: disableConfigWatch,
 	})
 
 	logger.Infof(context.TODO(), "Using config file: %v", configAccessor.ConfigFilesUsed())
