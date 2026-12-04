@@ -395,8 +395,8 @@ github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.1 h1:lLciCHRPNkuoNEuVu
 github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.1/go.mod h1:RO4phwYuo8ZRXpFXieQlT31m9m7NKoB515a6heFak50=
 github.com/redis/go-redis/extra/redisotel/v9 v9.24.1 h1:A8/7LeTWMFhO9G+0YXnSUQP9Y3qY2msLn6zik5Go6u0=
 github.com/redis/go-redis/extra/redisotel/v9 v9.24.1/go.mod h1:+hDJ5nYhposNFwubkcEeTM5jT7MqfcCLRJunsm+HWA8=
-github.com/redis/go-redis/extra/redisprometheus/v9 v9.23.0 h1:CmyhTsNbG1SpF3ECWIY27hPT6VXghWphO7xLPxqkSv8=
-github.com/redis/go-redis/extra/redisprometheus/v9 v9.23.0/go.mod h1:aeYwZ9++CPOjmbGY6Mc3fTWCerm9E5j3oRxDwWGE9WA=
+github.com/redis/go-redis/extra/redisprometheus/v9 v9.24.1 h1:d5PQFkq1YKblISGj221Dgyteci4RfWhLbJwTzBRkyLE=
+github.com/redis/go-redis/extra/redisprometheus/v9 v9.24.1/go.mod h1:IjZk0h1QrklqtFYtIaJ6S4F8AajI3QwnPJnmdTD6Kac=
 github.com/redis/go-redis/v9 v9.24.1 h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0=
 github.com/redis/go-redis/v9 v9.24.1/go.mod h1:ted97kpLnB4S2KJkTkw+7GzRjgkFnU909IIrksu+ut4=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
