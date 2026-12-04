@@ -3,8 +3,7 @@ package k8s
 import "sync"
 
 // subscription delivers child updates to one WatchForUpdates stream without dropping any.
-// The SDK informer never re-lists, so a dropped terminal update hangs the parent
-// (https://github.com/flyteorg/flyte/issues/8104).
+// The SDK informer never re-lists, so a dropped terminal update hangs the parent.
 type subscription struct {
 	// out is the channel returned by Subscribe. Only pump sends on it.
 	out chan *ActionUpdate
