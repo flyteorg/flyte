@@ -46,9 +46,10 @@ const (
 	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
 	ConditionTypeSucceeded TaskActionConditionType = "Succeeded"
 
-	// ConditionTypeFailed indicates whether the TaskAction has failed.
-	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
+	// ConditionTypeFailed is terminal; pending cleanup does not change the failure.
 	ConditionTypeFailed TaskActionConditionType = "Failed"
+
+	ConditionTypeCleanupPending TaskActionConditionType = "CleanupPending"
 )
 
 // Condition reason constants
@@ -164,6 +165,11 @@ type TaskActionSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
 	CacheKey string `json:"cacheKey,omitempty"`
+
+	// OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+	// task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+	// +optional
+	OverwriteCache bool `json:"overwriteCache,omitempty"`
 
 	// TaskType identifies which plugin handles this task (e.g. "container", "spark", "ray").
 	// Empty for conditions; the reconciler validates presence for tasks.
