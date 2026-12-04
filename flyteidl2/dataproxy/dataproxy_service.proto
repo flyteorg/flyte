@@ -44,21 +44,25 @@ service DataProxyService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  // GetCloudCredentials vends short-lived, prefix-scoped object-store credentials
-  // for one resource inside the caller's project/domain.
+  // GetStorageCredentials vends short-lived object-store credentials for one
+  // resource, never for a path.
   //
   // This is the capability form of CreateUploadLocation. A signed URL is a
   // capability for ONE object with conditions attached; these credentials are a
-  // capability over a PREFIX, for as long as they last. Which to use is a
-  // per-call-site choice and both are supported:
+  // capability over the resource's prefixes, for as long as they last. Which to
+  // use is a per-call-site choice and both are supported:
   //
-  //   * Credentials when a client touches many objects it discovers as it goes
-  //     -- a mounted Volume reads and writes thousands of chunk keys, so a
-  //     signed URL per object is not a workable shape.
+  //   * Credentials when a client touches many objects it discovers as it goes:
+  //     a mounted Volume reads and writes thousands of chunk keys, and a task
+  //     reads and writes its run's data through a cloud SDK.
   //   * A signed URL when the platform must constrain the write (it binds
   //     content_md5, which credentials cannot), or when the consumer is a
   //     browser with no cloud SDK (see CreateDownloadLink).
-  rpc GetCloudCredentials(GetCloudCredentialsRequest) returns (GetCloudCredentialsResponse) {}
+  rpc GetStorageCredentials(GetStorageCredentialsRequest) returns (GetStorageCredentialsResponse) {}
+
+  // GetRegistryCredentials vends a short-lived docker login for a container
+  // registry the organization owns.
+  rpc GetRegistryCredentials(GetRegistryCredentialsRequest) returns (GetRegistryCredentialsResponse) {}
 }
 
 // CredentialAccess is what the caller intends to do with the data. The verbs
@@ -71,60 +75,39 @@ enum CredentialAccess {
   CREDENTIAL_ACCESS_READ_WRITE = 2;
 }
 
-// CredentialKind says what shape the returned credentials are, because that is
-// not the same across clouds. A client that cannot use a given kind must fail
-// rather than assume: an Azure SAS put into an AWS key field would be used to
-// sign a request with an empty secret.
-enum CredentialKind {
-  CREDENTIAL_KIND_UNSPECIFIED = 0;
-  // An AWS SigV4 triple: access key, secret and session token.
-  CREDENTIAL_KIND_AWS_SIGV4 = 1;
-  // A GCP OAuth2 access token, downscoped with a Credential Access Boundary,
-  // in session_token.
-  CREDENTIAL_KIND_GCP_ACCESS_TOKEN = 2;
-  // An Azure user-delegation SAS query string in session_token.
-  CREDENTIAL_KIND_AZURE_SAS = 3;
-  // A Microsoft Entra ID access token for Azure Storage, in session_token. It
-  // carries every storage role of the identity it was issued to: granted_prefixes
-  // says what the server intends, not a limit the store enforces.
-  CREDENTIAL_KIND_AZURE_ACCESS_TOKEN = 4;
-  // A container registry login, in registry_login: the docker username and
-  // password for the requested host.
-  CREDENTIAL_KIND_REGISTRY_LOGIN = 5;
-}
-
-// ProjectDataArea names the project/domain's own data area -- the same place
+// ProjectDataArea names the project/domain's own data area: the same place
 // CreateUploadLocation writes to. A marker message rather than a bare bool so
 // it can grow a field without a breaking change.
 message ProjectDataArea {}
 
-// MetadataStore names the store a run's data lives in -- its metadata (the
-// inputs and outputs it records) and its raw data -- by the run, never by path. Which store that is (a
-// store the organization brought for its runs, or the deployment's) and where in
-// it the run's data sits are the server's to resolve from what it recorded when
-// the run was created; the caller only says which run.
+// MetadataStore names the store a run's data lives in (its metadata, meaning
+// the inputs and outputs it records, and its raw data) by the run, never by
+// path. Which store that is (a store the organization brought for its runs, or
+// the deployment's) and where in it the run's data sits are the server's to
+// resolve from what it recorded when the run was created; the caller only says
+// which run.
 //
 // The grant reaches the run's metadata prefix and its raw data prefix, each of
-// which the server checks ends in the run's own <org>/<project>/<domain>/<run>
-// namespace before granting it, so a run created with an overridden base
-// directory cannot be used to reach another run's data.
+// which the server checks ends in the run's own namespace (its project, domain
+// and run, under the layout the deployment writes) before granting it, so a run
+// created with an overridden base directory cannot be used to reach another
+// run's data. Each prefix that lives in a different bucket is its own
+// StorageGrant.
 //
 // Not included: inputs a client offloaded before creating the run. Those are
-// content-addressed and shared by every run with the same inputs, under
-// <org>/<project>/<domain>/offloaded-inputs/, so a run's grant cannot reach them
-// without reaching other runs' inputs; read them as before, through the URI the
-// run recorded.
+// content-addressed and shared by every run with the same inputs, so a run's
+// grant cannot reach them without reaching other runs' inputs; read them as
+// before, through the URI the run recorded.
 //
-// The response names one bucket. When a run's metadata and raw data are in
-// different buckets, the grant covers only the halves in that bucket, and
-// granted_prefixes lists which; the server fails when neither half is in a store
-// it serves.
+// With no run_name it names the whole store: every run in the request's
+// scope, or, for a request naming an organization instead of a scope, every
+// run of the organization. That is for the deployment's own components that
+// act for many runs (a worker that serves an organization's tasks), never for a
+// task: servers decide who may ask, and should refuse anyone else.
 //
-// With no run_name it names the whole store: every run in the request's scope,
-// or, for a request naming an organization instead of a scope, every run of
-// the organization. That is for the deployment's own components that act for
-// many runs (a worker that serves an organization's tasks), never for a task:
-// servers decide who may ask, and should refuse anyone else.
+// With run_name and action_name and READ_WRITE, the grant reads the whole run
+// (an action's inputs are earlier actions' outputs) and writes only that
+// action's metadata and the run's raw data.
 message MetadataStore {
   option (buf.validate.message).cel = {
     id: "metadata_store.action_needs_run"
@@ -133,38 +116,36 @@ message MetadataStore {
   };
 
   // +optional. Empty: the whole store (see above).
-  string run_name = 1;
+  string run_name = 1 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^([a-z0-9][a-z0-9-]*)?$"
+  }];
 
-  // +optional. Narrows the metadata prefix to this action's own data
-  // (<run metadata prefix>/<action_name>/). Raw data is not laid out by action
-  // and stays run-wide. Only with run_name.
-  string action_name = 2;
+  // +optional. Only with run_name (see above).
+  string action_name = 2 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^([a-z0-9][a-z0-9-]*)?$"
+  }];
 }
 
 // VolumeData names one Volume the way the platform names it, never by path.
 //
+// Chunks are shared across a Volume's family by design: a fork reuses its
+// ancestors' chunks, which is what removes duplicate data. So a grant reaches
+// the family's chunk prefix, which is wider than the one version asked for,
+// and the server must establish that the caller may read that family.
+//
+// The prefixes come from the family's chunk binding the platform recorded when
+// the family was first published (its chunk prefix and its owning
+// project/domain), never from a record the producing task wrote: a task-written
+// record could name another project's chunks. READ reaches the family's chunks
+// when the request's scope owns the family or the family was shared to it, plus
+// the version's metadata; READ_WRITE reaches only the scope's own version (a
+// writer creates keys in its own slice range).
+//
 // A locator would be the tempting field and is the wrong one: it is a path the
-// caller supplies, so accepting it means deciding whether this identity may
-// touch that path -- the path->resource->authorization mapping this request
-// exists to avoid. Worse, it cannot be rescued by validating that the locator
-// sits inside `scope`, because a Volume's chunks do NOT: they live at
-// `<bucket root>/<Format.Name>/chunks/...`, since JuiceFS discards any path in
-// the bucket URI. A locator "inside the scope" still yields a grant outside it.
-//
-// So the server resolves the identity below to the version's metadata object,
-// reads it, and takes BOTH halves from the record:
-//
-//   * the authorization subject -- `produced_by`, an ACTION, carrying
-//     org/project/domain. Authorizing an action is a question the platform
-//     already answers, and it must agree with `scope`.
-//   * the prefixes -- `chunk_prefix` (the format name) and `metadata_prefix`,
-//     as recorded. NOT derived from the volume's name: a fork keeps its
-//     ancestor's format name, so a name-derived prefix authenticates perfectly
-//     and then fails every chunk read.
-//
-// What this gives up on purpose: a caller holding only a locator cannot get
-// credentials. That is the confused-deputy case, and such a caller keeps
-// working the way it does today -- with its own object-store access.
+// caller supplies, and a Volume's chunks do not live under the volume's own
+// path, so a locator "inside the scope" can still name chunks outside it.
 message VolumeData {
   oneof identity {
     option (buf.validate.oneof).required = true;
@@ -175,158 +156,241 @@ message VolumeData {
 }
 
 // ActionOutput names the Volume a task execution returned. project/domain come
-// from the request's scope; this is the rest of what ActionRef records on every
-// published version, which is also how `flyte mount volume --run/--action` and
-// `flyte explore volume` already name one.
+// from the request's scope.
 message ActionOutput {
   // +required
-  string run_name = 1 [(buf.validate.field).string.min_len = 1];
+  string run_name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 63
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
 
   // +optional. Defaults to the run's root action.
-  string action_name = 2;
+  string action_name = 2 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^([a-z0-9][a-z0-9-]*)?$"
+  }];
 
   // +optional. With none, the action's outputs are searched for a Volume and
-  // then its inputs, as the CLI does.
-  string output_name = 3;
+  // then its inputs; the request fails when that finds more than one.
+  string output_name = 3 [(buf.validate.field).string.max_len = 256];
 }
 
-// ArtifactVersion names a Volume published to the artifact registry. The
-// handle a reader would normally type.
+// ArtifactVersion names a Volume published to the artifact registry.
 message ArtifactVersion {
   // +required
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 256
+  }];
 
   // +optional. Defaults to the artifact's latest version.
-  string version = 2;
+  string version = 2 [(buf.validate.field).string.max_len = 256];
 }
 
-// GetCloudCredentialsRequest asks for credentials for a resource, never for a
-// path.
+// GetStorageCredentialsRequest asks for credentials for a resource, never for
+// a path.
 //
 // "Credentials for s3://bucket/path" is the tempting shape and the wrong one:
 // the server would have to decide whether this identity may touch that path,
 // which means inventing a path->resource->authorization mapping and keeping it
 // correct forever. Keyed by a resource inside a scope, authorization is the
-// question the platform already answers, and the path is an OUTPUT.
-message GetCloudCredentialsRequest {
+// question the platform already answers, and the paths are an OUTPUT.
+//
+// Servers validate requests with protovalidate: the CEL rules here are not
+// checked by the generated Validate() methods.
+message GetStorageCredentialsRequest {
   option (buf.validate.message).cel = {
-    id: "get_cloud_credentials.scope_or_organization"
-    message: "exactly one of scope and organization must be set"
-    expression: "has(this.scope) != has(this.organization)"
-  };
-  option (buf.validate.message).cel = {
-    id: "get_cloud_credentials.organization_whole_store"
+    id: "get_storage_credentials.organization_whole_store"
     message: "organization is only for a metadata_store with no run_name"
     expression: "!has(this.organization) || (has(this.metadata_store) && this.metadata_store.run_name == '')"
   };
 
-  // The project/domain this is for: where authorization is answered. Exactly
-  // one of scope and organization is set.
-  //
-  // It is NOT, for every resource, a containment boundary. A ProjectDataArea's
-  // prefix is inside it. A Volume's chunk prefix is not and cannot be made so
-  // for an existing volume -- see VolumeData. What bounds a Volume grant
-  // instead is that the server has verified, from the version's own metadata,
-  // that the family was produced inside this scope: the grant reaches one
-  // family's chunk prefix and one metadata prefix, and nothing else in the
-  // store.
-  common.ProjectIdentifier scope = 1;
+  // Where authorization is answered. Exactly one.
+  oneof target {
+    option (buf.validate.oneof).required = true;
 
-  // The organization this is for, for a resource that is not inside one
-  // project: only a metadata_store with no run_name, the organization's whole
-  // store.
-  common.OrgIdentifier organization = 10;
+    // A project/domain. With a metadata_store and no run_name: every run in it.
+    common.ProjectIdentifier scope = 1;
 
-  // Which resource inside the scope.
+    // The organization's whole store: only a metadata_store with no run_name.
+    common.OrgIdentifier organization = 2;
+  }
+
+  // Which resource.
   oneof resource {
     option (buf.validate.oneof).required = true;
 
-    ProjectDataArea project_data = 2;
-    VolumeData volume = 3;
-    MetadataStore metadata_store = 7;
-    ImageRegistry image_registry = 8;
+    ProjectDataArea project_data = 3;
+    VolumeData volume = 4;
+    MetadataStore metadata_store = 5;
   }
 
-  reserved 9;
+  // +required.
+  CredentialAccess access = 6 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
 
-  // +optional. Unspecified reads as READ, which is the safe direction for a
-  // caller that forgot to say.
-  CredentialAccess access = 4;
-
-  // Narrowing WITHIN the resolved resource, relative to its prefix. Safe to
-  // accept from a client because narrowing cannot widen: a caller that needs
-  // one key says so and gets a session that can reach one key.
-  // +optional
-  repeated string subpaths = 5;
+  // +optional. Narrowing within the resource: subtree prefixes relative to each
+  // granted prefix. Each is literal segments with at most one trailing '/';
+  // empty, '.', '..' and wildcard segments are refused. Narrowing cannot widen,
+  // so a client may ask for it. A server refuses subpaths it cannot honor for
+  // the resource (the whole-store form, say) rather than ignoring them, since
+  // ignoring them widens the grant.
+  repeated string subpaths = 7 [(buf.validate.field).repeated = {
+    max_items: 32
+    items: {
+      string: {
+        min_len: 1
+        max_len: 512
+        pattern: "^([A-Za-z0-9_=+@,-][A-Za-z0-9_=+@,.-]*/)*[A-Za-z0-9_=+@,-][A-Za-z0-9_=+@,.-]*/?$"
+      }
+    }
+  }];
 
   // +optional. Clamped to the server's configured maximum; the default comes
   // from configuration.
-  google.protobuf.Duration duration = 6;
+  google.protobuf.Duration duration = 8 [(buf.validate.field).duration.gt = {seconds: 0}];
 }
 
-// GetCloudCredentialsResponse carries credentials. Every field but kind,
-// expiration, bucket_uri and granted_prefixes is a secret: do not log it.
-message GetCloudCredentialsResponse {
-  CredentialKind kind = 1;
+// GetStorageCredentialsResponse carries one grant per location the resource
+// spans: a run whose metadata and raw data are in different buckets, a
+// Volume's chunk family and its metadata, a deployment with a store per
+// project. Each grant has its own credentials.
+message GetStorageCredentialsResponse {
+  repeated StorageGrant grants = 1;
+}
 
-  string access_key_id = 2;
-  string secret_access_key = 3;
-  // The AWS session token, or -- for the other kinds -- the OAuth2 access
-  // token, the Entra ID access token or the SAS query string. Empty for an AWS
-  // key that is not a session (a store whose organization gave the deployment
-  // a long-lived key the server cannot exchange); expiration then says when to
-  // ask again.
-  string session_token = 4;
-
-  // When these stop working. A client that cannot parse this cannot refresh,
-  // so it is always set.
-  google.protobuf.Timestamp expiration = 5;
-
+// StorageGrant is credentials for one location. Only the credentials are
+// secret.
+message StorageGrant {
   // Where the data is, resolved, so the client works none of it out. For S3
   // this is region-qualified on purpose: a client given a bare bucket may ask
   // the store for its location, and a scoped session is not permitted that
   // call.
-  string bucket_uri = 6;
+  string bucket_uri = 1;
 
-  // The prefixes these credentials can actually reach, relative to the bucket.
-  //
-  // Plural because a Volume's are not one prefix and not derivable: its chunks
-  // sit under the format name at the bucket root while its metadata sits under
-  // the version prefix, and a fork shares its ancestor's format name.
-  //
-  // Read them rather than assuming them. For a Volume, READ reaches the whole
-  // FAMILY's chunk prefix, which is wider than the one version asked for and
-  // is inherent: a branch's reads require its ancestors' chunks, forks share
-  // one format name, and chunk keys are slice-id-derived rather than
-  // per-branch. READ_WRITE need not be that wide -- a writer only creates keys
-  // in its own slice-id range -- so the two accesses may return different
-  // prefixes for the same resource.
-  repeated string granted_prefixes = 7;
+  // The subtree prefixes these credentials reach, relative to the bucket, each
+  // ending in '/'. Read them rather than deriving them: a Volume's chunk prefix
+  // is not under the volume's own path.
+  repeated string prefixes = 2;
 
-  // The login for an image_registry request (kind REGISTRY_LOGIN). Secret.
-  RegistryLogin registry_login = 8;
+  // What these credentials allow on prefixes. A READ_WRITE request may come
+  // back as several grants of different access (a run read whole, an action
+  // written).
+  CredentialAccess access = 3;
+
+  // When these stop working, or with store_enforced false, when to ask again.
+  // Always set.
+  google.protobuf.Timestamp expiration = 4;
+
+  // Whether the store itself limits these credentials to prefixes and access.
+  // False when the deployment cannot narrow them: a long-lived key for a store
+  // with no way to issue narrower credentials, or a token that carries every
+  // storage role of its identity. Such a caller holds more than it asked for,
+  // until the credential itself is revoked; deployments should warn whoever
+  // configures such a store.
+  bool store_enforced = 5;
+
+  // The credentials, by kind. A client that cannot use the kind it gets must
+  // fail rather than guess.
+  oneof credentials {
+    // S3 and S3-compatible stores: SigV4.
+    AwsCredentials aws = 10;
+    // Google Cloud Storage: an OAuth2 access token, downscoped to the grant
+    // with a Credential Access Boundary.
+    GcpAccessToken gcp = 11;
+    // Azure Blob Storage: a user-delegation SAS scoped to the grant.
+    AzureSas azure_sas = 12;
+    // Azure Blob Storage: a Microsoft Entra ID access token (store_enforced
+    // false).
+    AzureAccessToken azure_token = 13;
+  }
+}
+
+// AwsCredentials is an AWS SigV4 credential.
+message AwsCredentials {
+  string access_key_id = 1;
+  string secret_access_key = 2 [debug_redact = true];
+  // Empty for a long-lived key (store_enforced false).
+  string session_token = 3 [debug_redact = true];
+}
+
+// GcpAccessToken is an OAuth2 access token for Google Cloud Storage.
+message GcpAccessToken {
+  string token = 1 [debug_redact = true];
+}
+
+// AzureSas is an Azure Storage SAS query string.
+message AzureSas {
+  string query = 1 [debug_redact = true];
+}
+
+// AzureAccessToken is a Microsoft Entra ID access token for Azure Storage.
+message AzureAccessToken {
+  string token = 1 [debug_redact = true];
+}
+
+// GetRegistryCredentialsRequest asks for a docker login for a registry the
+// organization owns.
+message GetRegistryCredentialsRequest {
+  // +required. Where authorization is answered.
+  common.ProjectIdentifier scope = 1 [(buf.validate.field).required = true];
+
+  // +required.
+  ImageRegistry registry = 2 [(buf.validate.field).required = true];
+
+  // +required. READ pulls and cannot push; READ_WRITE also pushes.
+  CredentialAccess access = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+
+  // +optional. Clamped to the server's configured maximum.
+  google.protobuf.Duration duration = 4 [(buf.validate.field).duration.gt = {seconds: 0}];
 }
 
 // ImageRegistry is a container registry the organization owns (Google
-// Artifact Registry, Amazon ECR or Azure Container Registry), reached with the
-// identity the organization's registry trusts the control plane as, so that
-// building an image can pull its base, or push the result, with no long-lived
-// registry secret. READ pulls; READ_WRITE also pushes. What the login may do
-// beyond that is the organization's registry permissions, not the server's.
+// Artifact Registry, Amazon ECR or Azure Container Registry), reached with an
+// identity the organization's registry trusts, so that a client can pull, or
+// push, with no long-lived registry secret.
 message ImageRegistry {
-  // The registry host, as an image reference names it:
-  // us-docker.pkg.dev, 123456789012.dkr.ecr.us-east-2.amazonaws.com or
-  // example.azurecr.io.
-  // +required
-  string host = 1 [(buf.validate.field).string.min_len = 1];
+  // +required. The host as an image reference names it, with no scheme, path
+  // or userinfo: us-docker.pkg.dev, 123456789012.dkr.ecr.us-east-2.amazonaws.com
+  // or example.azurecr.io.
+  string host = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 253
+    pattern: "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"
+  }];
+
+  // +optional. A repository on the host, for registries that put all of an
+  // organization's repositories on one host, so a server can scope the login
+  // to it.
+  string repository = 2 [(buf.validate.field).string = {
+    max_len: 256
+    pattern: "^([a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)*)?$"
+  }];
 }
 
-// RegistryLogin is what docker login takes for a registry.
+// GetRegistryCredentialsResponse carries a docker login.
+message GetRegistryCredentialsResponse {
+  RegistryLogin login = 1;
+
+  // When the login stops working. Always set.
+  google.protobuf.Timestamp expiration = 2;
+}
+
+// RegistryLogin is what docker login takes. A READ login cannot push, and no
+// login carries permissions outside the registry: a server that cannot issue
+// such a login refuses rather than issuing a broader one (an organization can
+// configure a separate pull-only identity to avoid the refusal).
 message RegistryLogin {
   // The registry host the login is for.
   string host = 1;
   string username = 2;
-  string password = 3;
+  string password = 3 [debug_redact = true];
 }
 
 // CreateUploadLocationRequest specifies the request for the CreateUploadLocation API.

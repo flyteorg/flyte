@@ -40,10 +40,15 @@ class DataProxyServiceStub(object):
                 request_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest.SerializeToString,
                 response_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse.FromString,
                 )
-        self.GetCloudCredentials = channel.unary_unary(
-                '/flyteidl2.dataproxy.DataProxyService/GetCloudCredentials',
-                request_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsRequest.SerializeToString,
-                response_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsResponse.FromString,
+        self.GetStorageCredentials = channel.unary_unary(
+                '/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials',
+                request_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest.SerializeToString,
+                response_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse.FromString,
+                )
+        self.GetRegistryCredentials = channel.unary_unary(
+                '/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials',
+                request_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest.SerializeToString,
+                response_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse.FromString,
                 )
 
 
@@ -85,21 +90,29 @@ class DataProxyServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def GetCloudCredentials(self, request, context):
-        """GetCloudCredentials vends short-lived, prefix-scoped object-store credentials
-        for one resource inside the caller's project/domain.
+    def GetStorageCredentials(self, request, context):
+        """GetStorageCredentials vends short-lived object-store credentials for one
+        resource, never for a path.
 
         This is the capability form of CreateUploadLocation. A signed URL is a
         capability for ONE object with conditions attached; these credentials are a
-        capability over a PREFIX, for as long as they last. Which to use is a
-        per-call-site choice and both are supported:
+        capability over the resource's prefixes, for as long as they last. Which to
+        use is a per-call-site choice and both are supported:
 
-        * Credentials when a client touches many objects it discovers as it goes
-        -- a mounted Volume reads and writes thousands of chunk keys, so a
-        signed URL per object is not a workable shape.
+        * Credentials when a client touches many objects it discovers as it goes:
+        a mounted Volume reads and writes thousands of chunk keys, and a task
+        reads and writes its run's data through a cloud SDK.
         * A signed URL when the platform must constrain the write (it binds
         content_md5, which credentials cannot), or when the consumer is a
         browser with no cloud SDK (see CreateDownloadLink).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetRegistryCredentials(self, request, context):
+        """GetRegistryCredentials vends a short-lived docker login for a container
+        registry the organization owns.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -133,10 +146,15 @@ def add_DataProxyServiceServicer_to_server(servicer, server):
                     request_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest.FromString,
                     response_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse.SerializeToString,
             ),
-            'GetCloudCredentials': grpc.unary_unary_rpc_method_handler(
-                    servicer.GetCloudCredentials,
-                    request_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsRequest.FromString,
-                    response_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsResponse.SerializeToString,
+            'GetStorageCredentials': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetStorageCredentials,
+                    request_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest.FromString,
+                    response_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse.SerializeToString,
+            ),
+            'GetRegistryCredentials': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetRegistryCredentials,
+                    request_deserializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest.FromString,
+                    response_serializer=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -235,7 +253,7 @@ class DataProxyService(object):
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
 
     @staticmethod
-    def GetCloudCredentials(request,
+    def GetStorageCredentials(request,
             target,
             options=(),
             channel_credentials=None,
@@ -245,8 +263,25 @@ class DataProxyService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
-        return grpc.experimental.unary_unary(request, target, '/flyteidl2.dataproxy.DataProxyService/GetCloudCredentials',
-            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsRequest.SerializeToString,
-            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetCloudCredentialsResponse.FromString,
+        return grpc.experimental.unary_unary(request, target, '/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials',
+            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest.SerializeToString,
+            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse.FromString,
+            options, channel_credentials,
+            insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
+
+    @staticmethod
+    def GetRegistryCredentials(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(request, target, '/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials',
+            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest.SerializeToString,
+            flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse.FromString,
             options, channel_credentials,
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)

@@ -638,85 +638,27 @@ var _ interface {
 	ErrorName() string
 } = ArtifactVersionValidationError{}
 
-// Validate checks the field values on GetCloudCredentialsRequest with the
+// Validate checks the field values on GetStorageCredentialsRequest with the
 // rules defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
-func (m *GetCloudCredentialsRequest) Validate() error {
+func (m *GetStorageCredentialsRequest) Validate() error {
 	return m.validate(false)
 }
 
-// ValidateAll checks the field values on GetCloudCredentialsRequest with the
+// ValidateAll checks the field values on GetStorageCredentialsRequest with the
 // rules defined in the proto definition for this message. If any rules are
 // violated, the result is a list of violation errors wrapped in
-// GetCloudCredentialsRequestMultiError, or nil if none found.
-func (m *GetCloudCredentialsRequest) ValidateAll() error {
+// GetStorageCredentialsRequestMultiError, or nil if none found.
+func (m *GetStorageCredentialsRequest) ValidateAll() error {
 	return m.validate(true)
 }
 
-func (m *GetCloudCredentialsRequest) validate(all bool) error {
+func (m *GetStorageCredentialsRequest) validate(all bool) error {
 	if m == nil {
 		return nil
 	}
 
 	var errors []error
-
-	if all {
-		switch v := interface{}(m.GetScope()).(type) {
-		case interface{ ValidateAll() error }:
-			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
-					field:  "Scope",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		case interface{ Validate() error }:
-			if err := v.Validate(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
-					field:  "Scope",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		}
-	} else if v, ok := interface{}(m.GetScope()).(interface{ Validate() error }); ok {
-		if err := v.Validate(); err != nil {
-			return GetCloudCredentialsRequestValidationError{
-				field:  "Scope",
-				reason: "embedded message failed validation",
-				cause:  err,
-			}
-		}
-	}
-
-	if all {
-		switch v := interface{}(m.GetOrganization()).(type) {
-		case interface{ ValidateAll() error }:
-			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
-					field:  "Organization",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		case interface{ Validate() error }:
-			if err := v.Validate(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
-					field:  "Organization",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
-			}
-		}
-	} else if v, ok := interface{}(m.GetOrganization()).(interface{ Validate() error }); ok {
-		if err := v.Validate(); err != nil {
-			return GetCloudCredentialsRequestValidationError{
-				field:  "Organization",
-				reason: "embedded message failed validation",
-				cause:  err,
-			}
-		}
-	}
 
 	// no validation rules for Access
 
@@ -724,7 +666,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 		switch v := interface{}(m.GetDuration()).(type) {
 		case interface{ ValidateAll() error }:
 			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
+				errors = append(errors, GetStorageCredentialsRequestValidationError{
 					field:  "Duration",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -732,7 +674,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		case interface{ Validate() error }:
 			if err := v.Validate(); err != nil {
-				errors = append(errors, GetCloudCredentialsRequestValidationError{
+				errors = append(errors, GetStorageCredentialsRequestValidationError{
 					field:  "Duration",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -741,7 +683,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 		}
 	} else if v, ok := interface{}(m.GetDuration()).(interface{ Validate() error }); ok {
 		if err := v.Validate(); err != nil {
-			return GetCloudCredentialsRequestValidationError{
+			return GetStorageCredentialsRequestValidationError{
 				field:  "Duration",
 				reason: "embedded message failed validation",
 				cause:  err,
@@ -749,10 +691,96 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 		}
 	}
 
-	switch v := m.Resource.(type) {
-	case *GetCloudCredentialsRequest_ProjectData:
+	switch v := m.Target.(type) {
+	case *GetStorageCredentialsRequest_Scope:
 		if v == nil {
-			err := GetCloudCredentialsRequestValidationError{
+			err := GetStorageCredentialsRequestValidationError{
+				field:  "Target",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetScope()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
+						field:  "Scope",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
+						field:  "Scope",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetScope()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return GetStorageCredentialsRequestValidationError{
+					field:  "Scope",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	case *GetStorageCredentialsRequest_Organization:
+		if v == nil {
+			err := GetStorageCredentialsRequestValidationError{
+				field:  "Target",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetOrganization()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
+						field:  "Organization",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
+						field:  "Organization",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetOrganization()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return GetStorageCredentialsRequestValidationError{
+					field:  "Organization",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	default:
+		_ = v // ensures v is used
+	}
+	switch v := m.Resource.(type) {
+	case *GetStorageCredentialsRequest_ProjectData:
+		if v == nil {
+			err := GetStorageCredentialsRequestValidationError{
 				field:  "Resource",
 				reason: "oneof value cannot be a typed-nil",
 			}
@@ -766,7 +794,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			switch v := interface{}(m.GetProjectData()).(type) {
 			case interface{ ValidateAll() error }:
 				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "ProjectData",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -774,7 +802,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 				}
 			case interface{ Validate() error }:
 				if err := v.Validate(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "ProjectData",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -783,7 +811,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		} else if v, ok := interface{}(m.GetProjectData()).(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
-				return GetCloudCredentialsRequestValidationError{
+				return GetStorageCredentialsRequestValidationError{
 					field:  "ProjectData",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -791,9 +819,9 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		}
 
-	case *GetCloudCredentialsRequest_Volume:
+	case *GetStorageCredentialsRequest_Volume:
 		if v == nil {
-			err := GetCloudCredentialsRequestValidationError{
+			err := GetStorageCredentialsRequestValidationError{
 				field:  "Resource",
 				reason: "oneof value cannot be a typed-nil",
 			}
@@ -807,7 +835,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			switch v := interface{}(m.GetVolume()).(type) {
 			case interface{ ValidateAll() error }:
 				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "Volume",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -815,7 +843,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 				}
 			case interface{ Validate() error }:
 				if err := v.Validate(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "Volume",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -824,7 +852,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		} else if v, ok := interface{}(m.GetVolume()).(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
-				return GetCloudCredentialsRequestValidationError{
+				return GetStorageCredentialsRequestValidationError{
 					field:  "Volume",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -832,9 +860,9 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		}
 
-	case *GetCloudCredentialsRequest_MetadataStore:
+	case *GetStorageCredentialsRequest_MetadataStore:
 		if v == nil {
-			err := GetCloudCredentialsRequestValidationError{
+			err := GetStorageCredentialsRequestValidationError{
 				field:  "Resource",
 				reason: "oneof value cannot be a typed-nil",
 			}
@@ -848,7 +876,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			switch v := interface{}(m.GetMetadataStore()).(type) {
 			case interface{ ValidateAll() error }:
 				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "MetadataStore",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -856,7 +884,7 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 				}
 			case interface{ Validate() error }:
 				if err := v.Validate(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
+					errors = append(errors, GetStorageCredentialsRequestValidationError{
 						field:  "MetadataStore",
 						reason: "embedded message failed validation",
 						cause:  err,
@@ -865,49 +893,8 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 			}
 		} else if v, ok := interface{}(m.GetMetadataStore()).(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
-				return GetCloudCredentialsRequestValidationError{
+				return GetStorageCredentialsRequestValidationError{
 					field:  "MetadataStore",
-					reason: "embedded message failed validation",
-					cause:  err,
-				}
-			}
-		}
-
-	case *GetCloudCredentialsRequest_ImageRegistry:
-		if v == nil {
-			err := GetCloudCredentialsRequestValidationError{
-				field:  "Resource",
-				reason: "oneof value cannot be a typed-nil",
-			}
-			if !all {
-				return err
-			}
-			errors = append(errors, err)
-		}
-
-		if all {
-			switch v := interface{}(m.GetImageRegistry()).(type) {
-			case interface{ ValidateAll() error }:
-				if err := v.ValidateAll(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
-						field:  "ImageRegistry",
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			case interface{ Validate() error }:
-				if err := v.Validate(); err != nil {
-					errors = append(errors, GetCloudCredentialsRequestValidationError{
-						field:  "ImageRegistry",
-						reason: "embedded message failed validation",
-						cause:  err,
-					})
-				}
-			}
-		} else if v, ok := interface{}(m.GetImageRegistry()).(interface{ Validate() error }); ok {
-			if err := v.Validate(); err != nil {
-				return GetCloudCredentialsRequestValidationError{
-					field:  "ImageRegistry",
 					reason: "embedded message failed validation",
 					cause:  err,
 				}
@@ -919,19 +906,19 @@ func (m *GetCloudCredentialsRequest) validate(all bool) error {
 	}
 
 	if len(errors) > 0 {
-		return GetCloudCredentialsRequestMultiError(errors)
+		return GetStorageCredentialsRequestMultiError(errors)
 	}
 
 	return nil
 }
 
-// GetCloudCredentialsRequestMultiError is an error wrapping multiple
-// validation errors returned by GetCloudCredentialsRequest.ValidateAll() if
+// GetStorageCredentialsRequestMultiError is an error wrapping multiple
+// validation errors returned by GetStorageCredentialsRequest.ValidateAll() if
 // the designated constraints aren't met.
-type GetCloudCredentialsRequestMultiError []error
+type GetStorageCredentialsRequestMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
-func (m GetCloudCredentialsRequestMultiError) Error() string {
+func (m GetStorageCredentialsRequestMultiError) Error() string {
 	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
@@ -940,11 +927,12 @@ func (m GetCloudCredentialsRequestMultiError) Error() string {
 }
 
 // AllErrors returns a list of validation violation errors.
-func (m GetCloudCredentialsRequestMultiError) AllErrors() []error { return m }
+func (m GetStorageCredentialsRequestMultiError) AllErrors() []error { return m }
 
-// GetCloudCredentialsRequestValidationError is the validation error returned
-// by GetCloudCredentialsRequest.Validate if the designated constraints aren't met.
-type GetCloudCredentialsRequestValidationError struct {
+// GetStorageCredentialsRequestValidationError is the validation error returned
+// by GetStorageCredentialsRequest.Validate if the designated constraints
+// aren't met.
+type GetStorageCredentialsRequestValidationError struct {
 	field  string
 	reason string
 	cause  error
@@ -952,24 +940,24 @@ type GetCloudCredentialsRequestValidationError struct {
 }
 
 // Field function returns field value.
-func (e GetCloudCredentialsRequestValidationError) Field() string { return e.field }
+func (e GetStorageCredentialsRequestValidationError) Field() string { return e.field }
 
 // Reason function returns reason value.
-func (e GetCloudCredentialsRequestValidationError) Reason() string { return e.reason }
+func (e GetStorageCredentialsRequestValidationError) Reason() string { return e.reason }
 
 // Cause function returns cause value.
-func (e GetCloudCredentialsRequestValidationError) Cause() error { return e.cause }
+func (e GetStorageCredentialsRequestValidationError) Cause() error { return e.cause }
 
 // Key function returns key value.
-func (e GetCloudCredentialsRequestValidationError) Key() bool { return e.key }
+func (e GetStorageCredentialsRequestValidationError) Key() bool { return e.key }
 
 // ErrorName returns error name.
-func (e GetCloudCredentialsRequestValidationError) ErrorName() string {
-	return "GetCloudCredentialsRequestValidationError"
+func (e GetStorageCredentialsRequestValidationError) ErrorName() string {
+	return "GetStorageCredentialsRequestValidationError"
 }
 
 // Error satisfies the builtin error interface
-func (e GetCloudCredentialsRequestValidationError) Error() string {
+func (e GetStorageCredentialsRequestValidationError) Error() string {
 	cause := ""
 	if e.cause != nil {
 		cause = fmt.Sprintf(" | caused by: %v", e.cause)
@@ -981,14 +969,14 @@ func (e GetCloudCredentialsRequestValidationError) Error() string {
 	}
 
 	return fmt.Sprintf(
-		"invalid %sGetCloudCredentialsRequest.%s: %s%s",
+		"invalid %sGetStorageCredentialsRequest.%s: %s%s",
 		key,
 		e.field,
 		e.reason,
 		cause)
 }
 
-var _ error = GetCloudCredentialsRequestValidationError{}
+var _ error = GetStorageCredentialsRequestValidationError{}
 
 var _ interface {
 	Field() string
@@ -996,43 +984,176 @@ var _ interface {
 	Key() bool
 	Cause() error
 	ErrorName() string
-} = GetCloudCredentialsRequestValidationError{}
+} = GetStorageCredentialsRequestValidationError{}
 
-// Validate checks the field values on GetCloudCredentialsResponse with the
+// Validate checks the field values on GetStorageCredentialsResponse with the
 // rules defined in the proto definition for this message. If any rules are
 // violated, the first error encountered is returned, or nil if there are no violations.
-func (m *GetCloudCredentialsResponse) Validate() error {
+func (m *GetStorageCredentialsResponse) Validate() error {
 	return m.validate(false)
 }
 
-// ValidateAll checks the field values on GetCloudCredentialsResponse with the
-// rules defined in the proto definition for this message. If any rules are
-// violated, the result is a list of violation errors wrapped in
-// GetCloudCredentialsResponseMultiError, or nil if none found.
-func (m *GetCloudCredentialsResponse) ValidateAll() error {
+// ValidateAll checks the field values on GetStorageCredentialsResponse with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the result is a list of violation errors wrapped in
+// GetStorageCredentialsResponseMultiError, or nil if none found.
+func (m *GetStorageCredentialsResponse) ValidateAll() error {
 	return m.validate(true)
 }
 
-func (m *GetCloudCredentialsResponse) validate(all bool) error {
+func (m *GetStorageCredentialsResponse) validate(all bool) error {
 	if m == nil {
 		return nil
 	}
 
 	var errors []error
 
-	// no validation rules for Kind
+	for idx, item := range m.GetGrants() {
+		_, _ = idx, item
 
-	// no validation rules for AccessKeyId
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, GetStorageCredentialsResponseValidationError{
+						field:  fmt.Sprintf("Grants[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, GetStorageCredentialsResponseValidationError{
+						field:  fmt.Sprintf("Grants[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return GetStorageCredentialsResponseValidationError{
+					field:  fmt.Sprintf("Grants[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
 
-	// no validation rules for SecretAccessKey
+	}
 
-	// no validation rules for SessionToken
+	if len(errors) > 0 {
+		return GetStorageCredentialsResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// GetStorageCredentialsResponseMultiError is an error wrapping multiple
+// validation errors returned by GetStorageCredentialsResponse.ValidateAll()
+// if the designated constraints aren't met.
+type GetStorageCredentialsResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m GetStorageCredentialsResponseMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m GetStorageCredentialsResponseMultiError) AllErrors() []error { return m }
+
+// GetStorageCredentialsResponseValidationError is the validation error
+// returned by GetStorageCredentialsResponse.Validate if the designated
+// constraints aren't met.
+type GetStorageCredentialsResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e GetStorageCredentialsResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e GetStorageCredentialsResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e GetStorageCredentialsResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e GetStorageCredentialsResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e GetStorageCredentialsResponseValidationError) ErrorName() string {
+	return "GetStorageCredentialsResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e GetStorageCredentialsResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sGetStorageCredentialsResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = GetStorageCredentialsResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = GetStorageCredentialsResponseValidationError{}
+
+// Validate checks the field values on StorageGrant with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *StorageGrant) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on StorageGrant with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in StorageGrantMultiError, or
+// nil if none found.
+func (m *StorageGrant) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *StorageGrant) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for BucketUri
+
+	// no validation rules for Access
 
 	if all {
 		switch v := interface{}(m.GetExpiration()).(type) {
 		case interface{ ValidateAll() error }:
 			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, GetCloudCredentialsResponseValidationError{
+				errors = append(errors, StorageGrantValidationError{
 					field:  "Expiration",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -1040,7 +1161,7 @@ func (m *GetCloudCredentialsResponse) validate(all bool) error {
 			}
 		case interface{ Validate() error }:
 			if err := v.Validate(); err != nil {
-				errors = append(errors, GetCloudCredentialsResponseValidationError{
+				errors = append(errors, StorageGrantValidationError{
 					field:  "Expiration",
 					reason: "embedded message failed validation",
 					cause:  err,
@@ -1049,7 +1170,7 @@ func (m *GetCloudCredentialsResponse) validate(all bool) error {
 		}
 	} else if v, ok := interface{}(m.GetExpiration()).(interface{ Validate() error }); ok {
 		if err := v.Validate(); err != nil {
-			return GetCloudCredentialsResponseValidationError{
+			return StorageGrantValidationError{
 				field:  "Expiration",
 				reason: "embedded message failed validation",
 				cause:  err,
@@ -1057,51 +1178,190 @@ func (m *GetCloudCredentialsResponse) validate(all bool) error {
 		}
 	}
 
-	// no validation rules for BucketUri
+	// no validation rules for StoreEnforced
 
-	if all {
-		switch v := interface{}(m.GetRegistryLogin()).(type) {
-		case interface{ ValidateAll() error }:
-			if err := v.ValidateAll(); err != nil {
-				errors = append(errors, GetCloudCredentialsResponseValidationError{
-					field:  "RegistryLogin",
-					reason: "embedded message failed validation",
-					cause:  err,
-				})
+	switch v := m.Credentials.(type) {
+	case *StorageGrant_Aws:
+		if v == nil {
+			err := StorageGrantValidationError{
+				field:  "Credentials",
+				reason: "oneof value cannot be a typed-nil",
 			}
-		case interface{ Validate() error }:
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetAws()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "Aws",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "Aws",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetAws()).(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
-				errors = append(errors, GetCloudCredentialsResponseValidationError{
-					field:  "RegistryLogin",
+				return StorageGrantValidationError{
+					field:  "Aws",
 					reason: "embedded message failed validation",
 					cause:  err,
-				})
+				}
 			}
 		}
-	} else if v, ok := interface{}(m.GetRegistryLogin()).(interface{ Validate() error }); ok {
-		if err := v.Validate(); err != nil {
-			return GetCloudCredentialsResponseValidationError{
-				field:  "RegistryLogin",
-				reason: "embedded message failed validation",
-				cause:  err,
+
+	case *StorageGrant_Gcp:
+		if v == nil {
+			err := StorageGrantValidationError{
+				field:  "Credentials",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetGcp()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "Gcp",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "Gcp",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetGcp()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return StorageGrantValidationError{
+					field:  "Gcp",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
 			}
 		}
+
+	case *StorageGrant_AzureSas:
+		if v == nil {
+			err := StorageGrantValidationError{
+				field:  "Credentials",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetAzureSas()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "AzureSas",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "AzureSas",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetAzureSas()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return StorageGrantValidationError{
+					field:  "AzureSas",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	case *StorageGrant_AzureToken:
+		if v == nil {
+			err := StorageGrantValidationError{
+				field:  "Credentials",
+				reason: "oneof value cannot be a typed-nil",
+			}
+			if !all {
+				return err
+			}
+			errors = append(errors, err)
+		}
+
+		if all {
+			switch v := interface{}(m.GetAzureToken()).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "AzureToken",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, StorageGrantValidationError{
+						field:  "AzureToken",
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(m.GetAzureToken()).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return StorageGrantValidationError{
+					field:  "AzureToken",
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	default:
+		_ = v // ensures v is used
 	}
 
 	if len(errors) > 0 {
-		return GetCloudCredentialsResponseMultiError(errors)
+		return StorageGrantMultiError(errors)
 	}
 
 	return nil
 }
 
-// GetCloudCredentialsResponseMultiError is an error wrapping multiple
-// validation errors returned by GetCloudCredentialsResponse.ValidateAll() if
-// the designated constraints aren't met.
-type GetCloudCredentialsResponseMultiError []error
+// StorageGrantMultiError is an error wrapping multiple validation errors
+// returned by StorageGrant.ValidateAll() if the designated constraints aren't met.
+type StorageGrantMultiError []error
 
 // Error returns a concatenation of all the error messages it wraps.
-func (m GetCloudCredentialsResponseMultiError) Error() string {
+func (m StorageGrantMultiError) Error() string {
 	msgs := make([]string, 0, len(m))
 	for _, err := range m {
 		msgs = append(msgs, err.Error())
@@ -1110,12 +1370,11 @@ func (m GetCloudCredentialsResponseMultiError) Error() string {
 }
 
 // AllErrors returns a list of validation violation errors.
-func (m GetCloudCredentialsResponseMultiError) AllErrors() []error { return m }
+func (m StorageGrantMultiError) AllErrors() []error { return m }
 
-// GetCloudCredentialsResponseValidationError is the validation error returned
-// by GetCloudCredentialsResponse.Validate if the designated constraints
-// aren't met.
-type GetCloudCredentialsResponseValidationError struct {
+// StorageGrantValidationError is the validation error returned by
+// StorageGrant.Validate if the designated constraints aren't met.
+type StorageGrantValidationError struct {
 	field  string
 	reason string
 	cause  error
@@ -1123,24 +1382,22 @@ type GetCloudCredentialsResponseValidationError struct {
 }
 
 // Field function returns field value.
-func (e GetCloudCredentialsResponseValidationError) Field() string { return e.field }
+func (e StorageGrantValidationError) Field() string { return e.field }
 
 // Reason function returns reason value.
-func (e GetCloudCredentialsResponseValidationError) Reason() string { return e.reason }
+func (e StorageGrantValidationError) Reason() string { return e.reason }
 
 // Cause function returns cause value.
-func (e GetCloudCredentialsResponseValidationError) Cause() error { return e.cause }
+func (e StorageGrantValidationError) Cause() error { return e.cause }
 
 // Key function returns key value.
-func (e GetCloudCredentialsResponseValidationError) Key() bool { return e.key }
+func (e StorageGrantValidationError) Key() bool { return e.key }
 
 // ErrorName returns error name.
-func (e GetCloudCredentialsResponseValidationError) ErrorName() string {
-	return "GetCloudCredentialsResponseValidationError"
-}
+func (e StorageGrantValidationError) ErrorName() string { return "StorageGrantValidationError" }
 
 // Error satisfies the builtin error interface
-func (e GetCloudCredentialsResponseValidationError) Error() string {
+func (e StorageGrantValidationError) Error() string {
 	cause := ""
 	if e.cause != nil {
 		cause = fmt.Sprintf(" | caused by: %v", e.cause)
@@ -1152,14 +1409,14 @@ func (e GetCloudCredentialsResponseValidationError) Error() string {
 	}
 
 	return fmt.Sprintf(
-		"invalid %sGetCloudCredentialsResponse.%s: %s%s",
+		"invalid %sStorageGrant.%s: %s%s",
 		key,
 		e.field,
 		e.reason,
 		cause)
 }
 
-var _ error = GetCloudCredentialsResponseValidationError{}
+var _ error = StorageGrantValidationError{}
 
 var _ interface {
 	Field() string
@@ -1167,7 +1424,610 @@ var _ interface {
 	Key() bool
 	Cause() error
 	ErrorName() string
-} = GetCloudCredentialsResponseValidationError{}
+} = StorageGrantValidationError{}
+
+// Validate checks the field values on AwsCredentials with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *AwsCredentials) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AwsCredentials with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in AwsCredentialsMultiError,
+// or nil if none found.
+func (m *AwsCredentials) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AwsCredentials) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for AccessKeyId
+
+	// no validation rules for SecretAccessKey
+
+	// no validation rules for SessionToken
+
+	if len(errors) > 0 {
+		return AwsCredentialsMultiError(errors)
+	}
+
+	return nil
+}
+
+// AwsCredentialsMultiError is an error wrapping multiple validation errors
+// returned by AwsCredentials.ValidateAll() if the designated constraints
+// aren't met.
+type AwsCredentialsMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AwsCredentialsMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AwsCredentialsMultiError) AllErrors() []error { return m }
+
+// AwsCredentialsValidationError is the validation error returned by
+// AwsCredentials.Validate if the designated constraints aren't met.
+type AwsCredentialsValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AwsCredentialsValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AwsCredentialsValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AwsCredentialsValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AwsCredentialsValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AwsCredentialsValidationError) ErrorName() string { return "AwsCredentialsValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AwsCredentialsValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAwsCredentials.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AwsCredentialsValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AwsCredentialsValidationError{}
+
+// Validate checks the field values on GcpAccessToken with the rules defined in
+// the proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *GcpAccessToken) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on GcpAccessToken with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in GcpAccessTokenMultiError,
+// or nil if none found.
+func (m *GcpAccessToken) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *GcpAccessToken) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Token
+
+	if len(errors) > 0 {
+		return GcpAccessTokenMultiError(errors)
+	}
+
+	return nil
+}
+
+// GcpAccessTokenMultiError is an error wrapping multiple validation errors
+// returned by GcpAccessToken.ValidateAll() if the designated constraints
+// aren't met.
+type GcpAccessTokenMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m GcpAccessTokenMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m GcpAccessTokenMultiError) AllErrors() []error { return m }
+
+// GcpAccessTokenValidationError is the validation error returned by
+// GcpAccessToken.Validate if the designated constraints aren't met.
+type GcpAccessTokenValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e GcpAccessTokenValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e GcpAccessTokenValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e GcpAccessTokenValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e GcpAccessTokenValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e GcpAccessTokenValidationError) ErrorName() string { return "GcpAccessTokenValidationError" }
+
+// Error satisfies the builtin error interface
+func (e GcpAccessTokenValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sGcpAccessToken.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = GcpAccessTokenValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = GcpAccessTokenValidationError{}
+
+// Validate checks the field values on AzureSas with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *AzureSas) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AzureSas with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in AzureSasMultiError, or nil
+// if none found.
+func (m *AzureSas) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AzureSas) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Query
+
+	if len(errors) > 0 {
+		return AzureSasMultiError(errors)
+	}
+
+	return nil
+}
+
+// AzureSasMultiError is an error wrapping multiple validation errors returned
+// by AzureSas.ValidateAll() if the designated constraints aren't met.
+type AzureSasMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AzureSasMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AzureSasMultiError) AllErrors() []error { return m }
+
+// AzureSasValidationError is the validation error returned by
+// AzureSas.Validate if the designated constraints aren't met.
+type AzureSasValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AzureSasValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AzureSasValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AzureSasValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AzureSasValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AzureSasValidationError) ErrorName() string { return "AzureSasValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AzureSasValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAzureSas.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AzureSasValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AzureSasValidationError{}
+
+// Validate checks the field values on AzureAccessToken with the rules defined
+// in the proto definition for this message. If any rules are violated, the
+// first error encountered is returned, or nil if there are no violations.
+func (m *AzureAccessToken) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on AzureAccessToken with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// AzureAccessTokenMultiError, or nil if none found.
+func (m *AzureAccessToken) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *AzureAccessToken) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	// no validation rules for Token
+
+	if len(errors) > 0 {
+		return AzureAccessTokenMultiError(errors)
+	}
+
+	return nil
+}
+
+// AzureAccessTokenMultiError is an error wrapping multiple validation errors
+// returned by AzureAccessToken.ValidateAll() if the designated constraints
+// aren't met.
+type AzureAccessTokenMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m AzureAccessTokenMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m AzureAccessTokenMultiError) AllErrors() []error { return m }
+
+// AzureAccessTokenValidationError is the validation error returned by
+// AzureAccessToken.Validate if the designated constraints aren't met.
+type AzureAccessTokenValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e AzureAccessTokenValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e AzureAccessTokenValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e AzureAccessTokenValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e AzureAccessTokenValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e AzureAccessTokenValidationError) ErrorName() string { return "AzureAccessTokenValidationError" }
+
+// Error satisfies the builtin error interface
+func (e AzureAccessTokenValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sAzureAccessToken.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = AzureAccessTokenValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = AzureAccessTokenValidationError{}
+
+// Validate checks the field values on GetRegistryCredentialsRequest with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *GetRegistryCredentialsRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on GetRegistryCredentialsRequest with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the result is a list of violation errors wrapped in
+// GetRegistryCredentialsRequestMultiError, or nil if none found.
+func (m *GetRegistryCredentialsRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *GetRegistryCredentialsRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetScope()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Scope",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Scope",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetScope()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return GetRegistryCredentialsRequestValidationError{
+				field:  "Scope",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetRegistry()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Registry",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Registry",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetRegistry()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return GetRegistryCredentialsRequestValidationError{
+				field:  "Registry",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for Access
+
+	if all {
+		switch v := interface{}(m.GetDuration()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Duration",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, GetRegistryCredentialsRequestValidationError{
+					field:  "Duration",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetDuration()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return GetRegistryCredentialsRequestValidationError{
+				field:  "Duration",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return GetRegistryCredentialsRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// GetRegistryCredentialsRequestMultiError is an error wrapping multiple
+// validation errors returned by GetRegistryCredentialsRequest.ValidateAll()
+// if the designated constraints aren't met.
+type GetRegistryCredentialsRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m GetRegistryCredentialsRequestMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m GetRegistryCredentialsRequestMultiError) AllErrors() []error { return m }
+
+// GetRegistryCredentialsRequestValidationError is the validation error
+// returned by GetRegistryCredentialsRequest.Validate if the designated
+// constraints aren't met.
+type GetRegistryCredentialsRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e GetRegistryCredentialsRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e GetRegistryCredentialsRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e GetRegistryCredentialsRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e GetRegistryCredentialsRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e GetRegistryCredentialsRequestValidationError) ErrorName() string {
+	return "GetRegistryCredentialsRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e GetRegistryCredentialsRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sGetRegistryCredentialsRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = GetRegistryCredentialsRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = GetRegistryCredentialsRequestValidationError{}
 
 // Validate checks the field values on ImageRegistry with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
@@ -1192,6 +2052,8 @@ func (m *ImageRegistry) validate(all bool) error {
 	var errors []error
 
 	// no validation rules for Host
+
+	// no validation rules for Repository
 
 	if len(errors) > 0 {
 		return ImageRegistryMultiError(errors)
@@ -1270,6 +2132,167 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = ImageRegistryValidationError{}
+
+// Validate checks the field values on GetRegistryCredentialsResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *GetRegistryCredentialsResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on GetRegistryCredentialsResponse with
+// the rules defined in the proto definition for this message. If any rules
+// are violated, the result is a list of violation errors wrapped in
+// GetRegistryCredentialsResponseMultiError, or nil if none found.
+func (m *GetRegistryCredentialsResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *GetRegistryCredentialsResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetLogin()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, GetRegistryCredentialsResponseValidationError{
+					field:  "Login",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, GetRegistryCredentialsResponseValidationError{
+					field:  "Login",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetLogin()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return GetRegistryCredentialsResponseValidationError{
+				field:  "Login",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if all {
+		switch v := interface{}(m.GetExpiration()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, GetRegistryCredentialsResponseValidationError{
+					field:  "Expiration",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, GetRegistryCredentialsResponseValidationError{
+					field:  "Expiration",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetExpiration()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return GetRegistryCredentialsResponseValidationError{
+				field:  "Expiration",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return GetRegistryCredentialsResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// GetRegistryCredentialsResponseMultiError is an error wrapping multiple
+// validation errors returned by GetRegistryCredentialsResponse.ValidateAll()
+// if the designated constraints aren't met.
+type GetRegistryCredentialsResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m GetRegistryCredentialsResponseMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m GetRegistryCredentialsResponseMultiError) AllErrors() []error { return m }
+
+// GetRegistryCredentialsResponseValidationError is the validation error
+// returned by GetRegistryCredentialsResponse.Validate if the designated
+// constraints aren't met.
+type GetRegistryCredentialsResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e GetRegistryCredentialsResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e GetRegistryCredentialsResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e GetRegistryCredentialsResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e GetRegistryCredentialsResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e GetRegistryCredentialsResponseValidationError) ErrorName() string {
+	return "GetRegistryCredentialsResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e GetRegistryCredentialsResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sGetRegistryCredentialsResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = GetRegistryCredentialsResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = GetRegistryCredentialsResponseValidationError{}
 
 // Validate checks the field values on RegistryLogin with the rules defined in
 // the proto definition for this message. If any rules are violated, the first
