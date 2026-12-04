@@ -30,7 +30,7 @@ data:
       serviceName: {{ include "flyte-binary.webhook.serviceName" . }}
       servicePort: 443
       secretManagerTypes:
-        - Embedded
+        {{- toYaml (.Values.configuration.webhook.secretManagerTypes | default (list "Embedded")) | nindent 8 }}
       embeddedSecretManagerConfig:
         type: K8s
         k8sConfig:

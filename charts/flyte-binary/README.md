@@ -69,7 +69,8 @@ Chart for basic single Flyte executable deployment
 | configuration.storage.providerConfig.s3.secretKey | string | `""` |  |
 | configuration.storage.providerConfig.s3.secretKeyPath | string | `""` |  |
 | configuration.storage.providerConfig.s3.v2Signing | bool | `false` |  |
-| configuration.webhook.envVarMountMode | string | `"Inline"` |  |
+| configuration.webhook.envVarMountMode | string | `"Inline"` | How Embedded injects ENV_VAR secrets (case-insensitive): Inline (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec. Reference: secretKeyRef to Flyte's Secret only; fails outside its namespace. |
+| configuration.webhook.secretManagerTypes | list | `["Embedded"]` | Secret managers to try in order; the first that injects the secret wins. Embedded: secrets managed by Flyte. K8s: user-managed Secrets in the pod's namespace (name: group, key: key; both required). Flyte does not create them or sync them across namespaces or clusters. |
 | console.affinity | object | `{}` |  |
 | console.basePath | string | `"/v2"` |  |
 | console.containerPort | int | `8080` |  |
