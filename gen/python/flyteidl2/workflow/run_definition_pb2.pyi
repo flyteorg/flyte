@@ -36,6 +36,12 @@ class ActionType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ACTION_TYPE_TRACE: _ClassVar[ActionType]
     ACTION_TYPE_CONDITION: _ClassVar[ActionType]
 
+class RetryBudget(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+    RETRY_BUDGET_UNSPECIFIED: _ClassVar[RetryBudget]
+    RETRY_BUDGET_USER: _ClassVar[RetryBudget]
+    RETRY_BUDGET_SYSTEM: _ClassVar[RetryBudget]
+
 class RunSource(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
     RUN_SOURCE_UNSPECIFIED: _ClassVar[RunSource]
@@ -51,6 +57,9 @@ ACTION_TYPE_UNSPECIFIED: ActionType
 ACTION_TYPE_TASK: ActionType
 ACTION_TYPE_TRACE: ActionType
 ACTION_TYPE_CONDITION: ActionType
+RETRY_BUDGET_UNSPECIFIED: RetryBudget
+RETRY_BUDGET_USER: RetryBudget
+RETRY_BUDGET_SYSTEM: RetryBudget
 RUN_SOURCE_UNSPECIFIED: RunSource
 RUN_SOURCE_WEB: RunSource
 RUN_SOURCE_CLI: RunSource
@@ -209,7 +218,7 @@ class ActionMetadata(_message.Message):
     def __init__(self, parent: _Optional[str] = ..., group: _Optional[str] = ..., executed_by: _Optional[_Union[_identity_pb2.EnrichedIdentity, _Mapping]] = ..., task: _Optional[_Union[TaskActionMetadata, _Mapping]] = ..., trace: _Optional[_Union[TraceActionMetadata, _Mapping]] = ..., condition: _Optional[_Union[ConditionActionMetadata, _Mapping]] = ..., action_type: _Optional[_Union[ActionType, str]] = ..., trigger_id: _Optional[_Union[_identifier_pb2.TriggerIdentifier, _Mapping]] = ..., environment_name: _Optional[str] = ..., funtion_name: _Optional[str] = ..., trigger_name: _Optional[str] = ..., trigger_type: _Optional[_Union[_common_pb2.TriggerAutomationSpec, _Mapping]] = ..., source: _Optional[_Union[RunSource, str]] = ..., relation: _Optional[_Union[_run_pb2.Relation, _Mapping]] = ..., recovered_from: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ..., override_applied: bool = ..., function_name: _Optional[str] = ...) -> None: ...
 
 class ActionStatus(_message.Message):
-    __slots__ = ["phase", "start_time", "end_time", "attempts", "cache_status", "duration_ms", "queued_at", "worker_assigned_at"]
+    __slots__ = ["phase", "start_time", "end_time", "attempts", "cache_status", "duration_ms", "queued_at", "worker_assigned_at", "retry_status"]
     PHASE_FIELD_NUMBER: _ClassVar[int]
     START_TIME_FIELD_NUMBER: _ClassVar[int]
     END_TIME_FIELD_NUMBER: _ClassVar[int]
@@ -218,6 +227,7 @@ class ActionStatus(_message.Message):
     DURATION_MS_FIELD_NUMBER: _ClassVar[int]
     QUEUED_AT_FIELD_NUMBER: _ClassVar[int]
     WORKER_ASSIGNED_AT_FIELD_NUMBER: _ClassVar[int]
+    RETRY_STATUS_FIELD_NUMBER: _ClassVar[int]
     phase: _phase_pb2.ActionPhase
     start_time: _timestamp_pb2.Timestamp
     end_time: _timestamp_pb2.Timestamp
@@ -226,7 +236,34 @@ class ActionStatus(_message.Message):
     duration_ms: int
     queued_at: _timestamp_pb2.Timestamp
     worker_assigned_at: _timestamp_pb2.Timestamp
-    def __init__(self, phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., attempts: _Optional[int] = ..., cache_status: _Optional[_Union[_catalog_pb2.CatalogCacheStatus, str]] = ..., duration_ms: _Optional[int] = ..., queued_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., worker_assigned_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    retry_status: RetryStatus
+    def __init__(self, phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., attempts: _Optional[int] = ..., cache_status: _Optional[_Union[_catalog_pb2.CatalogCacheStatus, str]] = ..., duration_ms: _Optional[int] = ..., queued_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., worker_assigned_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., retry_status: _Optional[_Union[RetryStatus, _Mapping]] = ...) -> None: ...
+
+class RetryBudgetUsage(_message.Message):
+    __slots__ = ["failures", "max_retries"]
+    FAILURES_FIELD_NUMBER: _ClassVar[int]
+    MAX_RETRIES_FIELD_NUMBER: _ClassVar[int]
+    failures: int
+    max_retries: int
+    def __init__(self, failures: _Optional[int] = ..., max_retries: _Optional[int] = ...) -> None: ...
+
+class RetryStatus(_message.Message):
+    __slots__ = ["user", "system"]
+    USER_FIELD_NUMBER: _ClassVar[int]
+    SYSTEM_FIELD_NUMBER: _ClassVar[int]
+    user: RetryBudgetUsage
+    system: RetryBudgetUsage
+    def __init__(self, user: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ..., system: _Optional[_Union[RetryBudgetUsage, _Mapping]] = ...) -> None: ...
+
+class AttemptRetryBudget(_message.Message):
+    __slots__ = ["budget", "failure_number", "max_retries"]
+    BUDGET_FIELD_NUMBER: _ClassVar[int]
+    FAILURE_NUMBER_FIELD_NUMBER: _ClassVar[int]
+    MAX_RETRIES_FIELD_NUMBER: _ClassVar[int]
+    budget: RetryBudget
+    failure_number: int
+    max_retries: int
+    def __init__(self, budget: _Optional[_Union[RetryBudget, str]] = ..., failure_number: _Optional[int] = ..., max_retries: _Optional[int] = ...) -> None: ...
 
 class Action(_message.Message):
     __slots__ = ["id", "metadata", "status"]
@@ -256,7 +293,7 @@ class EnrichedAction(_message.Message):
     def __init__(self, action: _Optional[_Union[Action, _Mapping]] = ..., meets_filter: bool = ..., children_phase_counts: _Optional[_Mapping[int, int]] = ...) -> None: ...
 
 class ErrorInfo(_message.Message):
-    __slots__ = ["message", "kind", "code", "gpu_fault"]
+    __slots__ = ["message", "kind", "code", "gpu_fault", "category"]
     class Kind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = []
         KIND_UNSPECIFIED: _ClassVar[ErrorInfo.Kind]
@@ -269,11 +306,13 @@ class ErrorInfo(_message.Message):
     KIND_FIELD_NUMBER: _ClassVar[int]
     CODE_FIELD_NUMBER: _ClassVar[int]
     GPU_FAULT_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
     message: str
     kind: ErrorInfo.Kind
     code: str
     gpu_fault: _execution_pb2.GpuFault
-    def __init__(self, message: _Optional[str] = ..., kind: _Optional[_Union[ErrorInfo.Kind, str]] = ..., code: _Optional[str] = ..., gpu_fault: _Optional[_Union[_execution_pb2.GpuFault, _Mapping]] = ...) -> None: ...
+    category: _execution_pb2.ExecutionError.Category
+    def __init__(self, message: _Optional[str] = ..., kind: _Optional[_Union[ErrorInfo.Kind, str]] = ..., code: _Optional[str] = ..., gpu_fault: _Optional[_Union[_execution_pb2.GpuFault, _Mapping]] = ..., category: _Optional[_Union[_execution_pb2.ExecutionError.Category, str]] = ...) -> None: ...
 
 class AbortInfo(_message.Message):
     __slots__ = ["reason", "aborted_by"]
@@ -316,7 +355,7 @@ class ActionDetails(_message.Message):
     def __init__(self, id: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ..., metadata: _Optional[_Union[ActionMetadata, _Mapping]] = ..., status: _Optional[_Union[ActionStatus, _Mapping]] = ..., error_info: _Optional[_Union[ErrorInfo, _Mapping]] = ..., abort_info: _Optional[_Union[AbortInfo, _Mapping]] = ..., signal_info: _Optional[_Union[SignalInfo, _Mapping]] = ..., task: _Optional[_Union[_task_definition_pb2.TaskSpec, _Mapping]] = ..., trace: _Optional[_Union[_task_definition_pb2.TraceSpec, _Mapping]] = ..., condition: _Optional[_Union[ConditionAction, _Mapping]] = ..., attempts: _Optional[_Iterable[_Union[ActionAttempt, _Mapping]]] = ...) -> None: ...
 
 class ActionAttempt(_message.Message):
-    __slots__ = ["phase", "start_time", "end_time", "error_info", "attempt", "log_info", "outputs", "logs_available", "cache_status", "cluster_events", "phase_transitions", "cluster", "log_context", "cache_metadata"]
+    __slots__ = ["phase", "start_time", "end_time", "error_info", "attempt", "log_info", "outputs", "logs_available", "cache_status", "cluster_events", "phase_transitions", "cluster", "log_context", "cache_metadata", "retry_budget"]
     PHASE_FIELD_NUMBER: _ClassVar[int]
     START_TIME_FIELD_NUMBER: _ClassVar[int]
     END_TIME_FIELD_NUMBER: _ClassVar[int]
@@ -331,6 +370,7 @@ class ActionAttempt(_message.Message):
     CLUSTER_FIELD_NUMBER: _ClassVar[int]
     LOG_CONTEXT_FIELD_NUMBER: _ClassVar[int]
     CACHE_METADATA_FIELD_NUMBER: _ClassVar[int]
+    RETRY_BUDGET_FIELD_NUMBER: _ClassVar[int]
     phase: _phase_pb2.ActionPhase
     start_time: _timestamp_pb2.Timestamp
     end_time: _timestamp_pb2.Timestamp
@@ -345,7 +385,8 @@ class ActionAttempt(_message.Message):
     cluster: str
     log_context: _execution_pb2.LogContext
     cache_metadata: _cache_pb2.CacheMetadata
-    def __init__(self, phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., error_info: _Optional[_Union[ErrorInfo, _Mapping]] = ..., attempt: _Optional[int] = ..., log_info: _Optional[_Iterable[_Union[_execution_pb2.TaskLog, _Mapping]]] = ..., outputs: _Optional[_Union[_common_pb2.OutputReferences, _Mapping]] = ..., logs_available: bool = ..., cache_status: _Optional[_Union[_catalog_pb2.CatalogCacheStatus, str]] = ..., cluster_events: _Optional[_Iterable[_Union[ClusterEvent, _Mapping]]] = ..., phase_transitions: _Optional[_Iterable[_Union[PhaseTransition, _Mapping]]] = ..., cluster: _Optional[str] = ..., log_context: _Optional[_Union[_execution_pb2.LogContext, _Mapping]] = ..., cache_metadata: _Optional[_Union[_cache_pb2.CacheMetadata, _Mapping]] = ...) -> None: ...
+    retry_budget: AttemptRetryBudget
+    def __init__(self, phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., error_info: _Optional[_Union[ErrorInfo, _Mapping]] = ..., attempt: _Optional[int] = ..., log_info: _Optional[_Iterable[_Union[_execution_pb2.TaskLog, _Mapping]]] = ..., outputs: _Optional[_Union[_common_pb2.OutputReferences, _Mapping]] = ..., logs_available: bool = ..., cache_status: _Optional[_Union[_catalog_pb2.CatalogCacheStatus, str]] = ..., cluster_events: _Optional[_Iterable[_Union[ClusterEvent, _Mapping]]] = ..., phase_transitions: _Optional[_Iterable[_Union[PhaseTransition, _Mapping]]] = ..., cluster: _Optional[str] = ..., log_context: _Optional[_Union[_execution_pb2.LogContext, _Mapping]] = ..., cache_metadata: _Optional[_Union[_cache_pb2.CacheMetadata, _Mapping]] = ..., retry_budget: _Optional[_Union[AttemptRetryBudget, _Mapping]] = ...) -> None: ...
 
 class ClusterEvent(_message.Message):
     __slots__ = ["occurred_at", "message", "type", "reason", "source_component", "count", "gpu_fault"]

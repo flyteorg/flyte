@@ -264,6 +264,59 @@ message ActionStatus {
   // a recorded assignment time; never inferred from action creation or other
   // timestamps.
   google.protobuf.Timestamp worker_assigned_at = 9;
+
+  // How much of each retry budget the action has used. Returned with the
+  // action's details; omitted from list responses and for actions recorded
+  // before the budgets were reported.
+  RetryStatus retry_status = 10;
+}
+
+// RetryBudget names the budget a failed attempt is charged to. Each budget has
+// its own limit, so a failure of one kind does not use up the retries of another.
+enum RetryBudget {
+  RETRY_BUDGET_UNSPECIFIED = 0;
+
+  // Failures attributed to the user, limited by RetryStrategy.retries: failures
+  // of user code, and resource failures (ExecutionError.category is
+  // CATEGORY_RESOURCE).
+  RETRY_BUDGET_USER = 1;
+
+  // Failures attributed to the platform, limited by the platform and, when the
+  // task sets it, by RetryStrategy.on_system_error.
+  RETRY_BUDGET_SYSTEM = 2;
+}
+
+// RetryBudgetUsage is how much of one retry budget an action has used.
+message RetryBudgetUsage {
+  // Failures charged to the budget so far.
+  uint32 failures = 1;
+
+  // Retries the budget allows. A failure is retried while failures <= max_retries,
+  // so the action can make max_retries + 1 attempts that end in such a failure.
+  uint32 max_retries = 2;
+}
+
+// RetryStatus is the retry budgets of an action and how much of each it has used.
+message RetryStatus {
+  // The budget for failures attributed to the user.
+  RetryBudgetUsage user = 1;
+
+  // The budget for failures attributed to the platform.
+  RetryBudgetUsage system = 2;
+}
+
+// AttemptRetryBudget says which retry budget a failed attempt was charged to.
+message AttemptRetryBudget {
+  // The budget the attempt's failure was charged to.
+  RetryBudget budget = 1;
+
+  // Position of this failure among those charged to the budget: 1 for the first.
+  uint32 failure_number = 2;
+
+  // Retries the budget allows. The attempt was retried when
+  // failure_number <= max_retries and nothing else ended the action, such as a
+  // failure the task declared permanent, an abort or a deadline.
+  uint32 max_retries = 3;
 }
 
 // Lightweight representation of an action.
@@ -312,6 +365,11 @@ message ErrorInfo {
   // Mirrors ExecutionError.gpu_fault: set when the failure was classified as caused
   // by or coincident with a GPU fault.
   flyteidl2.core.GpuFault gpu_fault = 4;
+
+  // Mirrors ExecutionError.category: what the failure was about, independent of
+  // who it is attributed to (kind). CATEGORY_RESOURCE marks a workload that did
+  // not fit its resources.
+  flyteidl2.core.ExecutionError.Category category = 5;
 }
 
 // AbortInfo captures details of an aborted run.
@@ -408,6 +466,10 @@ message ActionAttempt {
 
   // Cache metadata for this attempt, set only for cache hits.
   common.CacheMetadata cache_metadata = 14;
+
+  // The retry budget this attempt's failure was charged to. Unset for an attempt
+  // that did not fail, and when the budget is not known.
+  optional AttemptRetryBudget retry_budget = 15;
 }
 
 message ClusterEvent {
