@@ -50,7 +50,7 @@ func TestEnsureSecretCopy(t *testing.T) {
 	source := newCopyTestSecret(copyTestSource.Namespace, "new", map[string]string{"app.flyte.org/managed": "true"})
 	copyLabels := secretCopyLabels(copyTestSource)
 	ensure := func(ctx context.Context, c client.Client) error {
-		return ensureSecretCopy(ctx, c, copyTestSource, copyTestKey, copyTestPodNS)
+		return EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, copyTestKey)
 	}
 
 	t.Run("creates a missing copy", func(t *testing.T) {
@@ -111,6 +111,46 @@ func TestEnsureSecretCopy(t *testing.T) {
 		require.NoError(t, ensure(ctx, c))
 		assert.Equal(t, 2, updates)
 		assert.Equal(t, source.Data, getCopyTestSecret(t, c, copyTestPodNS).Data)
+	})
+
+	t.Run("copies only the given keys, or all of them", func(t *testing.T) {
+		multi := source.DeepCopy()
+		multi.Type = corev1.SecretTypeOpaque
+		multi.Data["otherTestKey"] = []byte("anotherNewOne")
+		oneKey := map[string][]byte{copyTestKey: []byte("new")}
+
+		tests := []struct {
+			name     string
+			existing map[string][]byte
+			dataKeys []string
+			want     map[string][]byte
+			wantErr  string
+		}{
+			{name: "one key", dataKeys: []string{copyTestKey}, want: oneKey},
+			{name: "all keys", want: multi.Data},
+			{name: "all keys update a copy of one key", existing: oneKey, want: multi.Data},
+			{name: "one key updates a copy of all keys", existing: multi.Data, dataKeys: []string{copyTestKey}, want: oneKey},
+			{name: "a missing key", dataKeys: []string{"missing"}, wantErr: "no key [missing]"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				objs := []client.Object{multi.DeepCopy()}
+				if tt.existing != nil {
+					existing := newCopyTestSecret(copyTestPodNS, "", copyLabels)
+					existing.Data = tt.existing
+					objs = append(objs, existing)
+				}
+				c := newCopyTestClient(t, interceptor.Funcs{}, objs...)
+
+				err := EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, tt.dataKeys...)
+				if tt.wantErr != "" {
+					assert.ErrorContains(t, err, tt.wantErr)
+					return
+				}
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, getCopyTestSecret(t, c, copyTestPodNS).Data)
+			})
+		}
 	})
 
 	t.Run("fails when the source is gone", func(t *testing.T) {

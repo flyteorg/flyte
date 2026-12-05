@@ -31,6 +31,7 @@ import (
 	"github.com/flyteorg/flyte/v2/executor/pkg/config"
 	"github.com/flyteorg/flyte/v2/executor/pkg/controller"
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
+	executorK8s "github.com/flyteorg/flyte/v2/executor/pkg/plugin/k8s"
 	webhookPkg "github.com/flyteorg/flyte/v2/executor/pkg/webhook"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
@@ -212,7 +213,8 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		"TaskAction",
 		executorScope.NewSubScope("plugin"),
 	)
-	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
+	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry(),
+		executorK8s.WithSecretNamespace(podNamespace))
 	if err := registry.Initialize(ctx); err != nil {
 		return fmt.Errorf("executor: failed to initialize plugin registry: %w", err)
 	}

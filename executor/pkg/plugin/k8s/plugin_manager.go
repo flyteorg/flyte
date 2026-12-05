@@ -73,6 +73,10 @@ type PluginManager struct {
 
 	// eventWatcher is shared by every PluginManager in the executor. Nil disables event lookups.
 	eventWatcher ObjectEventWatcher
+
+	// secretNamespace holds the Secrets that task pods mount from the executor's configuration.
+	// Empty disables copying them to other namespaces.
+	secretNamespace string
 }
 
 // NewPluginManager creates a PluginManager that wraps a k8s.Plugin. eventWatcher is the
@@ -82,13 +86,18 @@ func NewPluginManager(
 	plugin k8s.Plugin,
 	kubeClient pluginsCore.KubeClient,
 	eventWatcher ObjectEventWatcher,
+	opts ...PluginManagerOption,
 ) *PluginManager {
-	return &PluginManager{
+	pm := &PluginManager{
 		id:           id,
 		plugin:       plugin,
 		kubeClient:   kubeClient,
 		eventWatcher: eventWatcher,
 	}
+	for _, opt := range opts {
+		opt(pm)
+	}
+	return pm
 }
 
 func (pm *PluginManager) GetID() string {
@@ -135,6 +144,10 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 	}
 
 	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig())
+	if err := pm.copyCopilotStorageSecret(ctx, o); err != nil {
+		return pluginsCore.UnknownTransition, fmt.Errorf("failed to copy co-pilot's storage configuration to namespace [%s]: %w",
+			o.GetNamespace(), err)
+	}
 	logger.Infof(ctx, "Creating Object: Type:[%v], Object:[%v/%v]", o.GetObjectKind().GroupVersionKind(), o.GetNamespace(), o.GetName())
 
 	err = pm.kubeClient.GetClient().Create(ctx, o)

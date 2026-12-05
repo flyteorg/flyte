@@ -31,14 +31,19 @@ type Registry struct {
 	plugins       map[string]pluginsCore.Plugin
 	defaultPlugin pluginsCore.Plugin
 	initialized   bool
+
+	// pluginManagerOpts customize every k8s plugin's PluginManager.
+	pluginManagerOpts []executorK8s.PluginManagerOption
 }
 
 // NewRegistry creates a Registry backed by the given plugin source and setup context.
-func NewRegistry(setupCtx pluginsCore.SetupContext, pluginRegistry PluginRegistryIface) *Registry {
+func NewRegistry(setupCtx pluginsCore.SetupContext, pluginRegistry PluginRegistryIface,
+	opts ...executorK8s.PluginManagerOption) *Registry {
 	return &Registry{
-		setupCtx:       setupCtx,
-		pluginRegistry: pluginRegistry,
-		plugins:        make(map[string]pluginsCore.Plugin),
+		setupCtx:          setupCtx,
+		pluginRegistry:    pluginRegistry,
+		plugins:           make(map[string]pluginsCore.Plugin),
+		pluginManagerOpts: opts,
 	}
 }
 
@@ -76,6 +81,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 			entry.Plugin,
 			r.setupCtx.KubeClient(),
 			eventWatcher,
+			r.pluginManagerOpts...,
 		)
 
 		for _, taskType := range entry.RegisteredTaskTypes {

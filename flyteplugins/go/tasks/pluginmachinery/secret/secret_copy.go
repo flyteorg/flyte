@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 
 	corev1 "k8s.io/api/core/v1"
 	k8sError "k8s.io/apimachinery/pkg/api/errors"
@@ -43,12 +44,14 @@ func secretCopyLabels(source types.NamespacedName) map[string]string {
 	}
 }
 
-// ensureSecretCopy makes the Secret named like source in namespace hold the current value of
-// source's dataKey. It refuses to overwrite a Secret that is not a copy of source.
+// EnsureSecretCopy makes the Secret named like source in namespace hold the current value of
+// source's dataKeys, or of all of its keys when none are given. It refuses to overwrite a Secret
+// that is not a copy of source.
 //
-// k8sClient must not read from an informer: a replica whose informer lags would overwrite a copy
+// reader must not read from an informer: a replica whose informer lags would overwrite a copy
 // with the previous value.
-func ensureSecretCopy(ctx context.Context, k8sClient client.Client, source types.NamespacedName, dataKey, namespace string) error {
+func EnsureSecretCopy(ctx context.Context, reader client.Reader, writer client.Writer, source types.NamespacedName,
+	namespace string, dataKeys ...string) error {
 	if IsDryRun(ctx) {
 		return nil
 	}
@@ -57,25 +60,32 @@ func ensureSecretCopy(ctx context.Context, k8sClient client.Client, source types
 	lostRace := func(err error) bool { return k8sError.IsAlreadyExists(err) || k8sError.IsConflict(err) }
 	err := retry.OnError(retry.DefaultBackoff, lostRace, func() error {
 		stored := &corev1.Secret{}
-		if err := k8sClient.Get(ctx, source, stored); err != nil {
+		if err := reader.Get(ctx, source, stored); err != nil {
 			return err
 		}
-		value, ok := stored.Data[dataKey]
-		if !ok {
-			return fmt.Errorf("secret has no key [%s]", dataKey)
+		data := stored.Data
+		if len(dataKeys) > 0 {
+			data = make(map[string][]byte, len(dataKeys))
+			for _, key := range dataKeys {
+				value, ok := stored.Data[key]
+				if !ok {
+					return fmt.Errorf("secret has no key [%s]", key)
+				}
+				data[key] = value
+			}
 		}
 
 		secretCopy := &corev1.Secret{}
-		err := k8sClient.Get(ctx, types.NamespacedName{Name: source.Name, Namespace: namespace}, secretCopy)
+		err := reader.Get(ctx, types.NamespacedName{Name: source.Name, Namespace: namespace}, secretCopy)
 		if k8sError.IsNotFound(err) {
-			return k8sClient.Create(ctx, &corev1.Secret{
+			return writer.Create(ctx, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      source.Name,
 					Namespace: namespace,
 					Labels:    secretCopyLabels(source),
 				},
-				Type: corev1.SecretTypeOpaque,
-				Data: map[string][]byte{dataKey: value},
+				Type: stored.Type,
+				Data: data,
 			})
 		}
 		if err != nil {
@@ -87,11 +97,11 @@ func ensureSecretCopy(ctx context.Context, k8sClient client.Client, source types
 				return fmt.Errorf("a secret with this name exists there and is not a copy of it")
 			}
 		}
-		if current, ok := secretCopy.Data[dataKey]; ok && bytes.Equal(current, value) {
+		if maps.EqualFunc(secretCopy.Data, data, bytes.Equal) {
 			return nil
 		}
-		secretCopy.Data = map[string][]byte{dataKey: value}
-		return k8sClient.Update(ctx, secretCopy)
+		secretCopy.Data = data
+		return writer.Update(ctx, secretCopy)
 	})
 	if err != nil {
 		return fmt.Errorf("failed to copy secret [%s] to namespace [%s]: %w", source, namespace, err)

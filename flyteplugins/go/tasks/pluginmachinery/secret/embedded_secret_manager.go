@@ -78,7 +78,7 @@ type EmbeddedSecretManagerInjector struct {
 	referenceNamespace string
 	secretCache        goCache.CacheInterface[SecretValue]
 	parentCfg          *config.Config
-	// secretCopyClient copies Flyte-managed Secrets to pod namespaces. See ensureSecretCopy for why
+	// secretCopyClient copies Flyte-managed Secrets to pod namespaces. See EnsureSecretCopy for why
 	// it must read from the API server rather than an informer.
 	secretCopyClient client.Client
 }
@@ -402,7 +402,7 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 			secretName := EncodeK8sSecretName(resolved.secretID)
 			if !inStoreNamespace {
 				source := types.NamespacedName{Name: secretName, Namespace: i.cfg.K8sConfig.Namespace}
-				if err := ensureSecretCopy(ctx, i.secretCopyClient, source, resolved.secretID, pod.GetNamespace()); err != nil {
+				if err := EnsureSecretCopy(ctx, i.secretCopyClient, i.secretCopyClient, source, pod.GetNamespace(), resolved.secretID); err != nil {
 					logger.Errorf(ctx, "Failed to mount secret [%s] in %s mode: %v", secret.Key, mode, err)
 					return pod, false, err
 				}
