@@ -30,11 +30,10 @@ The actions service exports three gauges for its `WatchForUpdates` subscriptions
 the long-lived streams a client opens to follow one parent action's children. Each
 replica reports its own, so a fleet-wide sum is the number of open watches in the
 deployment and a per-instance `max` shows a replica carrying more than its share.
-A replica is told apart by its `service.instance.id` resource attribute. flyte sets one
-per process; to use something readable, such as the pod name, set it in
-`OTEL_RESOURCE_ATTRIBUTES` (for example `service.instance.id=$(POD_NAME)`) and flyte
-keeps it. Replicas that share an instance id share one series, so the gauges flip
-between their values instead of adding up.
+The gauges are per process and carry no replica label of their own. Telling replicas apart
+relies on the labels your scrape adds to each target, such as the pod name; without one, the
+replicas of a service share a series and the gauges flip between their values instead of
+adding up.
 
 | metric | meaning |
 | --- | --- |
