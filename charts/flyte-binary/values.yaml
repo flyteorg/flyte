@@ -209,14 +209,26 @@ configuration:
         GetTask: 10s
         ListAgents: 3s
       defaultTimeout: 10s
+  # webhook Pod webhook configuration
+  webhook:
+    # -- Secret managers to try in order; the first that injects the secret wins.
+    # Embedded: secrets managed by Flyte.
+    # K8s: user-managed Secrets in the pod's namespace (name: group, key: key; both required).
+    # Flyte does not create them or sync them across namespaces or clusters.
+    secretManagerTypes:
+      - Embedded
+    # -- How Embedded injects ENV_VAR secrets (case-insensitive):
+    # Inline (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec.
+    # Reference: secretKeyRef to Flyte's Secret only; fails outside its namespace.
+    envVarMountMode: Inline
 
   # namespaceMapping Where each run's TaskActions and pods are created
   namespaceMapping:
     # template Namespace for a run, rendered from its project and domain, such as
     # "{{ project }}-{{ domain }}". Supports {{ org }}, {{ project }} and {{ domain }}, and is not
     # passed through tpl. Empty runs everything in flyte-core-components.actions.kubernetes.namespace.
-    # Secrets from the Kubernetes secret manager are only injected into pods in its own namespace,
-    # so tasks in a mapped namespace need another secret manager or envVarsFromValues.
+    # Secrets from the Kubernetes secret manager reach pods in other namespaces only with
+    # webhook.envVarMountMode Inline (the default), which writes the value into the pod spec.
     # Do not change the template while runs are active: their actions are only looked up in the
     # namespace the current template renders and in the default one.
     template: ""

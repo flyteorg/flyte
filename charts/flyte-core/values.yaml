@@ -507,9 +507,9 @@ configuration:
   # not passed through tpl. Empty runs everything in kubernetes.namespace. Set createNamespaces
   # to false when namespaces are provisioned separately; runs mapped to a missing one then fail.
   # A namespace Flyte creates is empty: add the service account, image pull secrets, quotas and
-  # RBAC its pods need yourself. Secrets from the Kubernetes secret manager are only injected into
-  # pods in its own namespace, so tasks in a mapped namespace need another secret manager or
-  # envVarsFromValues. Do not change the template while runs are active: their actions are only
+  # RBAC its pods need yourself. Secrets from the Kubernetes secret manager reach pods in other
+  # namespaces only with webhook.envVarMountMode Inline (the default), which writes the value into
+  # the pod spec. Do not change the template while runs are active: their actions are only
   # looked up in the namespace the current template renders and in the default one.
   namespaceMapping:
     template: ""
@@ -723,6 +723,16 @@ configuration:
     listenPort: 9443
     cacheInvalidationPort: 9444
     webhookTimeout: 30
+    # -- Secret managers to try in order; the first that injects the secret wins.
+    # `Embedded`: secrets managed by Flyte.
+    # `K8s`: user-managed Secrets in the pod's namespace (name: group, key: key; both required).
+    # Flyte does not create them or sync them across namespaces or clusters.
+    secretManagerTypes:
+      - Embedded
+    # -- How `Embedded` injects ENV_VAR secrets (case-insensitive):
+    # `Inline` (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec.
+    # `Reference`: secretKeyRef to Flyte's Secret only; fails outside its namespace.
+    envVarMountMode: Inline
 
   coPilot:
     image:
