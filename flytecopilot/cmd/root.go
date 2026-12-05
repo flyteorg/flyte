@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"runtime"
 
@@ -81,7 +82,11 @@ func NewDataCommand() *cobra.Command {
 				return err
 			}
 			rootOpts.Scope = promutils.NewScope("flyte:data")
-			cfg := storage.GetConfig()
+			cfg, err := withFederatedStore(context.Background(), storage.GetConfig(), os.Getenv, http.DefaultClient)
+			if err != nil {
+				return errors.Wrap(err, "failed to get the federated store's credentials")
+			}
+
 			store, err := storage.NewDataStore(cfg, rootOpts.Scope)
 			if err != nil {
 				return errors.Wrap(err, "failed to create datastore client")
