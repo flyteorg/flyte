@@ -219,7 +219,7 @@ configuration:
       - Embedded
     # -- How Embedded injects ENV_VAR secrets (case-insensitive):
     # Inline (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec.
-    # Reference: secretKeyRef to Flyte's Secret only; fails outside its namespace.
+    # Reference: always a secretKeyRef; outside Flyte's namespace, the Secret is first copied to the pod's namespace.
     envVarMountMode: Inline
 
   # namespaceMapping Where each run's TaskActions and pods are created
@@ -227,8 +227,8 @@ configuration:
     # template Namespace for a run, rendered from its project and domain, such as
     # "{{ project }}-{{ domain }}". Supports {{ org }}, {{ project }} and {{ domain }}, and is not
     # passed through tpl. Empty runs everything in flyte-core-components.actions.kubernetes.namespace.
-    # Secrets from the Kubernetes secret manager reach pods in other namespaces only with
-    # webhook.envVarMountMode Inline (the default), which writes the value into the pod spec.
+    # For pods in other namespaces, secrets from the Kubernetes secret manager are written into the
+    # pod spec, or copied to the pod's namespace with webhook.envVarMountMode Reference.
     # Do not change the template while runs are active: their actions are only looked up in the
     # namespace the current template renders and in the default one.
     template: ""

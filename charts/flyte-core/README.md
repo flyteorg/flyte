@@ -537,7 +537,7 @@ Distributed Flyte 2 core services
 | configuration.storage.providerConfig.s3.v2Signing | bool | `false` |  |
 | configuration.webhook.cacheInvalidationPort | int | `9444` |  |
 | configuration.webhook.certDir | string | `"/var/run/flyte/certs"` | Directory the webhook serves its TLS certs from. |
-| configuration.webhook.envVarMountMode | string | `"Inline"` | How `Embedded` injects ENV_VAR secrets (case-insensitive): `Inline` (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec. `Reference`: secretKeyRef to Flyte's Secret only; fails outside its namespace. |
+| configuration.webhook.envVarMountMode | string | `"Inline"` | How `Embedded` injects ENV_VAR secrets (case-insensitive): `Inline` (default): secretKeyRef to Flyte's Secret in its namespace, else the value is written into the pod spec. `Reference`: always a secretKeyRef; outside Flyte's namespace, the Secret is first copied to the pod's namespace. |
 | configuration.webhook.listenPort | int | `9443` |  |
 | configuration.webhook.localCert | bool | `true` | Whether to copy the webhook TLS certs from their Secret into certDir at startup. |
 | configuration.webhook.secretManagerTypes | list | `["Embedded"]` | Secret managers to try in order; the first that injects the secret wins. `Embedded`: secrets managed by Flyte. `K8s`: user-managed Secrets in the pod's namespace (name: group, key: key; both required). Flyte does not create them or sync them across namespaces or clusters. |

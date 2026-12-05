@@ -78,6 +78,18 @@ type EmbeddedSecretManagerInjector struct {
 	referenceNamespace string
 	secretCache        goCache.CacheInterface[SecretValue]
 	parentCfg          *config.Config
+	// secretCopyClient copies Flyte-managed Secrets to pod namespaces. See ensureSecretCopy for why
+	// it must read from the API server rather than an informer.
+	secretCopyClient client.Client
+}
+
+// EmbeddedInjectorOption customizes NewEmbeddedSecretManagerInjector.
+type EmbeddedInjectorOption func(*EmbeddedSecretManagerInjector)
+
+// WithSecretCopyClient sets the client that copies Flyte-managed Secrets to pod namespaces, needed
+// when k8sClient reads from an informer. Defaults to k8sClient.
+func WithSecretCopyClient(c client.Client) EmbeddedInjectorOption {
+	return func(i *EmbeddedSecretManagerInjector) { i.secretCopyClient = c }
 }
 
 func (i *EmbeddedSecretManagerInjector) Type() config.SecretManagerType {
@@ -352,13 +364,7 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	mountsAsEnvVar := secret.MountRequirement == core.Secret_ANY || secret.MountRequirement == core.Secret_ENV_VAR
 	inline := mode == config.EnvVarMountModeInline
 	inStoreNamespace := pod.GetNamespace() == i.cfg.K8sConfig.Namespace
-	switch {
-	case !mountsAsEnvVar || inline:
-	case mode == config.EnvVarMountModeReference && !inStoreNamespace:
-		return pod, false, fmt.Errorf(
-			"cannot mount secret [%s] in %s mode: pod namespace [%s] does not match the Kubernetes secret manager namespace [%s]",
-			secret.Key, mode, pod.GetNamespace(), i.cfg.K8sConfig.Namespace)
-	case pod.GetNamespace() == "":
+	if mountsAsEnvVar && !inline && pod.GetNamespace() == "" {
 		return pod, false, fmt.Errorf(
 			"cannot mount secret [%s] as an environment variable by reference: pod has no namespace", secret.Key)
 	}
@@ -393,8 +399,16 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 
 			i.injectAsEnvVarValue(secret, value, pod)
 		case resolved.isK8sSecret:
+			secretName := EncodeK8sSecretName(resolved.secretID)
+			if !inStoreNamespace {
+				source := types.NamespacedName{Name: secretName, Namespace: i.cfg.K8sConfig.Namespace}
+				if err := ensureSecretCopy(ctx, i.secretCopyClient, source, resolved.secretID, pod.GetNamespace()); err != nil {
+					logger.Errorf(ctx, "Failed to mount secret [%s] in %s mode: %v", secret.Key, mode, err)
+					return pod, false, err
+				}
+			}
 			i.injectAsEnvVar(secret, &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: EncodeK8sSecretName(resolved.secretID)},
+				LocalObjectReference: corev1.LocalObjectReference{Name: secretName},
 				Key:                  resolved.secretID,
 			}, pod)
 		default:
@@ -584,15 +598,21 @@ func NewEmbeddedSecretManagerInjector(
 	referenceNamespace string,
 	secretCache goCache.CacheInterface[SecretValue],
 	parentCfg *config.Config,
+	opts ...EmbeddedInjectorOption,
 ) SecretsInjector {
-	return &EmbeddedSecretManagerInjector{
+	injector := &EmbeddedSecretManagerInjector{
 		cfg:                cfg,
 		secretFetchers:     secretFetchers,
 		k8sClient:          k8sClient,
 		referenceNamespace: referenceNamespace,
 		secretCache:        secretCache,
 		parentCfg:          parentCfg,
+		secretCopyClient:   k8sClient,
 	}
+	for _, opt := range opts {
+		opt(injector)
+	}
+	return injector
 }
 
 type MockableControllerRuntimeClient interface {

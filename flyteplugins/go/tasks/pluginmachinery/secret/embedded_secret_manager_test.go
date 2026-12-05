@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/mocks"
@@ -1194,8 +1195,8 @@ func TestEmbeddedSecretManagerInjector_FetcherOrder(t *testing.T) {
 }
 
 // EnvVarMountMode decides how an ENV_VAR secret reaches the pod: Inline references the Secret when
-// the pod shares its namespace and otherwise writes the value into the pod spec; Reference only
-// references the Flyte-managed Secret and fails for pods outside its namespace.
+// the pod shares its namespace and otherwise writes the value into the pod spec; Reference always
+// references the Flyte-managed Secret, copying it to the pod's namespace if that is another one.
 func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 	ctx := context.Background()
 	const (
@@ -1287,13 +1288,28 @@ func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 		assertReferenced(t, envOf(pod), secretsNS)
 	})
 
-	t.Run("Reference fails in other namespaces", func(t *testing.T) {
-		for _, podNS := range []string{otherNS, ""} {
-			pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), &mocks.MockableControllerRuntimeClient{}, podNS)
-			assert.ErrorContains(t, err, "does not match the Kubernetes secret manager namespace", podNS)
-			assert.False(t, injected, podNS)
-			assert.Nil(t, envOf(pod), podNS)
+	t.Run("Reference copies the Secret to other namespaces", func(t *testing.T) {
+		stored := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: EncodeK8sSecretName(secretID), Namespace: secretsNS},
+			Data:       map[string][]byte{secretID: []byte("s3cr3t")},
 		}
+		c := newCopyTestClient(t, interceptor.Funcs{}, stored)
+
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), c, otherNS)
+		require.NoError(t, err)
+		require.True(t, injected)
+		assertReferenced(t, envOf(pod), otherNS)
+
+		secretCopy := &corev1.Secret{}
+		require.NoError(t, c.Get(ctx, types.NamespacedName{Name: stored.Name, Namespace: otherNS}, secretCopy))
+		assert.Equal(t, stored.Data, secretCopy.Data)
+	})
+
+	t.Run("Reference fails for a pod without a namespace", func(t *testing.T) {
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), &mocks.MockableControllerRuntimeClient{}, "")
+		assert.ErrorContains(t, err, "pod has no namespace")
+		assert.False(t, injected)
+		assert.Nil(t, envOf(pod))
 	})
 
 	t.Run("Reference fails for a secret not stored in a Kubernetes secret", func(t *testing.T) {
