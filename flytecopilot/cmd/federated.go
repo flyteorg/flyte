@@ -23,7 +23,7 @@ import (
 // store's marker, and the pod's workload identity (the attempt it runs and its projected
 // service-account token) and the control plane's endpoint, to get the run's credentials with.
 const (
-	federatedStoreEnv = "UNION_STORE_CREDENTIALS"
+	federatedStoreEnv = "FLYTE_STORAGE_CREDENTIALS"
 	workloadEnv       = "_U_WORKLOAD"
 	workloadTokenEnv  = "_U_WORKLOAD_TOKEN_FILE"
 	endpointEnv       = "_U_EP_OVERRIDE"
