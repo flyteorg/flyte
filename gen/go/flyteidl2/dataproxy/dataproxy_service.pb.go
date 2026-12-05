@@ -188,10 +188,14 @@ func (*ProjectDataArea) Descriptor() ([]byte, []int) {
 // run's data. Each prefix that lives in a different bucket is its own
 // StorageGrant.
 //
-// Not included: inputs a client offloaded before creating the run. Those are
-// content-addressed and shared by every run with the same inputs, so a run's
-// grant cannot reach them without reaching other runs' inputs; read them as
-// before, through the URI the run recorded.
+// Read only, as their own READ grant: two locations outside the run that its
+// tasks read. The inputs a client offloaded before creating the run, which are
+// content-addressed outside the run's prefixes: the directory of the action's
+// recorded inputs (the root action's, with no action named), which holds those
+// inputs alone. And the project's upload area (CreateUploadLocation's, for the
+// run's project and domain), where a client uploads what its runs read, such as
+// code bundles and image specs. A server may leave either out where it cannot
+// grant reads it does not also grant writes.
 //
 // With no run_name it names the whole store: every run in the request's
 // scope, or, for a request naming an organization instead of a scope, every
@@ -199,9 +203,10 @@ func (*ProjectDataArea) Descriptor() ([]byte, []int) {
 // act for many runs (a worker that serves an organization's tasks), never for a
 // task: servers decide who may ask, and should refuse anyone else.
 //
-// With run_name and action_name and READ_WRITE, the grant reads the whole run
-// (an action's inputs are earlier actions' outputs) and writes only that
-// action's metadata and the run's raw data.
+// With run_name and action_name and READ_WRITE, the grant reads and writes the
+// whole run: an action's inputs are earlier actions' outputs, and an action
+// writes its children's inputs, under names it picks as it submits them. With
+// READ, action_name narrows the metadata prefix to that action's.
 type MetadataStore struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
