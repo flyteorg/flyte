@@ -368,8 +368,8 @@ export type StorageGrant = Message<"flyteidl2.dataproxy.StorageGrant"> & {
 
   /**
    * What these credentials allow on prefixes. A READ_WRITE request may come
-   * back as several grants of different access (a run read whole, an action
-   * written).
+   * back as several grants of different access (the run written, what it was
+   * given from outside its prefixes only read).
    *
    * @generated from field: flyteidl2.dataproxy.CredentialAccess access = 3;
    */

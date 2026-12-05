@@ -745,8 +745,8 @@ type StorageGrant struct {
 	// is not under the volume's own path.
 	Prefixes []string `protobuf:"bytes,2,rep,name=prefixes,proto3" json:"prefixes,omitempty"`
 	// What these credentials allow on prefixes. A READ_WRITE request may come
-	// back as several grants of different access (a run read whole, an action
-	// written).
+	// back as several grants of different access (the run written, what it was
+	// given from outside its prefixes only read).
 	Access CredentialAccess `protobuf:"varint,3,opt,name=access,proto3,enum=flyteidl2.dataproxy.CredentialAccess" json:"access,omitempty"`
 	// When these stop working, or with store_enforced false, when to ask again.
 	// Always set.
