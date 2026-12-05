@@ -60,8 +60,7 @@ func TestInotifyInstancesHelper(t *testing.T) {
 func TestAccessor_InotifyInstances(t *testing.T) {
 	for disable, expected := range map[string]int{"false": 1, "true": 0} {
 		t.Run("DisableConfigWatch="+disable, func(t *testing.T) {
-			// #nosec G204
-			cmd := exec.Command(os.Args[0], "-test.run=^TestInotifyInstancesHelper$", "-test.v")
+			cmd := exec.Command(os.Args[0], "-test.run=^TestInotifyInstancesHelper$", "-test.v") //nolint:gosec // re-executes the test binary itself
 			cmd.Env = append(os.Environ(), inotifyHelperEnv+"="+disable)
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, string(out))
