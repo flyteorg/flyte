@@ -125,7 +125,7 @@ func childPodManager(t *testing.T, plugin k8s.Plugin, events map[watchedObjectKe
 	kubeClient := &pluginsCoreMock.KubeClient{}
 	kubeClient.EXPECT().GetClient().Return(builder.Build()).Maybe()
 
-	pm := NewPluginManager("test-plugin", plugin, kubeClient)
+	pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
 	pm.eventWatcher = &fakeEventWatcher{events: events}
 	return pm
 }
@@ -488,7 +488,7 @@ func TestAttachFaultingPod(t *testing.T) {
 		watcher := &fakeEventWatcher{events: map[watchedObjectKey][]*eventInfo{
 			{Namespace: "ns", Name: "pod", Kind: "Pod"}: {gpuFaultEvent(79, gpufault.SeverityCritical, base)},
 		}}
-		pm := NewPluginManager("test-plugin", nil, nil)
+		pm := NewPluginManager("test-plugin", nil, nil, nil)
 		pm.eventWatcher = watcher
 
 		phase := pluginsCore.PhaseInfoRetryableFailure("UnknownError", "Pod failed", &pluginsCore.TaskInfo{})

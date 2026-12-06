@@ -2,9 +2,12 @@ package interfaces
 
 import (
 	"context"
+	"errors"
 
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
+
+var ErrTriggerRevisionConflict = errors.New("optimistic lock failure: trigger was modified concurrently, please fetch latest and retry")
 
 // TriggerRepo manages the mutable triggers table and the append-only trigger_revisions table.
 // Mirrors the Action (latest state) + ActionEvent (history) pattern used elsewhere in OSS.
