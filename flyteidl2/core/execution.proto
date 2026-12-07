@@ -99,7 +99,7 @@ message ExecutionError {
     // The workload did not fit its resources: it was OOM killed, exceeded its
     // ephemeral storage limit, or was evicted from a node that ran low on a
     // resource it was using more of than it requested.
-    CATEGORY_RESOURCE = 1;
+    CATEGORY_COMPUTE_RESOURCE = 1;
   }
 
   // Set by the data plane when it classifies the failure. A resource failure

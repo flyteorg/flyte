@@ -178,7 +178,7 @@ func TestClassifyFailureCriticalClearsResourceCategory(t *testing.T) {
 	for _, code := range []string{"OOMKilled", "EphemeralStorageLimitExceeded"} {
 		t.Run(code, func(t *testing.T) {
 			phase := pluginsCore.PhaseInfoResourceRetryableFailure(code, "Pod failed", nil)
-			require.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, phase.Err().GetCategory())
+			require.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, phase.Err().GetCategory())
 
 			got := ClassifyFailure(phase, []*core.GpuFault{gpuFault(79, SeverityCritical)})
 
@@ -198,7 +198,7 @@ func TestClassifyFailureUserKeepsResourceCategory(t *testing.T) {
 
 	assert.Equal(t, "OOMKilled", got.Err().GetCode())
 	assert.Equal(t, core.ExecutionError_USER, got.Err().GetKind())
-	assert.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, got.Err().GetCategory())
+	assert.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, got.Err().GetCategory())
 }
 
 func TestClassifyFailureCriticalMessageAndCarriedFields(t *testing.T) {

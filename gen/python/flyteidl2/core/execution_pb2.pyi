@@ -99,9 +99,9 @@ class ExecutionError(_message.Message):
     class Category(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = []
         CATEGORY_UNSPECIFIED: _ClassVar[ExecutionError.Category]
-        CATEGORY_RESOURCE: _ClassVar[ExecutionError.Category]
+        CATEGORY_COMPUTE_RESOURCE: _ClassVar[ExecutionError.Category]
     CATEGORY_UNSPECIFIED: ExecutionError.Category
-    CATEGORY_RESOURCE: ExecutionError.Category
+    CATEGORY_COMPUTE_RESOURCE: ExecutionError.Category
     CODE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     ERROR_URI_FIELD_NUMBER: _ClassVar[int]
