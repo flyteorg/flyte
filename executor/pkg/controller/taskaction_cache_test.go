@@ -82,6 +82,7 @@ func TestBuildTaskCacheConfigCacheMaxAge(t *testing.T) {
 	}{
 		{name: "unset uses client default", maxAge: nil, expected: nil},
 		{name: "zero disables expiry", maxAge: durationpb.New(0), expected: durationPtr(0)},
+		{name: "negative uses client default", maxAge: durationpb.New(-5 * time.Second), expected: nil},
 		{name: "task age is carried on the key", maxAge: durationpb.New(90 * time.Minute), expected: durationPtr(90 * time.Minute)},
 	}
 	for _, tt := range tests {

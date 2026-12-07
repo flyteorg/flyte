@@ -361,3 +361,23 @@ func newTestDataStore(t *testing.T) *mem.DataStore {
 	require.NoError(t, err)
 	return store
 }
+
+func TestGetTreatsMissingLastUpdatedAtAsExpired(t *testing.T) {
+	store := newTestDataStore(t)
+	key := newCatalogKey(t)
+	key.MaxCacheAge = durationPtr(time.Hour)
+	client := NewWithServiceClient(&stubCacheService{
+		getFunc: func(context.Context, *connect.Request[cacheservicev2.GetCacheRequest]) (*connect.Response[cacheservicepb.GetCacheResponse], error) {
+			return connect.NewResponse(&cacheservicepb.GetCacheResponse{
+				Output: &cacheservicepb.CachedOutput{
+					Output:   &cacheservicepb.CachedOutput_OutputLiterals{OutputLiterals: &corepb.LiteralMap{}},
+					Metadata: &cacheservicepb.Metadata{SourceIdentifier: key.Identifier},
+				},
+			}), nil
+		},
+	}, store, 0)
+
+	_, err := client.Get(context.Background(), key)
+	require.Error(t, err)
+	assert.Equal(t, codes.NotFound, grpcstatus.Code(err))
+}

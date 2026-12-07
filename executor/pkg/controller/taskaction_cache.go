@@ -155,7 +155,7 @@ func buildTaskCacheConfig(
 		TypedInterface:       taskTemplate.GetInterface(),
 		InputReader:          tCtx.InputReader(),
 	}
-	if maxAge := metadata.GetCacheMaxAge(); maxAge != nil {
+	if maxAge := metadata.GetCacheMaxAge(); maxAge != nil && maxAge.AsDuration() >= 0 {
 		age := maxAge.AsDuration()
 		key.MaxCacheAge = &age
 	}

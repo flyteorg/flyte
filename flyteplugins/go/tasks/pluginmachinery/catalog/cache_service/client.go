@@ -94,10 +94,7 @@ func (c *Client) Get(ctx context.Context, key catalog.Key) (catalog.Entry, error
 	}
 	if maxCacheAge := c.maxCacheAgeFor(key); maxCacheAge > 0 {
 		lastUpdatedAt := output.GetMetadata().GetLastUpdatedAt()
-		if lastUpdatedAt == nil {
-			return catalog.Entry{}, grpcstatus.Error(codes.Internal, "received cache metadata without last_updated_at")
-		}
-		if time.Since(lastUpdatedAt.AsTime()) > maxCacheAge {
+		if lastUpdatedAt == nil || time.Since(lastUpdatedAt.AsTime()) > maxCacheAge {
 			return catalog.Entry{}, grpcstatus.Error(codes.NotFound, "artifact over age limit")
 		}
 	}
