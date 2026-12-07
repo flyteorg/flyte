@@ -817,8 +817,8 @@ export type ErrorInfo = Message<"flyteidl2.workflow.ErrorInfo"> & {
 
   /**
    * Mirrors ExecutionError.category: what the failure was about, independent of
-   * who it is attributed to (kind). CATEGORY_RESOURCE marks a workload that did
-   * not fit its resources.
+   * who it is attributed to (kind). CATEGORY_COMPUTE_RESOURCE marks a workload
+   * that did not fit its resources.
    *
    * @generated from field: flyteidl2.core.ExecutionError.Category category = 5;
    */
@@ -1718,7 +1718,7 @@ export enum RetryBudget {
   /**
    * Failures attributed to the user, limited by RetryStrategy.retries: failures
    * of user code, and resource failures (ExecutionError.category is
-   * CATEGORY_RESOURCE).
+   * CATEGORY_COMPUTE_RESOURCE).
    *
    * @generated from enum value: RETRY_BUDGET_USER = 1;
    */

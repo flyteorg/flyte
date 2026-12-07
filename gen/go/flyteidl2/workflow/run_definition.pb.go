@@ -137,7 +137,7 @@ const (
 	RetryBudget_RETRY_BUDGET_UNSPECIFIED RetryBudget = 0
 	// Failures attributed to the user, limited by RetryStrategy.retries: failures
 	// of user code, and resource failures (ExecutionError.category is
-	// CATEGORY_RESOURCE).
+	// CATEGORY_COMPUTE_RESOURCE).
 	RetryBudget_RETRY_BUDGET_USER RetryBudget = 1
 	// Failures attributed to the platform, limited by the platform and, when the
 	// task sets it, by RetryStrategy.on_system_error.
@@ -1692,8 +1692,8 @@ type ErrorInfo struct {
 	// by or coincident with a GPU fault.
 	GpuFault *core.GpuFault `protobuf:"bytes,4,opt,name=gpu_fault,json=gpuFault,proto3" json:"gpu_fault,omitempty"`
 	// Mirrors ExecutionError.category: what the failure was about, independent of
-	// who it is attributed to (kind). CATEGORY_RESOURCE marks a workload that did
-	// not fit its resources.
+	// who it is attributed to (kind). CATEGORY_COMPUTE_RESOURCE marks a workload
+	// that did not fit its resources.
 	Category core.ExecutionError_Category `protobuf:"varint,5,opt,name=category,proto3,enum=flyteidl2.core.ExecutionError_Category" json:"category,omitempty"`
 }
 
