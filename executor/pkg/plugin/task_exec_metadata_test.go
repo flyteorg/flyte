@@ -385,6 +385,15 @@ func TestNewTaskExecutionMetadata_TaskResourceDefaults(t *testing.T) {
 			},
 		},
 		{
+			name:         "a zero default adds no entry",
+			taskRequests: entries("cpu", "500m", "memory", "1Gi"),
+			defaults:     &task.TaskResourceDefaults{Requests: entries("storage", "0", "gpu", "0"), Max: entries("storage", "0")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+		{
 			name:         "no settings means no change",
 			taskRequests: entries("cpu", "4", "memory", "1Gi"),
 			want: v1.ResourceRequirements{
