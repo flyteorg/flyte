@@ -123,8 +123,6 @@ jobs:
           VERSION: ${{ github.ref_name }}
         run: |
           make tag-helm
-      # flyteconnector is bundled into both charts as a subchart, so it isn't
-      # pushed on its own.
       - name: Push charts to GHCR
         env:
           GHCR_USER: ${{ secrets.FLYTE_BOT_USERNAME }}
@@ -134,7 +132,7 @@ jobs:
           echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin
           out="$RUNNER_TEMP/oci-charts"
           mkdir -p "$out"
-          for chart in charts/flyte-core charts/flyte-binary; do
+          for chart in charts/flyteconnector charts/flyte-core charts/flyte-binary; do
             helm dependency build "$chart"
             helm package "$chart" -d "$out"
           done
