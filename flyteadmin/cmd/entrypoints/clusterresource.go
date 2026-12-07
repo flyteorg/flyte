@@ -48,8 +48,9 @@ var controllerRunCmd = &cobra.Command{
 }
 
 var controllerSyncCmd = &cobra.Command{
-	Use:   "sync",
-	Short: "This command will sync cluster resources",
+	Use:         "sync",
+	Short:       "This command will sync cluster resources",
+	Annotations: map[string]string{oneShotAnnotation: "true"},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := context.Background()
 		configuration := runtime.NewConfigurationProvider()

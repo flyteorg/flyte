@@ -11,8 +11,9 @@ import (
 )
 
 var parentMigrateCmd = &cobra.Command{
-	Use:   "migrate",
-	Short: "This command controls migration behavior for the Flyte admin database. Please choose a subcommand.",
+	Use:         "migrate",
+	Short:       "This command controls migration behavior for the Flyte admin database. Please choose a subcommand.",
+	Annotations: map[string]string{oneShotAnnotation: "true"},
 }
 
 // This runs all the migrations

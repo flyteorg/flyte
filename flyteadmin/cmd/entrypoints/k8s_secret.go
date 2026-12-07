@@ -7,8 +7,9 @@ import (
 )
 
 var secretsCmd = &cobra.Command{
-	Use:     "secret",
-	Aliases: []string{"secrets"},
+	Use:         "secret",
+	Aliases:     []string{"secrets"},
+	Annotations: map[string]string{oneShotAnnotation: "true"},
 }
 
 func init() {
