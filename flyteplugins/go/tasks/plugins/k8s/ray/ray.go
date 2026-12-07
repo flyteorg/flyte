@@ -57,6 +57,8 @@ const (
 	// so that the utils package it lives in, which pulls in an HTTP client, stays out of
 	// go.mod's build graph here.
 	rayClusterLabelKey = "ray.io/cluster"
+	// rayNodeTypeLabelKey is KubeRay's RayNodeTypeLabelKey, copied for the same reason.
+	rayNodeTypeLabelKey = "ray.io/node-type"
 )
 
 var logTemplateRegexes = struct {
@@ -967,6 +969,23 @@ func UpdateLinkReadiness(phaseInfo *pluginsCore.PhaseInfo, ready bool) {
 	}
 }
 
+// rayHeadPodName returns the name of the RayJob's head pod, or "" if it doesn't exist yet. KubeRay names it
+// <cluster>-head-<random suffix> unless deterministic head pod names are enabled, so look it up by label.
+func rayHeadPodName(ctx context.Context, pluginContext k8s.PluginContext, rayJob *rayv1.RayJob) string {
+	podList := &v1.PodList{}
+	err := pluginContext.K8sReader().List(ctx, podList, client.InNamespace(rayJob.Namespace), client.MatchingLabels{
+		rayClusterLabelKey:  rayJob.Status.RayClusterName,
+		rayNodeTypeLabelKey: string(rayv1.HeadNode),
+	})
+	if err != nil {
+		logger.Errorf(ctx, "Failed to list ray head pod. Error: %v", err)
+	}
+	if len(podList.Items) == 0 {
+		return ""
+	}
+	return podList.Items[0].Name
+}
+
 func isRayHeadReady(ctx context.Context, rayJobName, rayClusterName string, pluginContext k8s.PluginContext) (bool, error) {
 	podList := &v1.PodList{}
 	err := pluginContext.K8sReader().List(ctx, podList, client.MatchingLabels{rayClusterLabelKey: rayClusterName})
@@ -1018,7 +1037,7 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 		return pluginsCore.PhaseInfoQueuedWithTaskInfo(time.Now(), pluginsCore.DefaultPhaseVersion, "Scheduling", info), nil
 	}
 
-	podName := fmt.Sprintf("%s-head", rayJob.Status.RayClusterName)
+	podName := rayHeadPodName(ctx, pluginContext, rayJob)
 	phaseInfo, err := flytek8s.DemystifyFailedOrPendingPod(ctx, pluginContext, *info, rayJob.Namespace, podName, RayHeadContainerName)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to demystify pod status for ray head node. Error: %v", err)
