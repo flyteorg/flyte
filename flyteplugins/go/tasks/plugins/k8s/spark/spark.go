@@ -91,6 +91,15 @@ func (sparkResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsCo
 		return nil, err
 	}
 	app := createSparkApplication(&sparkJob, sparkConfig, driverSpec, executorSpec)
+	// Propagate the task's pod metadata (k8s_pod / pod_template labels and annotations) onto the CR
+	// itself, as the PyTorch, TFJob, and MPIJob plugins do. The driver and executor pod specs
+	// already receive this metadata. Without ObjectMeta the CR only gets the execution labels
+	// that the plugin manager stamps on every resource.
+	_, objectMeta, _, err := flytek8s.ToK8sPodSpec(ctx, taskCtx)
+	if err != nil {
+		return nil, err
+	}
+	app.ObjectMeta = *objectMeta
 	return app, nil
 }
 
