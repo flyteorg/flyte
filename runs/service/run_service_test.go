@@ -3333,7 +3333,15 @@ func TestDeployTrigger_RevisionConflictIsAborted(t *testing.T) {
 
 	_, err := NewTriggerService(repo).DeployTrigger(context.Background(), connect.NewRequest(&triggerpb.DeployTriggerRequest{
 		Name:     &common.TriggerName{Project: "p", Domain: "d", TaskName: "t", Name: "n"},
+		Spec:     &triggerpb.TriggerSpec{},
 		Revision: 1,
 	}))
 	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
+}
+
+func TestDeployTrigger_RejectsMissingSpec(t *testing.T) {
+	_, err := NewTriggerService(&repoMocks.Repository{}).DeployTrigger(context.Background(), connect.NewRequest(&triggerpb.DeployTriggerRequest{
+		Name: &common.TriggerName{Project: "p", Domain: "d", TaskName: "t", Name: "n"},
+	}))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

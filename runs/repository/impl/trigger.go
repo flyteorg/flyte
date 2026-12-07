@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
+	"github.com/flyteorg/flyte/v2/flytestdlib/database"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
@@ -314,6 +315,9 @@ func insertTriggerRevision(ctx context.Context, tx *sqlx.Tx, t *models.Trigger, 
 		t.DeployedAt, t.UpdatedAt, t.TriggeredAt, t.DeletedAt,
 		action.String(),
 	)
+	if database.IsPgErrorWithCode(err, database.PgDuplicatedKey) {
+		return interfaces.ErrTriggerRevisionConflict
+	}
 	if err != nil {
 		return fmt.Errorf("failed to insert trigger revision: %w", err)
 	}

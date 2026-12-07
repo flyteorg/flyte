@@ -40,6 +40,9 @@ func (s *triggerService) DeployTrigger(
 	if err := request.Validate(); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	if request.GetSpec() == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("trigger spec is required"))
+	}
 	if err := validateCronExpression(request.GetName().GetName(), request.GetAutomationSpec()); err != nil {
 		return nil, err
 	}
