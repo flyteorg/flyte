@@ -30,9 +30,13 @@ The actions service exports three gauges for its `WatchForUpdates` subscriptions
 the long-lived streams a client opens to follow one parent action's children. Each
 replica reports its own, so a fleet-wide sum is the number of open watches in the
 deployment and a per-instance `max` shows a replica carrying more than its share.
-The gauges are per process and carry no replica label of their own. Telling replicas apart
-relies on the labels your scrape adds to each target, such as the pod name; without one, the
-replicas of a service share a series and the gauges flip between their values instead of
+The gauges are per process and carry no replica label of their own. Prometheus scrapes the
+collector, not flyte2, so the labels the scrape adds (such as `pod`) name the collector and
+cannot tell replicas apart. To get one series per replica, give each replica its own resource
+attribute, for example `OTEL_RESOURCE_ATTRIBUTES=service.instance.id=$(POD_NAME)` with
+`POD_NAME` set from the pod's `metadata.name`, and keep `resource_to_telemetry_conversion`
+enabled on the collector's Prometheus exporter so the attribute becomes a label. Without one,
+the replicas of a service share a series and the gauges flip between their values instead of
 adding up.
 
 | metric | meaning |
