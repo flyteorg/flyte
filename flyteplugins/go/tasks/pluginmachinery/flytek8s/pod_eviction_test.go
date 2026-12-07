@@ -72,7 +72,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     EphemeralStorageLimitExceeded,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "container over its ephemeral storage limit",
@@ -82,7 +82,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     EphemeralStorageLimitExceeded,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "emptyDir over its size limit",
@@ -92,7 +92,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     EphemeralStorageLimitExceeded,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "node pressure, a container over its request",
@@ -103,7 +103,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     NodePressureEviction,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "node pressure, the pod over its pod-level request",
@@ -114,7 +114,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     NodePressureEviction,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "node pressure, the pod under its pod-level request",
@@ -169,7 +169,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     NodePressureEviction,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			// A kubelet with the PodDisruptionConditions gate off sets no condition.
@@ -180,7 +180,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     NodePressureEviction,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			// The kubelet names nobody: the pod kept within its request and something else, a
@@ -281,7 +281,7 @@ func TestDemystifyFailureEviction(t *testing.T) {
 			},
 			wantCode:     OOMKilled,
 			wantKind:     core.ExecutionError_USER,
-			wantCategory: core.ExecutionError_CATEGORY_RESOURCE,
+			wantCategory: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 		},
 		{
 			name: "an ordinary application failure has no category",
@@ -349,12 +349,12 @@ func TestOOMKilledIsAResourceFailure(t *testing.T) {
 		phaseInfo, err := DemystifySuccess(v1.PodStatus{ContainerStatuses: []v1.ContainerStatus{oomKilled}}, pluginsCore.TaskInfo{})
 		assert.NoError(t, err)
 		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().GetKind())
-		assert.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, phaseInfo.Err().GetCategory())
+		assert.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, phaseInfo.Err().GetCategory())
 	})
 
 	t.Run("the primary container of a running pod", func(t *testing.T) {
 		phaseInfo := DeterminePrimaryContainerPhase(context.TODO(), "primary", []v1.ContainerStatus{oomKilled}, &pluginsCore.TaskInfo{})
 		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().GetKind())
-		assert.Equal(t, core.ExecutionError_CATEGORY_RESOURCE, phaseInfo.Err().GetCategory())
+		assert.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, phaseInfo.Err().GetCategory())
 	})
 }

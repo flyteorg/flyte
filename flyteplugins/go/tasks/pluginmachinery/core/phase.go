@@ -343,7 +343,7 @@ func PhaseInfoResourceRetryableFailure(code, reason string, info *TaskInfo) Phas
 		Code:     code,
 		Message:  reason,
 		Kind:     core.ExecutionError_USER,
-		Category: core.ExecutionError_CATEGORY_RESOURCE,
+		Category: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
 	}, info, false)
 }
 
