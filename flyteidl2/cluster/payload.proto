@@ -47,6 +47,8 @@ message SelectClusterRequest {
     // server answers with its own endpoint and serves these from control-plane storage.
     OPERATION_TRACKED_RUN_DATA = 11;
     OPERATION_GET_CLUSTER_CONFIG = 12;
+    // The cluster that serves a sandbox session's API.
+    OPERATION_SANDBOX_SESSION = 13;
   }
 
   Operation operation = 8 [(buf.validate.field).enum = {
