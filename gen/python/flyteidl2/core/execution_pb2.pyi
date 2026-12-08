@@ -87,7 +87,7 @@ class TaskExecution(_message.Message):
     def __init__(self) -> None: ...
 
 class ExecutionError(_message.Message):
-    __slots__ = ["code", "message", "error_uri", "kind", "timestamp", "worker", "recoverability", "gpu_fault"]
+    __slots__ = ["code", "message", "error_uri", "kind", "timestamp", "worker", "recoverability", "gpu_fault", "category"]
     class ErrorKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = []
         UNKNOWN: _ClassVar[ExecutionError.ErrorKind]
@@ -96,6 +96,12 @@ class ExecutionError(_message.Message):
     UNKNOWN: ExecutionError.ErrorKind
     USER: ExecutionError.ErrorKind
     SYSTEM: ExecutionError.ErrorKind
+    class Category(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+        __slots__ = []
+        CATEGORY_UNSPECIFIED: _ClassVar[ExecutionError.Category]
+        CATEGORY_COMPUTE_RESOURCE: _ClassVar[ExecutionError.Category]
+    CATEGORY_UNSPECIFIED: ExecutionError.Category
+    CATEGORY_COMPUTE_RESOURCE: ExecutionError.Category
     CODE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     ERROR_URI_FIELD_NUMBER: _ClassVar[int]
@@ -104,6 +110,7 @@ class ExecutionError(_message.Message):
     WORKER_FIELD_NUMBER: _ClassVar[int]
     RECOVERABILITY_FIELD_NUMBER: _ClassVar[int]
     GPU_FAULT_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
     code: str
     message: str
     error_uri: str
@@ -112,7 +119,8 @@ class ExecutionError(_message.Message):
     worker: str
     recoverability: ContainerError.Kind
     gpu_fault: GpuFault
-    def __init__(self, code: _Optional[str] = ..., message: _Optional[str] = ..., error_uri: _Optional[str] = ..., kind: _Optional[_Union[ExecutionError.ErrorKind, str]] = ..., timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., worker: _Optional[str] = ..., recoverability: _Optional[_Union[ContainerError.Kind, str]] = ..., gpu_fault: _Optional[_Union[GpuFault, _Mapping]] = ...) -> None: ...
+    category: ExecutionError.Category
+    def __init__(self, code: _Optional[str] = ..., message: _Optional[str] = ..., error_uri: _Optional[str] = ..., kind: _Optional[_Union[ExecutionError.ErrorKind, str]] = ..., timestamp: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., worker: _Optional[str] = ..., recoverability: _Optional[_Union[ContainerError.Kind, str]] = ..., gpu_fault: _Optional[_Union[GpuFault, _Mapping]] = ..., category: _Optional[_Union[ExecutionError.Category, str]] = ...) -> None: ...
 
 class GpuFault(_message.Message):
     __slots__ = ["kind", "code", "name", "severity", "gpu_uuid", "gpu_index", "pci_bus_id", "node", "pid", "process"]
