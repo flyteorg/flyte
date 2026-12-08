@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -39,7 +40,7 @@ func newTraceAction() *actions.Action {
 func newTraceClient(runClient *runmocks.InternalRunServiceClient) *ActionsClient {
 	return &ActionsClient{
 		runClient:   runClient,
-		subscribers: make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers: make(map[string]map[chan *ActionUpdate]*subscription),
 		bufferSize:  1,
 	}
 }
@@ -61,14 +62,15 @@ func TestEnqueueTrace_RejectedRecordIsReturned(t *testing.T) {
 			mockClient := runmocks.NewInternalRunServiceClient(t)
 			mockClient.On("RecordAction", mock.Anything, mock.Anything).Return(tc.response, nil).Once()
 			c := newTraceClient(mockClient)
-			updates := c.Subscribe(traceRun, traceParent)
+			updates := c.Subscribe(newTraceAction().GetActionId().GetRun(), traceParent)
 
 			err := c.Enqueue(context.Background(), newTraceAction(), nil)
 
-			t.Logf("Enqueue error: %v; updates delivered: %d", err, len(updates))
 			require.Error(t, err)
 			assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
-			assert.Empty(t, updates, "a trace the run service rejected must not be reported as succeeded")
+			assert.NotContains(t, err.Error(), "failed to create action")
+			assert.Never(t, func() bool { return len(updates) > 0 }, 50*time.Millisecond, 5*time.Millisecond,
+				"a trace the run service rejected must not be reported as succeeded")
 		})
 	}
 }
@@ -80,10 +82,14 @@ func TestEnqueueTrace_AcceptedRecordNotifiesSubscribers(t *testing.T) {
 			Status: &status.Status{Code: int32(code.Code_OK)},
 		}), nil).Once()
 	c := newTraceClient(mockClient)
-	updates := c.Subscribe(traceRun, traceParent)
+	updates := c.Subscribe(newTraceAction().GetActionId().GetRun(), traceParent)
 
 	require.NoError(t, c.Enqueue(context.Background(), newTraceAction(), nil))
 
-	require.Len(t, updates, 1)
-	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, (<-updates).Phase)
+	select {
+	case update := <-updates:
+		assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, update.Phase)
+	case <-time.After(time.Second):
+		t.Fatal("no update delivered for an accepted trace")
+	}
 }

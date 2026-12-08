@@ -154,7 +154,7 @@ func TestNotifyRunService_MissingResponseAllowsRetry(t *testing.T) {
 			c := &ActionsClient{
 				runClient:      mockClient,
 				recordedFilter: filter,
-				subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+				subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 			}
 			ta, update := newTestActionUpdate("action-missing-response")
 			mockClient.On("RecordAction", mock.Anything, mock.Anything).
@@ -179,7 +179,7 @@ func TestNotifyRunService_InternalFailureAllowsRetry(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-internal-failure")
@@ -193,20 +193,13 @@ func TestNotifyRunService_InternalFailureAllowsRetry(t *testing.T) {
 			Message: "failed to create action: transient database error",
 		},
 	})
-	calls := 0
-	answered := func(result string) func(mock.Arguments) {
-		return func(mock.Arguments) {
-			calls++
-			t.Logf("call %d: run service answered %s", calls, result)
-		}
-	}
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(failed, nil).Run(answered("INTERNAL")).Twice()
+		Return(failed, nil).Twice()
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
 		Return(connect.NewResponse(&workflow.RecordActionResponse{
 			ActionId: update.ActionID,
 			Status:   &status.Status{Code: int32(code.Code_OK)},
-		}), nil).Run(answered("OK")).Once()
+		}), nil).Once()
 
 	// First event fails, so the action must stay retryable.
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -225,6 +218,28 @@ func TestNotifyRunService_InternalFailureAllowsRetry(t *testing.T) {
 	mockClient.AssertNumberOfCalls(t, "RecordAction", 3)
 }
 
+func TestNotifyRunService_InvalidArgumentIsNotRetried(t *testing.T) {
+	ctx := context.Background()
+	mockClient := runmocks.NewInternalRunServiceClient(t)
+	filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
+	assert.NoError(t, err)
+	c := &ActionsClient{
+		runClient:      mockClient,
+		recordedFilter: filter,
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+	}
+	ta, update := newTestActionUpdate("action-invalid")
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.RecordActionResponse{
+			Status: &status.Status{Code: int32(code.Code_INVALID_ARGUMENT), Message: "unsupported action spec type"},
+		}), nil).Once()
+
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	c.notifyRunService(ctx, ta, update, watch.Added)
+
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 1)
+}
+
 func TestNotifyRunService_AcceptedRecordDeduplicates(t *testing.T) {
 	ctx := context.Background()
 
@@ -236,7 +251,7 @@ func TestNotifyRunService_AcceptedRecordDeduplicates(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-accepted")

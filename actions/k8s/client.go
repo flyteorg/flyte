@@ -240,7 +240,8 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			},
 		}
 		if err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))); err != nil {
-			return err
+			logger.Warnf(ctx, "Failed to record trace action in run service for %s: %v", actionID.GetName(), err)
+			return connect.NewError(connect.CodeOf(err), errors.New("failed to record trace action"))
 		}
 
 		// Notify SDK runtime informer
@@ -901,9 +902,11 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 				Task: ta,
 			}
 		}
-		if err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))); err != nil {
+		err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq)))
+		if err != nil {
 			logger.Warnf(ctx, "Failed to record action in run service for %s: %v", update.ActionID.Name, err)
-		} else {
+		}
+		if err == nil || connect.CodeOf(err) == connect.CodeInvalidArgument {
 			c.recordedFilter.Add(ctx, actionKey)
 		}
 	}

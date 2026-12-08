@@ -242,7 +242,7 @@ func TestNotifyRunService_Condition(t *testing.T) {
 
 		mockClient.EXPECT().RecordAction(mock.Anything, mock.MatchedBy(func(r *connect.Request[workflow.RecordActionRequest]) bool {
 			return r.Msg.GetCondition().GetName() == "approve"
-		})).Return(&connect.Response[workflow.RecordActionResponse]{}, nil)
+		})).Return(acceptedRecordActionResponse(ta), nil)
 
 		c.notifyRunService(ctx, ta, update, watch.Added)
 	})
