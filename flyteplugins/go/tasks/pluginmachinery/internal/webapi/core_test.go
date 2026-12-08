@@ -6,11 +6,62 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"k8s.io/utils/clock"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
+	coreMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi"
+	cacheMocks "github.com/flyteorg/flyte/v2/flytestdlib/autorefreshcache/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
+	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
+
+func TestHandleCreatesResourceOnTheCallThatGrantsItsToken(t *testing.T) {
+	ctx := context.Background()
+
+	tID := &coreMocks.TaskExecutionID{}
+	tID.EXPECT().GetGeneratedName().Return("abc")
+	tMeta := &coreMocks.TaskExecutionMetadata{}
+	tMeta.EXPECT().GetTaskExecutionID().Return(tID)
+	rm := &coreMocks.ResourceManager{}
+	rm.EXPECT().AllocateResource(mock.Anything, core.ResourceNamespace("ns"), "abc", mock.Anything).
+		Return(core.AllocationStatusGranted, nil)
+	reader := &coreMocks.PluginStateReader{}
+	reader.EXPECT().Get(mock.Anything).Return(0, nil)
+	var saved *webapi.State
+	writer := &coreMocks.PluginStateWriter{}
+	writer.EXPECT().Put(mock.Anything, mock.Anything).Run(func(_ uint8, v interface{}) {
+		saved = v.(*webapi.State)
+	}).Return(nil)
+	tCtx := &coreMocks.TaskExecutionContext{}
+	tCtx.EXPECT().TaskExecutionMetadata().Return(tMeta)
+	tCtx.EXPECT().ResourceManager().Return(rm)
+	tCtx.EXPECT().PluginStateReader().Return(reader)
+	tCtx.EXPECT().PluginStateWriter().Return(writer)
+
+	p := newPluginWithProperties(webapi.PluginConfig{
+		ResourceQuotas: map[core.ResourceNamespace]int{"ns": 1},
+	})
+	p.EXPECT().ResourceRequirements(mock.Anything, mock.Anything).Return("ns", core.ResourceConstraintsSpec{}, nil)
+	p.EXPECT().Create(mock.Anything, mock.Anything).Return("remote-job", nil, nil)
+	cache := &cacheMocks.AutoRefresh{}
+	cache.EXPECT().GetOrCreate("abc", mock.Anything).Return(CacheItem{}, nil)
+
+	plugin := CorePlugin{
+		id:             "test",
+		p:              p,
+		cache:          cache,
+		tokenAllocator: newTokenAllocator(clock.RealClock{}),
+		metrics:        newMetrics(promutils.NewTestScope()),
+	}
+	transition, err := plugin.Handle(ctx, tCtx)
+
+	assert.NoError(t, err)
+	assert.Equal(t, core.PhaseQueued, transition.Info().Phase())
+	assert.Equal(t, webapi.PhaseResourcesCreated, saved.Phase)
+	assert.Equal(t, "remote-job", saved.ResourceMeta)
+}
 
 func Test_validateConfig(t *testing.T) {
 	t.Run("In range", func(t *testing.T) {
