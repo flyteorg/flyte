@@ -149,6 +149,25 @@ func TestDeploy_InjectsInternalAppEndpointPattern(t *testing.T) {
 	assert.Equal(t, "http://{app_fqdn}-proj-dev.flyte.svc.cluster.local", pattern)
 }
 
+func TestDeploy_AppEnvOverridesDefaultEnvVars(t *testing.T) {
+	c := testClient(t)
+	c.cfg.DefaultEnvVars = map[string]string{"_U_EP_OVERRIDE": "cluster", "OTHER": "default"}
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.GetContainer().Env = []*flytecoreapp.KeyValuePair{{Key: "_U_EP_OVERRIDE", Value: "app"}}
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(),
+		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+
+	got := map[string][]string{}
+	for _, e := range ksvc.Spec.Template.Spec.Containers[0].Env {
+		got[e.Name] = append(got[e.Name], e.Value)
+	}
+	assert.Equal(t, []string{"app"}, got["_U_EP_OVERRIDE"])
+	assert.Equal(t, []string{"default"}, got["OTHER"])
+}
+
 func TestDeploy_InjectsExecutionEnvVars(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")

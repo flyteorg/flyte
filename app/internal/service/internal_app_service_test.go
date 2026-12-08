@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app/appconnect"
@@ -348,4 +352,20 @@ func TestWatch_AppIDTarget(t *testing.T) {
 	// No snapshot apps, channel closed — stream ends immediately.
 	assert.False(t, stream.Receive())
 	k8s.AssertExpectations(t)
+}
+
+func TestDeployErrorCode_K8sRejections(t *testing.T) {
+	gk := schema.GroupKind{Group: "serving.knative.dev", Kind: "Service"}
+	for name, tc := range map[string]struct {
+		err  error
+		want connect.Code
+	}{
+		"invalid object": {k8serrors.NewInvalid(gk, "a_b", field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), "a_b", "bad")}), connect.CodeInvalidArgument},
+		"webhook denial": {k8serrors.NewBadRequest(`admission webhook "x" denied the request`), connect.CodeInvalidArgument},
+		"webhook down":   {k8serrors.NewInternalError(fmt.Errorf("failed calling webhook")), connect.CodeInternal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, deployErrorCode(fmt.Errorf("failed to create KService: %w", tc.err)))
+		})
+	}
 }
