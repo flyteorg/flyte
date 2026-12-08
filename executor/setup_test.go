@@ -12,6 +12,8 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/cache"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 )
@@ -39,4 +41,33 @@ func TestWatchPodTemplatesPopulatesDefaultStore(t *testing.T) {
 	// fallback to the default namespace for pods running elsewhere
 	assert.NotNil(t, flytek8s.DefaultPodTemplateStore.LoadOrDefault("other-ns", "flyte-template"))
 	assert.Nil(t, flytek8s.DefaultPodTemplateStore.LoadOrDefault("flyte", "missing"))
+}
+
+// startRecordingCache records whether it was started.
+type startRecordingCache struct {
+	ctrlcache.Cache
+	started bool
+}
+
+func (c *startRecordingCache) Start(context.Context) error {
+	c.started = true
+	return nil
+}
+
+// The Event cache must not be one of the caches the manager waits for before it starts
+// leader election, so it runs as a runnable that needs no leader election and does not
+// expose its cache.
+func TestBackgroundCacheDoesNotGateLeaderElection(t *testing.T) {
+	inner := &startRecordingCache{}
+	var runnable manager.Runnable = backgroundCache{cache: inner}
+
+	_, exposesCache := runnable.(interface{ GetCache() ctrlcache.Cache })
+	assert.False(t, exposesCache, "the manager waits for runnables that expose a cache to sync")
+
+	leaderElectionRunnable, ok := runnable.(manager.LeaderElectionRunnable)
+	require.True(t, ok, "runnables that don't say otherwise wait for leader election")
+	assert.False(t, leaderElectionRunnable.NeedLeaderElection())
+
+	require.NoError(t, runnable.Start(context.Background()))
+	assert.True(t, inner.started)
 }

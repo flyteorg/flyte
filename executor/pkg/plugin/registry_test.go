@@ -188,3 +188,31 @@ func TestRegistry_K8sPluginsShareOneEventWatcher(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "dask", p.GetID())
 }
+
+// With an Event cache set, the event watcher subscribes to it and not to the kube client's cache.
+func TestRegistry_EventWatcherUsesEventCache(t *testing.T) {
+	kubeCacheInformer := &countingInformer{FakeInformer: &controllertest.FakeInformer{}}
+	kubeClient := &pluginsCoreMock.KubeClient{}
+	kubeClient.EXPECT().GetCache().Return(&countingCache{
+		FakeInformers: &informertest.FakeInformers{},
+		informer:      kubeCacheInformer,
+	}).Maybe()
+
+	eventCacheInformer := &countingInformer{FakeInformer: &controllertest.FakeInformer{}}
+	eventCache := &countingCache{
+		FakeInformers: &informertest.FakeInformers{},
+		informer:      eventCacheInformer,
+	}
+
+	reg := &mockPluginRegistry{
+		k8sPlugins: []k8sPlugin.PluginEntry{
+			{ID: "pod", RegisteredTaskTypes: []string{"python"}, Plugin: &k8sMocks.Plugin{}},
+		},
+	}
+	setupCtx := NewSetupContext(kubeClient, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
+	r := NewRegistry(setupCtx, reg, WithEventCache(eventCache))
+	require.NoError(t, r.Initialize(context.Background()))
+
+	assert.Equal(t, 1, eventCacheInformer.handlers)
+	assert.Equal(t, 0, kubeCacheInformer.handlers)
+}
