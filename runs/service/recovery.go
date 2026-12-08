@@ -37,8 +37,12 @@ func (s *RunService) validateRecovery(ctx context.Context, runID *common.RunIden
 		Name: RootActionName,
 	})
 	if err != nil {
-		return connect.NewError(connect.CodeNotFound,
-			fmt.Errorf("source run %s not found: %w", source.GetName(), err))
+		if errors.Is(err, interfaces.ErrActionNotFound) {
+			return connect.NewError(connect.CodeNotFound,
+				fmt.Errorf("source run %s not found: %w", source.GetName(), err))
+		}
+		return connect.NewError(connect.CodeInternal,
+			fmt.Errorf("failed to look up source run %s: %w", source.GetName(), err))
 	}
 	// If the source run is not in terminal phase, we cannot recover from it
 	if !IsTerminalPhase(common.ActionPhase(rootAction.Phase)) {

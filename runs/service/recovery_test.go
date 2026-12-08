@@ -79,7 +79,7 @@ func TestValidateRecovery_RejectsMissingSourceRun(t *testing.T) {
 
 	actionRepo.On("GetAction", mock.Anything,
 		matchActionID(&common.ActionIdentifier{Run: source, Name: RootActionName})).
-		Return(nil, errors.New("action not found")).Once()
+		Return(nil, interfaces.ErrActionNotFound).Once()
 
 	err := svc.validateRecovery(context.Background(), recoveryTestRunID(), recoverRelation(source))
 	require.Error(t, err)
