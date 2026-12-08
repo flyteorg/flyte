@@ -72,6 +72,7 @@ type fakePlugin struct {
 	handleErrors   []error
 	abortErrors    []error
 	finalizeErrors []error
+	abortFunc      func(context.Context, pluginsCore.TaskExecutionContext) error
 	handleCalls    int
 	abortCalls     int
 	finalizeCalls  int
@@ -98,9 +99,12 @@ func (f *fakePlugin) Handle(ctx context.Context, tCtx pluginsCore.TaskExecutionC
 	}
 	return f.transitions[call], nil
 }
-func (f *fakePlugin) Abort(_ context.Context, _ pluginsCore.TaskExecutionContext) error {
+func (f *fakePlugin) Abort(ctx context.Context, tCtx pluginsCore.TaskExecutionContext) error {
 	call := f.abortCalls
 	f.abortCalls++
+	if f.abortFunc != nil {
+		return f.abortFunc(ctx, tCtx)
+	}
 	if call < len(f.abortErrors) {
 		return f.abortErrors[call]
 	}
@@ -1554,6 +1558,55 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(persisted.Status.PluginPhase).To(Equal(pluginsCore.PhaseRunning.String()))
 			Expect(persisted.Status.TimeoutAt).To(BeNil())
 			Expect(fake.abortCalls).To(BeZero())
+		})
+
+		It("deletes a resource the plugin created on the poll that timed the attempt out", func() {
+			nn := createTaskAction("qt-late-create",
+				buildTaskTemplateBytesWithQueuedTimeoutAndRetries(1))
+			base := getTaskAction(nn).CreationTimestamp.Time
+			fakeClock := testingclock.NewFakeClock(base)
+			type remoteState struct{ Token, Created bool }
+			createCalls, deleteCalls := 0, 0
+			fake := &fakePlugin{id: "timeout-plugin"}
+			fake.handleFunc = func(_ context.Context, tCtx pluginsCore.TaskExecutionContext) (pluginsCore.Transition, error) {
+				state := remoteState{}
+				if _, err := tCtx.PluginStateReader().Get(&state); err != nil {
+					return pluginsCore.UnknownTransition, err
+				}
+				if !state.Created {
+					if state.Token {
+						createCalls++
+					}
+					if err := tCtx.PluginStateWriter().Put(1, &remoteState{Token: true, Created: state.Token}); err != nil {
+						return pluginsCore.UnknownTransition, err
+					}
+				}
+				return pluginsCore.DoTransition(pluginsCore.PhaseInfoQueued(
+					fakeClock.Now(), pluginsCore.DefaultPhaseVersion, "queued")), nil
+			}
+			fake.abortFunc = func(_ context.Context, tCtx pluginsCore.TaskExecutionContext) error {
+				state := remoteState{}
+				if _, err := tCtx.PluginStateReader().Get(&state); err != nil {
+					return err
+				}
+				if state.Created {
+					deleteCalls++
+				}
+				return nil
+			}
+			r := newReconciler(fake, fakeClock, &recordingEventsClient{}, nil)
+			req := reconcile.Request{NamespacedName: nn}
+
+			_, err := r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(createCalls).To(BeZero())
+
+			fakeClock.Step(10 * time.Second)
+			_, err = r.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(getTaskAction(nn).Status.Attempts).To(Equal(uint32(2)))
+			Expect(createCalls).To(Equal(1))
+			Expect(deleteCalls).To(Equal(1))
 		})
 
 		It("ends an attempt still waiting for resources past its budget when the plugin saves state each poll", func() {

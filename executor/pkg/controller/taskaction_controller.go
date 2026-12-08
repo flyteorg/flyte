@@ -797,6 +797,7 @@ func (r *TaskActionReconciler) setAttemptTimeout(
 	if err := r.markTimeoutPending(ctx, taskAction, deadline, stateMgr); err != nil {
 		return ctrl.Result{}, err
 	}
+	*stateMgr = *plugin.NewPluginStateManager(taskAction.Status.PluginState, taskAction.Status.PluginStateVersion)
 	return r.reconcileTimedOutAttempt(ctx, taskAction, original, p, tCtx, timeouts)
 }
 
