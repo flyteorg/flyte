@@ -134,7 +134,7 @@ make help
 
 ## Versioning and Releases
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed release instructions.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for detailed release instructions.
 
 ## Generated Code
 
@@ -164,4 +164,4 @@ The `gen/` directory contains auto-generated code and should not be manually edi
 
 ## Contributing
 
-We welcome contributions to Flyte 2! Please follow the guide [here](CONTRIBUTING.md).
+We welcome contributions to Flyte 2! Please follow the guide [here](../CONTRIBUTING.md).
