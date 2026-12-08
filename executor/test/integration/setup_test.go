@@ -34,6 +34,7 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -46,6 +47,7 @@ import (
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
@@ -60,6 +62,7 @@ var (
 	testEnv        *envtest.Environment
 	k8sClient      client.WithWatch
 	pluginClient   client.Client
+	sharedCache    ctrlcache.Cache
 	reconciler     *controller.TaskActionReconciler
 	actionsClient  *actionsk8s.ActionsClient
 	runClient      *recordingRunClient
@@ -133,6 +136,7 @@ func TestMain(m *testing.M) {
 		return
 	}
 	pluginClient = mgr.GetClient()
+	sharedCache = mgr.GetCache()
 
 	labeled.SetMetricKeys(
 		contextutils.ProjectKey,
@@ -167,8 +171,13 @@ func TestMain(m *testing.M) {
 
 	// Actions half: the client that Enqueues CRs and watches them back.
 	runClient = &recordingRunClient{}
+	recordedFilter, err := fastcheck.NewOppoBloomFilter(1024, "integration_actions_filter", noop.NewMeterProvider())
+	if err != nil {
+		log.Printf("Failed to create actions dedup filter: %v", err)
+		return
+	}
 	var acErr error
-	actionsClient, acErr = actionsk8s.NewActionsClient(k8sClient, mgr.GetCache(), "flyte", 32, 1, runClient, 1024, promutils.NewScope("integration_actions"))
+	actionsClient, acErr = actionsk8s.NewActionsClient(k8sClient, mgr.GetCache(), "flyte", 32, 1, runClient, recordedFilter, "", true)
 	if acErr != nil {
 		log.Printf("Failed to create actions client: %v", acErr)
 		return

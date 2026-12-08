@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
@@ -13,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -27,6 +27,7 @@ import (
 	pluginsUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	stdErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 )
 
 const pluginStateVersion = 1
@@ -71,17 +72,23 @@ type PluginManager struct {
 	plugin     k8s.Plugin
 	kubeClient pluginsCore.KubeClient
 
-	eventWatcher     objectEventWatcher
-	eventWatcherOnce sync.Once
-	eventWatcherErr  error
+	// eventWatcher is shared by every PluginManager in the executor. Nil disables event lookups.
+	eventWatcher ObjectEventWatcher
 }
 
-// NewPluginManager creates a PluginManager that wraps a k8s.Plugin.
-func NewPluginManager(id string, plugin k8s.Plugin, kubeClient pluginsCore.KubeClient) *PluginManager {
+// NewPluginManager creates a PluginManager that wraps a k8s.Plugin. eventWatcher is the
+// executor-wide watcher it reads object events from, and may be nil.
+func NewPluginManager(
+	id string,
+	plugin k8s.Plugin,
+	kubeClient pluginsCore.KubeClient,
+	eventWatcher ObjectEventWatcher,
+) *PluginManager {
 	return &PluginManager{
-		id:         id,
-		plugin:     plugin,
-		kubeClient: kubeClient,
+		id:           id,
+		plugin:       plugin,
+		kubeClient:   kubeClient,
+		eventWatcher: eventWatcher,
 	}
 }
 
@@ -217,7 +224,7 @@ func (pm *PluginManager) getResource(ctx context.Context, tCtx pluginsCore.TaskE
 func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCore.TaskExecutionContext, o client.Object, k8sPluginState *k8s.PluginState) (pluginsCore.Transition, error) {
 	nsName := k8stypes.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}
 
-	if err := pm.kubeClient.GetClient().Get(ctx, nsName, o); err != nil {
+	if err := pm.getResourceState(ctx, nsName, o); err != nil {
 		if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) || k8serrors.IsResourceExpired(err) {
 			logger.Warningf(ctx, "Failed to find the Resource with name: %v. Error: %v", nsName, err)
 			failureReason := fmt.Sprintf("resource not found, name [%s]. reason: %s", nsName.String(), err.Error())
@@ -276,12 +283,60 @@ func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCor
 		}
 
 		if err := tCtx.OutputWriter().Put(ctx, opReader); err != nil {
+			// Outputs over the download limit stay over it, so retrying can't help.
+			if storage.IsExceedsLimit(err) {
+				return pluginsCore.DoTransition(pluginsCore.PhaseInfoFailure("OutputsTooLarge", err.Error(), p.Info())), nil
+			}
+			// Nothing writes outputs.pb for a raw container that declares no outputs:
+			// co-pilot only adds its uploader when there are outputs to upload.
+			if storage.IsNotFound(err) {
+				declared, readErr := declaresOutputs(ctx, tCtx)
+				if readErr != nil {
+					return pluginsCore.UnknownTransition, readErr
+				}
+				if !declared {
+					return pluginsCore.DoTransition(p), nil
+				}
+			}
 			return pluginsCore.UnknownTransition, err
 		}
 		return pluginsCore.DoTransition(p), nil
 	}
 
 	return pluginsCore.DoTransition(p), nil
+}
+
+// apiReaderProvider is implemented by KubeClients that can bypass the cache, such as the
+// controller-runtime manager.
+type apiReaderProvider interface {
+	GetAPIReader() client.Reader
+}
+
+// getResourceState reads o from the cache, falling back to the API server on a miss. The cache
+// can lag behind a just-created resource or be mid re-list, and treating that as a deletion
+// relaunches the resource in a loop until the system retries run out. If the API read is
+// forbidden, the cache result is used.
+func (pm *PluginManager) getResourceState(ctx context.Context, nsName k8stypes.NamespacedName, o client.Object) error {
+	err := pm.kubeClient.GetClient().Get(ctx, nsName, o)
+	if !k8serrors.IsNotFound(err) && !k8serrors.IsGone(err) && !k8serrors.IsResourceExpired(err) {
+		return err
+	}
+	apiReader, ok := pm.kubeClient.(apiReaderProvider)
+	if !ok {
+		return err
+	}
+	if apiErr := apiReader.GetAPIReader().Get(ctx, nsName, o); !k8serrors.IsForbidden(apiErr) {
+		return apiErr
+	}
+	return err
+}
+
+func declaresOutputs(ctx context.Context, tCtx pluginsCore.TaskExecutionContext) (bool, error) {
+	task, err := tCtx.TaskReader().Read(ctx)
+	if err != nil {
+		return false, fmt.Errorf("reading task template: %w", err)
+	}
+	return len(task.GetInterface().GetOutputs().GetVariables()) > 0, nil
 }
 
 // Handle implements pluginsCore.Plugin. It is invoked for every reconciliation round.
@@ -357,29 +412,6 @@ func (pm *PluginManager) Handle(ctx context.Context, tCtx pluginsCore.TaskExecut
 	return transition, nil
 }
 
-func (pm *PluginManager) initEventWatcher(ctx context.Context) {
-	if pm.eventWatcher != nil {
-		return
-	}
-
-	pm.eventWatcherOnce.Do(func() {
-		pm.eventWatcher, pm.eventWatcherErr = newControllerRuntimeEventWatcher(ctx, pm.kubeClient.GetCache())
-		if pm.eventWatcherErr != nil {
-			logger.Warnf(ctx, "Failed to initialize k8s object event watcher for plugin [%s]: %v", pm.GetID(), pm.eventWatcherErr)
-		}
-	})
-}
-
-// InitializeObjectEventWatcher starts watching Kubernetes object events for this plugin.
-// It is intended to be called during plugin initialization (before task handling starts).
-func (pm *PluginManager) InitializeObjectEventWatcher(ctx context.Context) error {
-	pm.initEventWatcher(ctx)
-	if pm.eventWatcherErr != nil {
-		return fmt.Errorf("failed to initialize k8s object event watcher for plugin %s: %w", pm.GetID(), pm.eventWatcherErr)
-	}
-	return nil
-}
-
 func (pm *PluginManager) attachRecentObjectEvents(
 	resource client.Object,
 	phaseInfo pluginsCore.PhaseInfo,
@@ -437,9 +469,10 @@ func objectKeyFor(resource client.Object) watchedObjectKey {
 // distributed job the fault happened on.
 type observedFault struct {
 	fault *core.GpuFault
-	// createdAt is when the fault was first recorded, which is when it happened. It is
-	// what orders faults gathered from several pods into the single sequence
-	// ClassifyFailure expects, so that the first fault of a severity is the earliest.
+	// createdAt is when the fault's event was first created, on the API server's clock,
+	// which is the one clock every node's events share. It is what orders faults gathered
+	// from several pods into the single sequence ClassifyFailure expects, so that the
+	// first fault of a severity is the earliest.
 	createdAt time.Time
 	podName   string
 }
@@ -739,10 +772,14 @@ func (pm *PluginManager) faultsOnPod(
 			}
 			continue
 		}
-		if !gpufault.RelevantToFailure(event.CreatedAt, event.LastObservedAt, failureAt) {
+		// The fault is judged from its first to its last observation, both on the clock of
+		// the recorder that saw it. Its creation is stamped by the API server when the write
+		// lands, which can be after the recorder's last observation and would make a genuine
+		// fault look like an inverted interval or like one that started after the failure.
+		if !gpufault.RelevantToFailure(event.FirstObservedAt, event.LastObservedAt, failureAt) {
 			logger.Debugf(ctx,
 				"ignoring GPU fault event %q on %s: active %s to %s, which does not reach the failure at %s",
-				event.Reason, podKey.Name, event.CreatedAt, event.LastObservedAt, failureAt)
+				event.Reason, podKey.Name, event.FirstObservedAt, event.LastObservedAt, failureAt)
 			continue
 		}
 		observed = append(observed, observedFault{fault: fault, createdAt: event.CreatedAt, podName: podKey.Name})
@@ -894,7 +931,7 @@ func (pm *PluginManager) Abort(ctx context.Context, tCtx pluginsCore.TaskExecuti
 		}
 	}
 
-	if err != nil && !k8serrors.IsNotFound(err) && !k8serrors.IsGone(err) {
+	if err != nil && !isResourceGone(err) {
 		logger.Warningf(ctx, "Failed to abort Resource with name: %v/%v. Error: %v",
 			resourceToFinalize.GetNamespace(), resourceToFinalize.GetName(), err)
 		return err
@@ -915,7 +952,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 
 	// Clear finalizers
 	if err := pm.kubeClient.GetClient().Get(ctx, nsName, o); err != nil {
-		if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+		if isResourceGone(err) {
 			return nil
 		}
 		return err
@@ -924,7 +961,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	if len(o.GetFinalizers()) > 0 {
 		o.SetFinalizers([]string{})
 		if err := pm.kubeClient.GetClient().Update(ctx, o); err != nil {
-			if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+			if isResourceGone(err) {
 				return nil
 			}
 			logger.Warningf(ctx, "Failed to clear finalizers for Resource: %v. Error: %v", nsName, err)
@@ -935,7 +972,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	cfg := config.GetK8sPluginConfig()
 	if cfg.DeleteResourceOnFinalize && !pm.plugin.GetProperties().DisableDeleteResourceOnFinalize {
 		if err := pm.kubeClient.GetClient().Delete(ctx, o); err != nil {
-			if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+			if isResourceGone(err) {
 				return nil
 			}
 			logger.Warningf(ctx, "Failed to delete Resource: %v. Error: %v", nsName, err)
@@ -944,4 +981,9 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	}
 
 	return nil
+}
+
+// isResourceGone reports whether err means the resource no longer exists, including when its CRD was never installed.
+func isResourceGone(err error) bool {
+	return k8serrors.IsNotFound(err) || k8serrors.IsGone(err) || meta.IsNoMatchError(err)
 }

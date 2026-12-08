@@ -32,10 +32,16 @@ const (
 	defaultWatchBufferSize                           = 100
 	notifyRetryMinBackoff                            = 50 * time.Millisecond
 	notifyRetryMaxBackoff                            = 5 * time.Second
+	defaultNotifyBatchSize                           = 100
+	maxNotifyBatchSize                               = 10_000
 	notificationMeterName                            = "runs-repository"
 	notificationDeletedMetricName                    = "runs.notification.evictions"
+	notificationDroppedMetricName                    = "runs.notification.subscriber_drops"
+	notificationSentMetricName                       = "runs.notification.sent"
 	notificationBufferAction      notificationBuffer = "action"
 	notificationBufferRun         notificationBuffer = "run"
+	activeRunsMetricName                             = "runs.active"
+	activeRunsQueryTimeout                           = 5 * time.Second
 )
 
 // Defaults for the pq.Listener behind LISTEN/NOTIFY.
@@ -53,6 +59,17 @@ var terminalPhases = []int32{
 	int32(common.ActionPhase_ACTION_PHASE_TIMED_OUT),
 	int32(common.ActionPhase_ACTION_PHASE_RECOVERED),
 }
+
+// finalPhases are the phases a run or action reports only once it has ended. An abort
+// that arrives after one of them does not rewrite it: rewriting would turn a SUCCEEDED
+// run into ABORTED and hide its outputs, or replace a FAILED run's error with abort
+// info. (A repeat abort of an ABORTED one only re-arms pod termination; see
+// finishedAbortResult.)
+// FAILED and TIMED_OUT are final here even though UpdateActionPhase lets them move
+// on: the executor reports a retrying attempt as QUEUED (in-place restart, and
+// restart after a max-runtime timeout), so an action reports FAILED or TIMED_OUT
+// only once its retries are exhausted.
+var finalPhases = terminalPhases
 
 // activePhases is every ActionPhase not in terminalPhases.
 var activePhases = []int32{
@@ -74,10 +91,14 @@ type NotificationConfig struct {
 	// watchBufferSize is the capacity of each watch subscriber's notification channel. A notification for a
 	// subscriber whose channel is full is dropped.
 	watchBufferSize int
+	// batchSize is the maximum number of notifications sent in one pg_notify statement.
+	batchSize int
 }
 
 type notificationMetrics struct {
-	notifyDeletedCount metric.Int64Counter
+	notifyDeletedCount           metric.Int64Counter
+	subscriberDroppedNotifyCount metric.Int64Counter
+	notifySentCount              metric.Int64Counter
 }
 
 func newNotificationMetrics(provider metric.MeterProvider) (*notificationMetrics, error) {
@@ -96,7 +117,79 @@ func newNotificationMetrics(provider metric.MeterProvider) (*notificationMetrics
 		return nil, err
 	}
 
-	return &notificationMetrics{notifyDeletedCount: notifyDeletedCount}, nil
+	subscriberDroppedNotifyCount, err := provider.Meter(notificationMeterName).Int64Counter(
+		notificationDroppedMetricName,
+		metric.WithDescription("Notifications dropped because a subscriber channel was full"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	notifySentCount, err := provider.Meter(notificationMeterName).Int64Counter(
+		notificationSentMetricName,
+		metric.WithDescription("Notifications successfully sent by batched pg_notify"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return &notificationMetrics{
+		notifyDeletedCount:           notifyDeletedCount,
+		subscriberDroppedNotifyCount: subscriberDroppedNotifyCount,
+		notifySentCount:              notifySentCount,
+	}, nil
+}
+
+// phaseLabel turns ACTION_PHASE_RUNNING into RUNNING for the metric label.
+func phaseLabel(phase int32) string {
+	return strings.TrimPrefix(common.ActionPhase(phase).String(), "ACTION_PHASE_")
+}
+
+func registerActiveRunsGauge(
+	provider metric.MeterProvider,
+	countByPhase func(ctx context.Context) (map[interfaces.PhaseKey]int64, error),
+) error {
+	if provider == nil {
+		return nil
+	}
+	if _, ok := provider.(metricnoop.MeterProvider); ok {
+		return nil
+	}
+
+	meter := provider.Meter(notificationMeterName)
+
+	active, err := meter.Int64ObservableGauge(
+		activeRunsMetricName,
+		metric.WithDescription("Number of runs in each active phase"),
+	)
+	if err != nil {
+		return err
+	}
+
+	_, err = meter.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		ctx, cancel := context.WithTimeout(ctx, activeRunsQueryTimeout)
+		defer cancel()
+
+		counts, err := countByPhase(ctx)
+		if err != nil {
+			// Returning an error makes the SDK skip exporting every runs-service
+			// metric for this interval, so log and skip only this observation.
+			logger.Warnf(ctx, "skipping %s observation: %v", activeRunsMetricName, err)
+			return nil
+		}
+		// Report every active phase, including zeros, so a phase that empties
+		// drops to 0 instead of disappearing.
+		for _, phase := range activePhases {
+			// UNSPECIFIED is a placeholder, not a phase a run sits in.
+			if phase == int32(common.ActionPhase_ACTION_PHASE_UNSPECIFIED) {
+				continue
+			}
+			n := counts[interfaces.PhaseKey{Phase: phase, IsRoot: true}]
+			o.ObserveInt64(active, n, metric.WithAttributes(attribute.String("phase", phaseLabel(phase))))
+		}
+		return nil
+	}, active)
+	return err
 }
 
 func (m *notificationMetrics) recordDeleted(ctx context.Context, bufferFrom notificationBuffer, count int64) {
@@ -106,8 +199,22 @@ func (m *notificationMetrics) recordDeleted(ctx context.Context, bufferFrom noti
 	m.notifyDeletedCount.Add(ctx, count, metric.WithAttributes(attribute.String("buffer_from", string(bufferFrom))))
 }
 
+func (m *notificationMetrics) recordSubscriberDropped(ctx context.Context, bufferFrom notificationBuffer, count int64) {
+	if m == nil || m.subscriberDroppedNotifyCount == nil || count == 0 {
+		return
+	}
+	m.subscriberDroppedNotifyCount.Add(ctx, count, metric.WithAttributes(attribute.String("buffer_from", string(bufferFrom))))
+}
+
+func (m *notificationMetrics) recordSent(ctx context.Context, bufferFrom notificationBuffer, count int64) {
+	if m == nil || m.notifySentCount == nil || count == 0 {
+		return
+	}
+	m.notifySentCount.Add(ctx, count, metric.WithAttributes(attribute.String("buffer_from", string(bufferFrom))))
+}
+
 // NewNotificationConfig creates a notification config, normalizing invalid values.
-func NewNotificationConfig(bufferLimit int, retryMinBackoff, retryMaxBackoff time.Duration, watchBufferSize int) NotificationConfig {
+func NewNotificationConfig(bufferLimit int, retryMinBackoff, retryMaxBackoff time.Duration, watchBufferSize, batchSize int) NotificationConfig {
 	if bufferLimit < defaultNotificationBufferSize {
 		bufferLimit = defaultNotificationBufferSize
 	}
@@ -124,12 +231,19 @@ func NewNotificationConfig(bufferLimit int, retryMinBackoff, retryMaxBackoff tim
 	if watchBufferSize <= 0 {
 		watchBufferSize = defaultWatchBufferSize
 	}
+	if batchSize <= 0 {
+		batchSize = defaultNotifyBatchSize
+	}
+	if batchSize > maxNotifyBatchSize {
+		batchSize = maxNotifyBatchSize
+	}
 
 	return NotificationConfig{
 		bufferLimit:     bufferLimit,
 		retryMinBackoff: retryMinBackoff,
 		retryMaxBackoff: retryMaxBackoff,
 		watchBufferSize: watchBufferSize,
+		batchSize:       batchSize,
 	}
 }
 
@@ -190,6 +304,10 @@ func NewActionRepo(
 	repo.pendingRunQueue = make([]string, 0, defaultNotificationBufferSize)
 	repo.pendingCh = make(chan struct{}, 1)
 
+	if err := registerActiveRunsGauge(meterProvider, repo.CountActiveActionsByPhase); err != nil {
+		return nil, fmt.Errorf("register active runs gauge: %w", err)
+	}
+
 	if err := repo.startPostgresListener(); err != nil {
 		return nil, fmt.Errorf("failed to start postgres listener: %w", err)
 	}
@@ -209,8 +327,8 @@ func (r *actionRepo) GetRun(ctx context.Context, runID *common.RunIdentifier) (*
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("run not found: %s/%s/%s",
-				runID.Project, runID.Domain, runID.Name)
+			return nil, fmt.Errorf("run not found: %s/%s/%s: %w",
+				runID.Project, runID.Domain, runID.Name, sql.ErrNoRows)
 		}
 		return nil, fmt.Errorf("failed to get run: %w", err)
 	}
@@ -230,12 +348,18 @@ func (r *actionRepo) AbortRun(ctx context.Context, runID *common.RunIdentifier, 
 		                    ended_at = COALESCE(ended_at, GREATEST($2, created_at)),
 		                    duration_ms = EXTRACT(EPOCH FROM (COALESCE(ended_at, GREATEST($2, created_at)) - created_at)) * 1000
 		 WHERE project = $6 AND domain = $7 AND run_name = $8 AND parent_action_name IS NULL
+		   AND NOT (phase = ANY($9))
 		 RETURNING name`,
 		int32(common.ActionPhase_ACTION_PHASE_ABORTED), now, now, 0, reason,
-		runID.Project, runID.Domain, runID.Name,
+		runID.Project, runID.Domain, runID.Name, pq.Array(finalPhases),
 	).Scan(&rootName)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("run not found: %w", sql.ErrNoRows)
+		// Either the run does not exist, or it already reached a final phase.
+		run, getErr := r.GetRun(ctx, runID)
+		if getErr != nil {
+			return fmt.Errorf("run not found: %w", sql.ErrNoRows)
+		}
+		return r.finishedAbortResult(ctx, run, now)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to abort run: %w", err)
@@ -694,20 +818,50 @@ func (r *actionRepo) AbortAction(ctx context.Context, actionID *common.ActionIde
 		`UPDATE actions SET phase = $1, updated_at = $2, abort_requested_at = $3, abort_attempt_count = $4, abort_reason = $5,
 		                    ended_at = COALESCE(ended_at, GREATEST($2, created_at)),
 		                    duration_ms = EXTRACT(EPOCH FROM (COALESCE(ended_at, GREATEST($2, created_at)) - created_at)) * 1000
-		 WHERE project = $6 AND domain = $7 AND run_name = $8 AND name = $9`,
+		 WHERE project = $6 AND domain = $7 AND run_name = $8 AND name = $9
+		   AND NOT (phase = ANY($10))`,
 		int32(common.ActionPhase_ACTION_PHASE_ABORTED), now, now, 0, reason,
-		actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name)
+		actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name, pq.Array(finalPhases))
 	if err != nil {
 		return fmt.Errorf("failed to abort action: %w", err)
 	}
 	if n, _ := result.RowsAffected(); n == 0 {
-		return fmt.Errorf("action not found: %w", sql.ErrNoRows)
+		// Either the action does not exist, or it already reached a final phase.
+		action, getErr := r.GetAction(ctx, actionID)
+		if getErr != nil {
+			return fmt.Errorf("action not found: %w", sql.ErrNoRows)
+		}
+		return r.finishedAbortResult(ctx, action, now)
 	}
 
 	r.notifyActionUpdate(ctx, actionID)
 
 	logger.Infof(ctx, "AbortAction: aborted %s", actionID.Name)
 	return nil
+}
+
+// finishedAbortResult handles an abort of an action that already reached a final phase.
+// For SUCCEEDED, FAILED, TIMED_OUT and RECOVERED it returns ErrActionFinished and
+// changes nothing. For ABORTED it keeps the phase, reason and end time, re-arms the
+// abort request (resetting the attempt count only if no abort is pending) so the
+// reconciler can retry terminating the action's pods, and returns ErrActionAborted.
+func (r *actionRepo) finishedAbortResult(ctx context.Context, action *models.Action, now time.Time) error {
+	if action.Phase != int32(common.ActionPhase_ACTION_PHASE_ABORTED) {
+		logger.Infof(ctx, "Abort: %s/%s/%s/%s already finished; nothing to abort",
+			action.Project, action.Domain, action.RunName, action.Name)
+		return interfaces.ErrActionFinished
+	}
+	if _, err := r.db.ExecContext(ctx,
+		`UPDATE actions SET abort_attempt_count = CASE WHEN abort_requested_at IS NULL THEN 0 ELSE abort_attempt_count END,
+		                    abort_requested_at = COALESCE(abort_requested_at, $1)
+		 WHERE project = $2 AND domain = $3 AND run_name = $4 AND name = $5 AND phase = $6`,
+		now, action.Project, action.Domain, action.RunName, action.Name,
+		int32(common.ActionPhase_ACTION_PHASE_ABORTED)); err != nil {
+		return fmt.Errorf("failed to re-request abort: %w", err)
+	}
+	logger.Infof(ctx, "Abort: %s/%s/%s/%s already aborted; re-requested pod termination",
+		action.Project, action.Domain, action.RunName, action.Name)
+	return interfaces.ErrActionAborted
 }
 
 // ListPendingAborts returns all actions that have abort_requested_at set (i.e. awaiting pod termination).
@@ -1124,6 +1278,7 @@ func (r *actionRepo) processNotifications() {
 					default:
 						// Channel full, skip this subscriber
 						logger.Warnf(context.Background(), "Run subscriber channel full, dropping notification")
+						r.notificationMetrics.recordSubscriberDropped(context.Background(), notificationBufferRun, 1)
 					}
 				}
 				r.mu.RUnlock()
@@ -1136,6 +1291,7 @@ func (r *actionRepo) processNotifications() {
 					case sub.notify <- notif.Extra:
 					default:
 						logger.Warnf(context.Background(), "Action subscriber channel full, dropping notification payload=%s", notif.Extra)
+						r.notificationMetrics.recordSubscriberDropped(context.Background(), notificationBufferAction, 1)
 					}
 				}
 				r.mu.RUnlock()
@@ -1365,16 +1521,16 @@ func (r *actionRepo) runNotifyLoop(ctx context.Context, sqlDB *sql.DB, conn *sql
 		}
 	}
 
-	execNotify := func(channel, payload string) bool {
+	execNotify := func(channel, query string, args []any) bool {
 		if conn == nil {
 			reconnect()
 		}
 		if conn == nil {
-			logger.Errorf(ctx, "No NOTIFY connection available, keeping %s notification pending", channel)
+			logger.Errorf(ctx, "No NOTIFY connection available, keeping %s notifications pending", channel)
 			return false
 		}
-		if _, err := conn.ExecContext(ctx, "SELECT pg_notify($1, $2)", channel, payload); err != nil {
-			logger.Errorf(ctx, "Failed to NOTIFY %s: %v", channel, err)
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			logger.Errorf(ctx, "Failed to NOTIFY %s notifications: %v", channel, err)
 			if isConnError(err) {
 				reconnect()
 			}
@@ -1383,11 +1539,25 @@ func (r *actionRepo) runNotifyLoop(ctx context.Context, sqlDB *sql.DB, conn *sql
 		return true
 	}
 
-	emit := func(channel string, payloads []string) []string {
-		for i, payload := range payloads {
-			if !execNotify(channel, payload) {
-				return payloads[i:]
+	emit := func(channel string, bufferFrom notificationBuffer, payloads []string) []string {
+		batchSize := r.notificationConfig.batchSize
+		for start := 0; start < len(payloads); start += batchSize {
+			chunk := payloads[start:min(start+batchSize, len(payloads))]
+			var query strings.Builder
+			query.WriteString("SELECT ")
+			args := make([]any, 0, len(chunk)+1)
+			args = append(args, channel)
+			for i, payload := range chunk {
+				if i > 0 {
+					query.WriteString(", ")
+				}
+				fmt.Fprintf(&query, "pg_notify($1, $%d)", i+2)
+				args = append(args, payload)
 			}
+			if !execNotify(channel, query.String(), args) {
+				return payloads[start:]
+			}
+			r.notificationMetrics.recordSent(ctx, bufferFrom, int64(len(chunk)))
 		}
 		return nil
 	}
@@ -1401,8 +1571,8 @@ func (r *actionRepo) runNotifyLoop(ctx context.Context, sqlDB *sql.DB, conn *sql
 		}
 
 		actions, runs := r.takePendingNotifications()
-		retryActions := emit("action_updates", actions)
-		retryRuns := emit("run_updates", runs)
+		retryActions := emit("action_updates", notificationBufferAction, actions)
+		retryRuns := emit("run_updates", notificationBufferRun, runs)
 
 		if len(retryActions) == 0 && len(retryRuns) == 0 {
 			backoff = r.notificationConfig.retryMinBackoff
