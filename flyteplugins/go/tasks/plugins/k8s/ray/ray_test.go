@@ -2339,12 +2339,11 @@ func TestGetTaskPhaseWithFailedPod(t *testing.T) {
 
 	rayJobName := "test-rayjob"
 	rayClusterName := "test-raycluster"
-	// Create a failed head pod - GetTaskPhase finds it by KubeRay's cluster and node-type labels
+	// Create a failed head pod - GetTaskPhase finds it by RayClusterStatus.Head.PodName
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      rayClusterName + "-head",
 			Namespace: "ns",
-			Labels:    map[string]string{rayClusterLabelKey: rayClusterName, rayNodeTypeLabelKey: string(rayv1.HeadNode)},
 		},
 		Spec: corev1.PodSpec{
 			Containers: []corev1.Container{
@@ -2398,6 +2397,7 @@ func TestGetTaskPhaseWithFailedPod(t *testing.T) {
 		Status: rayv1.RayJobStatus{
 			JobDeploymentStatus: rayv1.JobDeploymentStatusRunning,
 			RayClusterName:      rayClusterName,
+			RayClusterStatus:    rayv1.RayClusterStatus{Head: rayv1.HeadInfo{PodName: pod.Name}},
 			StartTime:           &startTime,
 		},
 	}
@@ -2415,7 +2415,6 @@ func TestGetTaskPhaseHeadPodImagePullBackOff(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      rayClusterName + "-head-x7k2p",
 			Namespace: "ns",
-			Labels:    map[string]string{rayClusterLabelKey: rayClusterName, rayNodeTypeLabelKey: string(rayv1.HeadNode)},
 		},
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: RayHeadContainerName}}},
 		Status: corev1.PodStatus{
@@ -2440,12 +2439,32 @@ func TestGetTaskPhaseHeadPodImagePullBackOff(t *testing.T) {
 		Status: rayv1.RayJobStatus{
 			JobDeploymentStatus: rayv1.JobDeploymentStatusInitializing,
 			RayClusterName:      rayClusterName,
+			RayClusterStatus:    rayv1.RayClusterStatus{Head: rayv1.HeadInfo{PodName: pod.Name}},
 		},
 	}
 
 	phaseInfo, err := rayJobResourceHandler{}.GetTaskPhase(context.Background(), pluginCtx, rayObject)
 	assert.NoError(t, err)
 	assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+}
+
+func TestGetEventInfo_LogTemplates_HeadPodName(t *testing.T) {
+	rayJob := &rayv1.RayJob{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-rayjob", Namespace: "ns"},
+		Status: rayv1.RayJobStatus{
+			RayClusterName:   "test-raycluster",
+			RayClusterStatus: rayv1.RayClusterStatus{Head: rayv1.HeadInfo{PodName: "test-raycluster-head-x7k2p"}},
+		},
+	}
+	logPlugin := tasklog.TemplateLogPlugin{
+		DisplayName:  "head pod",
+		TemplateURIs: []tasklog.TemplateURI{"http://test/{{ .podName }}"},
+	}
+
+	ti, err := getEventInfoForRayJob(context.TODO(), logs.LogConfig{Templates: []tasklog.TemplateLogPlugin{logPlugin}},
+		rayPluginContext(k8s.PluginState{}), rayJob)
+	assert.NoError(t, err)
+	assert.Equal(t, "http://test/test-raycluster-head-x7k2p", ti.Logs[0].GetUri())
 }
 
 func TestGetTaskPhaseContainerNameConstant(t *testing.T) {

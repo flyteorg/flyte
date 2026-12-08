@@ -57,8 +57,6 @@ const (
 	// so that the utils package it lives in, which pulls in an HTTP client, stays out of
 	// go.mod's build graph here.
 	rayClusterLabelKey = "ray.io/cluster"
-	// rayNodeTypeLabelKey is KubeRay's RayNodeTypeLabelKey, copied for the same reason.
-	rayNodeTypeLabelKey = "ray.io/node-type"
 )
 
 var logTemplateRegexes = struct {
@@ -882,7 +880,7 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		enableVscode = flytek8s.IsVscodeEnabled(ctx, rayJob.Spec.RayClusterSpec.HeadGroupSpec.Template.Spec.Containers[0].Env)
 	}
 	input := tasklog.Input{
-		PodName:           fmt.Sprintf("%s-head", rayJob.Status.RayClusterName),
+		PodName:           rayJob.Status.RayClusterStatus.Head.PodName,
 		Namespace:         rayJob.Namespace,
 		TaskExecutionID:   taskExecID,
 		ExtraTemplateVars: []tasklog.TemplateVar{},
@@ -907,8 +905,6 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		)
 	}
 
-	// TODO: Retrieve the name of head pod from rayJob.status, and add it to task logs
-	// RayJob CRD does not include the name of the worker or head pod for now
 	logOutput, err := logPlugin.GetTaskLogs(input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate task logs. Error: %w", err)
@@ -969,23 +965,6 @@ func UpdateLinkReadiness(phaseInfo *pluginsCore.PhaseInfo, ready bool) {
 	}
 }
 
-// rayHeadPodName returns the name of the RayJob's head pod, or "" if it doesn't exist yet. KubeRay names it
-// <cluster>-head-<random suffix> unless deterministic head pod names are enabled, so look it up by label.
-func rayHeadPodName(ctx context.Context, pluginContext k8s.PluginContext, rayJob *rayv1.RayJob) string {
-	podList := &v1.PodList{}
-	err := pluginContext.K8sReader().List(ctx, podList, client.InNamespace(rayJob.Namespace), client.MatchingLabels{
-		rayClusterLabelKey:  rayJob.Status.RayClusterName,
-		rayNodeTypeLabelKey: string(rayv1.HeadNode),
-	})
-	if err != nil {
-		logger.Errorf(ctx, "Failed to list ray head pod. Error: %v", err)
-	}
-	if len(podList.Items) == 0 {
-		return ""
-	}
-	return podList.Items[0].Name
-}
-
 func isRayHeadReady(ctx context.Context, rayJobName, rayClusterName string, pluginContext k8s.PluginContext) (bool, error) {
 	podList := &v1.PodList{}
 	err := pluginContext.K8sReader().List(ctx, podList, client.MatchingLabels{rayClusterLabelKey: rayClusterName})
@@ -1037,7 +1016,7 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 		return pluginsCore.PhaseInfoQueuedWithTaskInfo(time.Now(), pluginsCore.DefaultPhaseVersion, "Scheduling", info), nil
 	}
 
-	podName := rayHeadPodName(ctx, pluginContext, rayJob)
+	podName := rayJob.Status.RayClusterStatus.Head.PodName
 	phaseInfo, err := flytek8s.DemystifyFailedOrPendingPod(ctx, pluginContext, *info, rayJob.Namespace, podName, RayHeadContainerName)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to demystify pod status for ray head node. Error: %v", err)
