@@ -12,6 +12,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/sentryutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
@@ -184,7 +185,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	}
 	projectSvc := service.NewProjectService(impl.NewProjectRepo(sc.DB), domains)
 
-	runsSvc := service.NewRunService(repo, settingsRepo, actionsClient, projectSvc, cfg.StoragePrefix, sc.DataStore, abortReconciler, cfg.AuthMetadata.ExternalAuthServerBaseURL, cfg.TrustForwardedIdentityHeaders, cfg.IdentityHeaders)
+	runsSvc := service.NewRunService(repo, settingsRepo, actionsClient, projectSvc, cfg.StoragePrefix, sc.DataStore, abortReconciler, cfg.AuthMetadata.ExternalAuthServerBaseURL, cfg.TrustForwardedIdentityHeaders, cfg.IdentityHeaders, namespaceutils.GetConfig().Template)
 	taskSvc := service.NewTaskService(repo, projectSvc)
 
 	runsPath, runsHandler := workflowconnect.NewRunServiceHandler(runsSvc, connect.WithInterceptors(interceptors...))

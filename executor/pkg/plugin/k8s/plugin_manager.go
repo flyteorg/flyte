@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	v1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -223,7 +224,7 @@ func (pm *PluginManager) getResource(ctx context.Context, tCtx pluginsCore.TaskE
 func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCore.TaskExecutionContext, o client.Object, k8sPluginState *k8s.PluginState) (pluginsCore.Transition, error) {
 	nsName := k8stypes.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}
 
-	if err := pm.kubeClient.GetClient().Get(ctx, nsName, o); err != nil {
+	if err := pm.getResourceState(ctx, nsName, o); err != nil {
 		if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) || k8serrors.IsResourceExpired(err) {
 			logger.Warningf(ctx, "Failed to find the Resource with name: %v. Error: %v", nsName, err)
 			failureReason := fmt.Sprintf("resource not found, name [%s]. reason: %s", nsName.String(), err.Error())
@@ -303,6 +304,31 @@ func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCor
 	}
 
 	return pluginsCore.DoTransition(p), nil
+}
+
+// apiReaderProvider is implemented by KubeClients that can bypass the cache, such as the
+// controller-runtime manager.
+type apiReaderProvider interface {
+	GetAPIReader() client.Reader
+}
+
+// getResourceState reads o from the cache, falling back to the API server on a miss. The cache
+// can lag behind a just-created resource or be mid re-list, and treating that as a deletion
+// relaunches the resource in a loop until the system retries run out. If the API read is
+// forbidden, the cache result is used.
+func (pm *PluginManager) getResourceState(ctx context.Context, nsName k8stypes.NamespacedName, o client.Object) error {
+	err := pm.kubeClient.GetClient().Get(ctx, nsName, o)
+	if !k8serrors.IsNotFound(err) && !k8serrors.IsGone(err) && !k8serrors.IsResourceExpired(err) {
+		return err
+	}
+	apiReader, ok := pm.kubeClient.(apiReaderProvider)
+	if !ok {
+		return err
+	}
+	if apiErr := apiReader.GetAPIReader().Get(ctx, nsName, o); !k8serrors.IsForbidden(apiErr) {
+		return apiErr
+	}
+	return err
 }
 
 func declaresOutputs(ctx context.Context, tCtx pluginsCore.TaskExecutionContext) (bool, error) {
@@ -905,7 +931,7 @@ func (pm *PluginManager) Abort(ctx context.Context, tCtx pluginsCore.TaskExecuti
 		}
 	}
 
-	if err != nil && !k8serrors.IsNotFound(err) && !k8serrors.IsGone(err) {
+	if err != nil && !isResourceGone(err) {
 		logger.Warningf(ctx, "Failed to abort Resource with name: %v/%v. Error: %v",
 			resourceToFinalize.GetNamespace(), resourceToFinalize.GetName(), err)
 		return err
@@ -926,7 +952,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 
 	// Clear finalizers
 	if err := pm.kubeClient.GetClient().Get(ctx, nsName, o); err != nil {
-		if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+		if isResourceGone(err) {
 			return nil
 		}
 		return err
@@ -935,7 +961,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	if len(o.GetFinalizers()) > 0 {
 		o.SetFinalizers([]string{})
 		if err := pm.kubeClient.GetClient().Update(ctx, o); err != nil {
-			if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+			if isResourceGone(err) {
 				return nil
 			}
 			logger.Warningf(ctx, "Failed to clear finalizers for Resource: %v. Error: %v", nsName, err)
@@ -946,7 +972,7 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	cfg := config.GetK8sPluginConfig()
 	if cfg.DeleteResourceOnFinalize && !pm.plugin.GetProperties().DisableDeleteResourceOnFinalize {
 		if err := pm.kubeClient.GetClient().Delete(ctx, o); err != nil {
-			if k8serrors.IsNotFound(err) || k8serrors.IsGone(err) {
+			if isResourceGone(err) {
 				return nil
 			}
 			logger.Warningf(ctx, "Failed to delete Resource: %v. Error: %v", nsName, err)
@@ -955,4 +981,9 @@ func (pm *PluginManager) Finalize(ctx context.Context, tCtx pluginsCore.TaskExec
 	}
 
 	return nil
+}
+
+// isResourceGone reports whether err means the resource no longer exists, including when its CRD was never installed.
+func isResourceGone(err error) bool {
+	return k8serrors.IsNotFound(err) || k8serrors.IsGone(err) || meta.IsNoMatchError(err)
 }

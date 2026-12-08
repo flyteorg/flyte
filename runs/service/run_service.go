@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions/actionsconnect"
@@ -54,6 +55,8 @@ type RunService struct {
 	trustHeaders bool
 	// identityHeaders names the proxy-forwarded headers identity is read from.
 	identityHeaders config.IdentityHeadersConfig
+	// namespaceTemplate is only used to reject runs whose namespace name would be invalid.
+	namespaceTemplate string
 }
 
 const (
@@ -172,18 +175,20 @@ func NewRunService(
 	authServerBaseURL string,
 	trustForwardedIdentityHeaders bool,
 	identityHeaders config.IdentityHeadersConfig,
+	namespaceTemplate string,
 ) *RunService {
 	return &RunService{
-		repo:            repo,
-		settingsRepo:    settingsRepo,
-		actionsClient:   actionsClient,
-		projectClient:   projectClient,
-		storagePrefix:   storagePrefix,
-		dataStore:       dataStore,
-		abortReconciler: reconciler,
-		enricher:        newIdentityEnricher(authServerBaseURL),
-		trustHeaders:    trustForwardedIdentityHeaders,
-		identityHeaders: identityHeaders,
+		repo:              repo,
+		settingsRepo:      settingsRepo,
+		actionsClient:     actionsClient,
+		projectClient:     projectClient,
+		storagePrefix:     storagePrefix,
+		dataStore:         dataStore,
+		abortReconciler:   reconciler,
+		enricher:          newIdentityEnricher(authServerBaseURL),
+		trustHeaders:      trustForwardedIdentityHeaders,
+		identityHeaders:   identityHeaders,
+		namespaceTemplate: namespaceTemplate,
 	}
 }
 
@@ -225,6 +230,12 @@ func (s *RunService) CreateRun(
 		}
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid run ID type"))
+	}
+
+	// Reject a project-domain whose namespace Kubernetes would refuse, rather than
+	// persist a run that can never start.
+	if _, err := namespaceutils.MappedNamespace(s.namespaceTemplate, "", runId.GetOrg(), runId.GetProject(), runId.GetDomain()); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
 	if err := validateProjectExists(ctx, s.projectClient, runId.GetProject()); err != nil {
@@ -291,6 +302,9 @@ func (s *RunService) CreateRun(
 			runSpec = triggerDetails.GetSpec().GetRunSpec()
 		}
 		triggerKickoffArg = triggerDetails.GetAutomationSpec().GetSchedule().GetKickoffTimeInputArg()
+	}
+	if taskSpec == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("task is required: set task_id, task_spec or trigger_name"))
 	}
 
 	if runSpec == nil {
@@ -437,6 +451,12 @@ func (s *RunService) CreateRun(
 	}))
 	if err != nil {
 		logger.Errorf(ctx, "Failed to enqueue root action: %v", err)
+		// Only a definite rejection means the run can never start. Others, such as
+		// AlreadyExists from a resubmitted run or a timeout, may have launched it.
+		if code := connect.CodeOf(err); code == connect.CodeFailedPrecondition || code == connect.CodeInvalidArgument {
+			s.failUnstartedAction(ctx, actionID, err)
+			run.Phase = int32(common.ActionPhase_ACTION_PHASE_FAILED)
+		}
 	} else {
 		logger.Infof(ctx, "Successfully enqueued root action for run %s", runId.Name)
 	}
@@ -444,6 +464,35 @@ func (s *RunService) CreateRun(
 	return connect.NewResponse(&workflow.CreateRunResponse{
 		Run: s.convertRunToProto(run),
 	}), nil
+}
+
+// failUnstartedAction fails an action whose enqueue was rejected. Nothing retries the
+// enqueue, so otherwise the run would stay queued forever.
+func (s *RunService) failUnstartedAction(ctx context.Context, actionID *common.ActionIdentifier, cause error) {
+	message := cause.Error()
+	var connectErr *connect.Error
+	if errors.As(cause, &connectErr) {
+		message = connectErr.Message()
+	}
+	event := &workflow.ActionEvent{
+		Id:          actionID,
+		Attempt:     1,
+		Phase:       common.ActionPhase_ACTION_PHASE_FAILED,
+		UpdatedTime: timestamppb.Now(),
+		ErrorInfo: &workflow.ErrorInfo{
+			Message: "failed to start: " + message,
+			Kind:    workflow.ErrorInfo_KIND_SYSTEM,
+		},
+	}
+	if err := s.recordEvents(ctx, []*workflow.ActionEvent{event}); err != nil {
+		logger.Errorf(ctx, "Failed to record enqueue failure for %s: %v", actionID.GetName(), err)
+	}
+	if err := s.updateSingleActionStatus(ctx, &workflow.UpdateActionStatusRequest{
+		ActionId: actionID,
+		Status:   &workflow.ActionStatus{Phase: common.ActionPhase_ACTION_PHASE_FAILED, Attempts: 1},
+	}); err != nil {
+		logger.Errorf(ctx, "Failed to mark %s failed after enqueue error: %v", actionID.GetName(), err)
+	}
 }
 
 // resumeQueuedRun enqueues a QUEUED run again from its stored ActionSpec. It covers a
@@ -471,6 +520,9 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 		logger.Infof(ctx, "CreateRun: re-enqueued queued run %s from its stored spec", run.RunName)
 	case connect.CodeOf(err) == connect.CodeAlreadyExists:
 		// Already enqueued: nothing to resume.
+	case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeInvalidArgument:
+		logger.Warnf(ctx, "CreateRun: queued run %s can never start: %v", run.RunName, err)
+		s.failUnstartedAction(ctx, spec.GetActionId(), err)
 	default:
 		logger.Warnf(ctx, "CreateRun: failed to re-enqueue queued run %s: %v", run.RunName, err)
 	}
@@ -1844,7 +1896,9 @@ func setActionDetailsSpecFromActionSpec(details *workflow.ActionDetails, actionS
 // actionMetadataFromModel builds an ActionMetadata proto from DB model columns.
 func actionMetadataFromModel(action *models.Action) *workflow.ActionMetadata {
 	metadata := &workflow.ActionMetadata{
-		ActionType:  workflow.ActionType(action.ActionType),
+		ActionType:   workflow.ActionType(action.ActionType),
+		FunctionName: action.FunctionName,
+		// Deprecated field. Keep it set for clients that still read it.
 		FuntionName: action.FunctionName,
 	}
 	if action.ParentActionName.Valid {
@@ -2202,6 +2256,8 @@ func (s *RunService) convertNodeUpdateToEnrichedProto(
 		// No-op, this should never happen.
 	}
 
+	metadata.FunctionName = action.FunctionName
+	// Deprecated field. Keep it set for clients that still read it.
 	metadata.FuntionName = action.FunctionName
 	metadata.Source = workflow.RunSource(workflow.RunSource_value[action.RunSource])
 
@@ -2390,6 +2446,9 @@ func extractShortName(name string) string {
 
 func fetchTaskSpecByID(ctx context.Context, taskRepo interfaces.TaskRepo, taskID *task.TaskIdentifier) (*task.TaskSpec, error) {
 	taskModel, err := taskRepo.GetTask(ctx, transformers.ToTaskKey(taskID))
+	if errors.Is(err, interfaces.ErrTaskNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
 	if err != nil {
 		return nil, err
 	}

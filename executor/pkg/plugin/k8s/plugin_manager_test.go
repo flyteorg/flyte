@@ -16,7 +16,9 @@ import (
 	v1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -25,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
@@ -1501,4 +1504,109 @@ func TestCheckResourcePhase_MissingOutputs(t *testing.T) {
 			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
 		})
 	}
+}
+
+// The executor passes the manager to plugins as their KubeClient.
+var _ apiReaderProvider = manager.Manager(nil)
+
+// cachedKubeClient serves GetClient reads from cache and GetAPIReader reads from apiServer.
+type cachedKubeClient struct {
+	pluginsCore.KubeClient
+	cache     client.Client
+	apiServer client.Reader
+}
+
+func (c cachedKubeClient) GetClient() client.Client    { return c.cache }
+func (c cachedKubeClient) GetAPIReader() client.Reader { return c.apiServer }
+
+// A pod missing from the cache but present on the API server should not be reported as
+// deleted externally.
+func TestCheckResourcePhase_CacheMissAsksTheAPIServer(t *testing.T) {
+	tests := []struct {
+		name         string
+		inCache      bool
+		onAPIServer  bool
+		forbidden    bool
+		wantPhase    pluginsCore.Phase
+		wantDeletion bool
+	}{
+		{name: "in the cache", inCache: true, onAPIServer: true, wantPhase: pluginsCore.PhaseRunning},
+		{name: "not yet in the cache", onAPIServer: true, wantPhase: pluginsCore.PhaseRunning},
+		{name: "gone", wantPhase: pluginsCore.PhaseRetryableFailure, wantDeletion: true},
+		{name: "no permission to get", onAPIServer: true, forbidden: true, wantPhase: pluginsCore.PhaseRetryableFailure, wantDeletion: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given
+			pod := failedPod()
+			pod.Status.Phase = v1.PodRunning
+			withPod := func(present, forbidden bool) client.Client {
+				b := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme)
+				if present {
+					b = b.WithObjects(pod.DeepCopy())
+				}
+				if forbidden {
+					b = b.WithInterceptorFuncs(interceptor.Funcs{
+						Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+							return k8serrors.NewForbidden(schema.GroupResource{Resource: "pods"}, pod.Name, fmt.Errorf("no get"))
+						},
+					})
+				}
+				return b.Build()
+			}
+			kubeClient := cachedKubeClient{cache: withPod(tt.inCache, false), apiServer: withPod(tt.onAPIServer, tt.forbidden)}
+
+			plugin := &k8sMocks.Plugin{}
+			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).
+				Return(pluginsCore.PhaseInfoRunning(0, nil), nil).Maybe()
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
+
+			tCtx := &pluginsCoreMock.TaskExecutionContext{}
+			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name)).Maybe()
+			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+			// When
+			transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+
+			// Then
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
+			if tt.wantDeletion {
+				assert.Equal(t, codeResourceDeletedExternally, transition.Info().Err().GetCode())
+			} else {
+				assert.Nil(t, transition.Info().Err())
+			}
+		})
+	}
+}
+
+func TestFinalizeAndAbortSucceedWhenKindIsNotInstalled(t *testing.T) {
+	gvk := schema.GroupVersionKind{Group: "kubernetes.dask.org", Version: "v1", Kind: "DaskJob"}
+	noMatch := &meta.NoKindMatchError{GroupKind: gvk.GroupKind(), SearchedVersions: []string{gvk.Version}}
+	fakeClient := fake.NewClientBuilder().
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+				return noMatch
+			},
+			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error {
+				return noMatch
+			},
+		}).
+		Build()
+
+	kubeClient := &pluginsCoreMock.KubeClient{}
+	kubeClient.EXPECT().GetClient().Return(fakeClient)
+
+	resource := &unstructured.Unstructured{}
+	resource.SetGroupVersionKind(gvk)
+	plugin := &k8sMocks.Plugin{}
+	plugin.EXPECT().BuildIdentityResource(mock.Anything, mock.Anything).Return(resource, nil)
+	plugin.EXPECT().GetProperties().Return(k8s.PluginProperties{}).Maybe()
+
+	tCtx := &pluginsCoreMock.TaskExecutionContext{}
+	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("r1-a0"))
+
+	pm := NewPluginManager("dask", plugin, kubeClient, nil)
+	assert.NoError(t, pm.Finalize(context.Background(), tCtx))
+	assert.NoError(t, pm.Abort(context.Background(), tCtx))
 }

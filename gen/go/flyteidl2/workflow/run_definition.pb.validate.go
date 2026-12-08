@@ -1627,6 +1627,8 @@ func (m *ActionMetadata) validate(all bool) error {
 
 	// no validation rules for OverrideApplied
 
+	// no validation rules for FunctionName
+
 	switch v := m.Spec.(type) {
 	case *ActionMetadata_Task:
 		if v == nil {

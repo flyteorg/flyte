@@ -46,9 +46,10 @@ const (
 	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
 	ConditionTypeSucceeded TaskActionConditionType = "Succeeded"
 
-	// ConditionTypeFailed indicates whether the TaskAction has failed.
-	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
+	// ConditionTypeFailed is terminal; pending cleanup does not change the failure.
 	ConditionTypeFailed TaskActionConditionType = "Failed"
+
+	ConditionTypeCleanupPending TaskActionConditionType = "CleanupPending"
 )
 
 // Condition reason constants
@@ -164,6 +165,11 @@ type TaskActionSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
 	CacheKey string `json:"cacheKey,omitempty"`
+
+	// OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+	// task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+	// +optional
+	OverwriteCache bool `json:"overwriteCache,omitempty"`
 
 	// TaskType identifies which plugin handles this task (e.g. "container", "spark", "ray").
 	// Empty for conditions; the reconciler validates presence for tasks.
@@ -362,14 +368,24 @@ type TaskActionStatus struct {
 	// +optional
 	Attempts uint32 `json:"attempts,omitempty"`
 
-	// AttemptStartedAt is when the current user attempt first entered the Running phase.
-	// It is persisted independently from ActionEvent publication so max-runtime
-	// enforcement survives controller and event-service outages.
+	// AttemptQueuedAt anchors the queue budget for the current launch, including system relaunches.
+	// Controller and event-service outages do not reset it.
+	// +optional
+	AttemptQueuedAt *metav1.Time `json:"attemptQueuedAt,omitempty"`
+
+	// AttemptInitializedAt records initialization unless it is known to have missed the queue deadline.
+	// System relaunches reset it; controller and event-service outages do not.
+	// +optional
+	AttemptInitializedAt *metav1.Time `json:"attemptInitializedAt,omitempty"`
+
+	// AttemptStartedAt anchors max-runtime for the current launch.
+	// System relaunches reset it; controller and event-service outages do not.
 	// +optional
 	AttemptStartedAt *metav1.Time `json:"attemptStartedAt,omitempty"`
 
-	// TimeoutAt is the expired deadline that ended the current attempt: the earlier
-	// of the attempt's max runtime and the action's deadline across all attempts.
+	// TimeoutAt is the expired deadline that ended the current attempt: its queued
+	// timeout or max runtime, or the action's deadline across all attempts once that
+	// has passed.
 	// While set on a non-terminal action, timeout cleanup is pending and the
 	// plugin resource must not be handled or recreated.
 	// +optional

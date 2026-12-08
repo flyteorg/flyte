@@ -183,6 +183,13 @@ message TaskSpec {
 
   // The documentation entity for the task
   DocumentationEntity documentation = 5;
+
+  // Cluster pool the task was deployed for: its code bundle and image were uploaded
+  // to that pool's object store and registry, which other pools' clusters may not
+  // be able to read, so runs of the task belong on a queue in this pool.
+  // Set by the server from DeployTaskRequest.queue; a client should not set it.
+  // Empty when the task was deployed for the project/domain default queue.
+  string cluster_pool = 6;
 }
 
 // Specification for a trace action.

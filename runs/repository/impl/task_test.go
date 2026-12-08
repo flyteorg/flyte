@@ -70,8 +70,7 @@ func TestGetTask_NotFound(t *testing.T) {
 	}
 
 	_, err := repo.GetTask(ctx, key)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "not found")
+	assert.ErrorIs(t, err, interfaces.ErrTaskNotFound)
 }
 
 func TestListTasks(t *testing.T) {
