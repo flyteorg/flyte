@@ -690,57 +690,44 @@ func (r *TaskActionReconciler) recordAttemptQueuedFromPhase(
 	taskAction.Status.AttemptQueuedAt = &queuedAt
 }
 
-func (r *TaskActionReconciler) persistAttemptQueuedAt(
-	ctx context.Context,
-	taskAction *flyteorgv1.TaskAction,
-	queuedAt time.Time,
-) error {
-	finalQueuedAt := metav1.NewTime(queuedAt)
-	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+// attemptClocksUnsaved reports whether this reconcile set a queue clock that is not saved yet.
+func attemptClocksUnsaved(original, taskAction *flyteorgv1.TaskAction) bool {
+	return (original.Status.AttemptQueuedAt == nil && taskAction.Status.AttemptQueuedAt != nil) ||
+		(original.Status.AttemptInitializedAt == nil && taskAction.Status.AttemptInitializedAt != nil)
+}
+
+func (r *TaskActionReconciler) persistAttemptClocks(ctx context.Context, taskAction *flyteorgv1.TaskAction) error {
+	return r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
 		if latest.Status.AttemptQueuedAt == nil {
-			latest.Status.AttemptQueuedAt = &finalQueuedAt
+			latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
 		}
-		finalQueuedAt = *latest.Status.AttemptQueuedAt
-	}); err != nil {
-		return err
-	}
-	taskAction.Status.AttemptQueuedAt = &finalQueuedAt
-	return nil
+		if latest.Status.AttemptInitializedAt == nil {
+			latest.Status.AttemptInitializedAt = taskAction.Status.AttemptInitializedAt
+		}
+		taskAction.Status.AttemptQueuedAt = latest.Status.AttemptQueuedAt
+		taskAction.Status.AttemptInitializedAt = latest.Status.AttemptInitializedAt
+	})
 }
 
 // recordAttemptInitialized anchors the first time the plugin reports the attempt initializing,
-// unless it shows that happened after the queue deadline, before that report's event is published.
-// When publishing fails the stored phase stays Queued, and without this anchor a later poll that
-// lands after the deadline reads the outage as time spent queued.
+// unless it shows that happened after the queue deadline. The anchor is saved with the reconcile's
+// status write, or on its own when that write fails: the stored phase then stays Queued, and without
+// the anchor a later poll that lands after the deadline reads the outage as time spent queued.
 func (r *TaskActionReconciler) recordAttemptInitialized(
-	ctx context.Context,
 	taskAction *flyteorgv1.TaskAction,
 	info pluginsCore.PhaseInfo,
 	timeouts taskTimeouts,
 	polledAt time.Time,
-) error {
+) {
 	if info.Phase() != pluginsCore.PhaseInitializing {
-		return nil
+		return
 	}
 	deadline, ok := taskAttemptQueuedDeadline(taskAction, timeouts.queued)
 	if !ok || initializingMissedQueuedDeadline(info, deadline, r.now(), polledAt) {
-		return nil
+		return
 	}
-	finalInitializedAt := metav1.NewTime(r.now())
-	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
-		if latest.Status.AttemptQueuedAt == nil {
-			latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
-		}
-		taskAction.Status.AttemptQueuedAt = latest.Status.AttemptQueuedAt
-		if latest.Status.AttemptInitializedAt == nil {
-			latest.Status.AttemptInitializedAt = &finalInitializedAt
-		}
-		finalInitializedAt = *latest.Status.AttemptInitializedAt
-	}); err != nil {
-		return err
-	}
-	taskAction.Status.AttemptInitializedAt = &finalInitializedAt
-	return nil
+	initializedAt := metav1.NewTime(r.now())
+	taskAction.Status.AttemptInitializedAt = &initializedAt
 }
 
 // persistAttemptStartedAt writes Status.AttemptStartedAt, keeping any value a
@@ -893,7 +880,6 @@ func (r *TaskActionReconciler) reconcileTimedOutAttempt(
 			requeueReason,
 		)
 		taskAction.Status.Attempts = currentAttempts + 1
-		taskAction.Status.AttemptQueuedAt = nil
 		taskAction.Status.AttemptStartedAt = nil
 		taskAction.Status.TimeoutAt = nil
 		taskAction.Status.PluginState = nil
@@ -1303,9 +1289,8 @@ func (r *TaskActionReconciler) reconcileTask(
 	transition, cacheShortCircuited, err := r.evaluateCacheBeforeExecution(ctx, taskAction, tCtx, alreadyRunning)
 	if err != nil {
 		logger.Error(err, "cache pre-execution handling failed")
-		if taskAction.Status.AttemptQueuedAt != nil {
-			if persistErr := r.persistAttemptQueuedAt(
-				ctx, taskAction, taskAction.Status.AttemptQueuedAt.Time); persistErr != nil {
+		if attemptClocksUnsaved(originalTaskActionInstance, taskAction) {
+			if persistErr := r.persistAttemptClocks(ctx, taskAction); persistErr != nil {
 				return ctrl.Result{}, persistErr
 			}
 		}
@@ -1358,9 +1343,7 @@ func (r *TaskActionReconciler) reconcileTask(
 		if err := r.recordAttemptStart(ctx, taskAction, transition.Info(), alreadyRunning); err != nil {
 			return ctrl.Result{}, err
 		}
-		if err := r.recordAttemptInitialized(ctx, taskAction, transition.Info(), timeouts, polledAt); err != nil {
-			return ctrl.Result{}, err
-		}
+		r.recordAttemptInitialized(taskAction, transition.Info(), timeouts, polledAt)
 	}
 
 	// Enforce the per-attempt max runtime and the action deadline. A Handle failure at or past the
@@ -1408,9 +1391,8 @@ func (r *TaskActionReconciler) reconcileTask(
 
 	if transition, err = r.finalizeCacheAfterExecution(ctx, taskAction, tCtx, transition, cacheShortCircuited); err != nil {
 		logger.Error(err, "cache post-execution handling failed")
-		if taskAction.Status.AttemptQueuedAt != nil {
-			if persistErr := r.persistAttemptQueuedAt(
-				ctx, taskAction, taskAction.Status.AttemptQueuedAt.Time); persistErr != nil {
+		if attemptClocksUnsaved(originalTaskActionInstance, taskAction) {
+			if persistErr := r.persistAttemptClocks(ctx, taskAction); persistErr != nil {
 				return ctrl.Result{}, persistErr
 			}
 		}
@@ -1712,11 +1694,11 @@ func (r *TaskActionReconciler) updateTaskActionStatus(
 ) (updateErr error) {
 	logger := log.FromContext(ctx)
 	defer func() {
-		if updateErr == nil || oldTaskAction.Status.AttemptQueuedAt != nil || newTaskAction.Status.AttemptQueuedAt == nil {
+		if updateErr == nil || !attemptClocksUnsaved(oldTaskAction, newTaskAction) {
 			return
 		}
 		// An event or status outage must not restart the queue budget.
-		if err := r.persistAttemptQueuedAt(ctx, newTaskAction, newTaskAction.Status.AttemptQueuedAt.Time); err != nil {
+		if err := r.persistAttemptClocks(ctx, newTaskAction); err != nil {
 			updateErr = errors.Join(updateErr, fmt.Errorf("persist queued clock: %w", err))
 		}
 	}()
