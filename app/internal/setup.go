@@ -11,6 +11,7 @@ import (
 	stdlibapp "github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/requestvalidation"
 	"github.com/flyteorg/flyte/v2/flytestdlib/sentryutils"
 
 	appconfig "github.com/flyteorg/flyte/v2/app/internal/config"
@@ -77,7 +78,7 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext, cfg *appconfig.Inter
 		return fmt.Errorf("creating otel interceptor: %w", err)
 	}
 
-	path, handler := appconnect.NewAppServiceHandler(internalAppSvc, connect.WithInterceptors(otelInterceptor))
+	path, handler := appconnect.NewAppServiceHandler(internalAppSvc, connect.WithInterceptors(otelInterceptor, requestvalidation.Interceptor()))
 	sc.Mux.Handle("/internal"+path, http.StripPrefix("/internal", handler))
 	logger.Infof(ctx, "Mounted InternalAppService at /internal%s", path)
 
@@ -87,7 +88,7 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext, cfg *appconfig.Inter
 			return fmt.Errorf("internalapp: failed to create log streamer: %w", err)
 		}
 		logsSvc := service.NewInternalAppLogsService(appK8sClient, streamer)
-		logsPath, logsHandler := appconnect.NewAppLogsServiceHandler(logsSvc, connect.WithInterceptors(otelInterceptor))
+		logsPath, logsHandler := appconnect.NewAppLogsServiceHandler(logsSvc, connect.WithInterceptors(otelInterceptor, requestvalidation.Interceptor()))
 		sc.Mux.Handle("/internal"+logsPath, http.StripPrefix("/internal", logsHandler))
 		logger.Infof(ctx, "Mounted InternalAppLogsService at /internal%s", logsPath)
 	} else {
