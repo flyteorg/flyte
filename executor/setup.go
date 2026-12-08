@@ -79,44 +79,19 @@ func watchPodTemplates(informerFactory informers.SharedInformerFactory, defaultN
 	return err
 }
 
-// newEventCache builds the cache the k8s plugins' event watcher reads Events from, and
-// adds it to mgr so that it runs, without holding up the rest of the executor.
-//
-// The manager waits for its own cache to sync, with no timeout, before it starts leader
-// election. On a busy cluster the first sync of a cluster-wide Event informer can take
-// longer than the client timeout: with client-go's watch-list, it is a single stream of
-// every Event in the cluster, which http.Client.Timeout cuts off, and the reflector then
-// retries forever. Events only add detail to task status, so they get their own cache with
-// no client timeout, which syncs in the background instead of gating leader election.
-func newEventCache(mgr ctrl.Manager) (cache.Cache, error) {
-	cfg := rest.CopyConfig(mgr.GetConfig())
-	cfg.Timeout = 0
-	eventCache, err := cache.New(cfg, cache.Options{
-		Scheme: mgr.GetScheme(),
-		Mapper: mgr.GetRESTMapper(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := mgr.Add(backgroundCache{cache: eventCache}); err != nil {
-		return nil, err
-	}
-	return eventCache, nil
-}
-
-// backgroundCache runs a cache as a plain runnable. The manager waits for the runnables
-// that expose a cache to sync before it starts leader election; this one is started with
-// the other runnables that don't need leader election, and syncs on its own.
-type backgroundCache struct {
-	cache cache.Cache
-}
-
-func (c backgroundCache) Start(ctx context.Context) error {
-	return c.cache.Start(ctx)
-}
-
-func (backgroundCache) NeedLeaderElection() bool {
-	return false
+// newCacheWithoutTimeout builds the manager's cache with no client timeout. The manager
+// waits for its cache to sync, with no timeout, before it starts leader election. On a busy
+// cluster the first sync of the cluster-wide Event informer can take longer than the client
+// timeout: with client-go's watch-list it is a single stream of every Event in the cluster,
+// which http.Client.Timeout cuts off, and the reflector then retries forever. Writes and
+// uncached reads still go through the manager's client, which keeps the configured timeout.
+func newCacheWithoutTimeout(config *rest.Config, opts cache.Options) (cache.Cache, error) {
+	config = rest.CopyConfig(config)
+	config.Timeout = 0
+	// The manager passes in its HTTP client, which carries the timeout; drop it so the
+	// cache builds its own from config.
+	opts.HTTPClient = nil
+	return cache.New(config, opts)
 }
 
 // Setup registers the executor as a background worker on the SetupContext.
@@ -193,6 +168,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		Metrics:                metricsServerOptions,
 		PprofBindAddress:       cfg.PprofBindAddress,
 		Cache:                  cacheOptions,
+		NewCache:               newCacheWithoutTimeout,
 		WebhookServer:          webhook.NewServer(webhookServerOptions),
 		HealthProbeBindAddress: cfg.HealthProbeBindAddress,
 		LeaderElection:         cfg.LeaderElect,
@@ -253,11 +229,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		"TaskAction",
 		executorScope.NewSubScope("plugin"),
 	)
-	eventCache, err := newEventCache(mgr)
-	if err != nil {
-		return fmt.Errorf("executor: failed to create the Event cache: %w", err)
-	}
-	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry(), plugin.WithEventCache(eventCache))
+	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
 	if err := registry.Initialize(ctx); err != nil {
 		return fmt.Errorf("executor: failed to initialize plugin registry: %w", err)
 	}

@@ -11,9 +11,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/cache"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 )
@@ -43,31 +44,11 @@ func TestWatchPodTemplatesPopulatesDefaultStore(t *testing.T) {
 	assert.Nil(t, flytek8s.DefaultPodTemplateStore.LoadOrDefault("flyte", "missing"))
 }
 
-// startRecordingCache records whether it was started.
-type startRecordingCache struct {
-	ctrlcache.Cache
-	started bool
-}
+func TestNewCacheWithoutTimeoutKeepsCallerConfig(t *testing.T) {
+	cfg := &rest.Config{Host: "https://127.0.0.1:6443", Timeout: 30 * time.Second}
 
-func (c *startRecordingCache) Start(context.Context) error {
-	c.started = true
-	return nil
-}
-
-// The Event cache must not be one of the caches the manager waits for before it starts
-// leader election, so it runs as a runnable that needs no leader election and does not
-// expose its cache.
-func TestBackgroundCacheDoesNotGateLeaderElection(t *testing.T) {
-	inner := &startRecordingCache{}
-	var runnable manager.Runnable = backgroundCache{cache: inner}
-
-	_, exposesCache := runnable.(interface{ GetCache() ctrlcache.Cache })
-	assert.False(t, exposesCache, "the manager waits for runnables that expose a cache to sync")
-
-	leaderElectionRunnable, ok := runnable.(manager.LeaderElectionRunnable)
-	require.True(t, ok, "runnables that don't say otherwise wait for leader election")
-	assert.False(t, leaderElectionRunnable.NeedLeaderElection())
-
-	require.NoError(t, runnable.Start(context.Background()))
-	assert.True(t, inner.started)
+	c, err := newCacheWithoutTimeout(cfg, ctrlcache.Options{Scheme: clientgoscheme.Scheme})
+	assert.NoError(t, err)
+	assert.NotNil(t, c)
+	assert.Equal(t, 30*time.Second, cfg.Timeout, "the manager's config must keep its timeout")
 }

@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"sync"
 
-	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
-
 	executorConfig "github.com/flyteorg/flyte/v2/executor/pkg/config"
 	executorK8s "github.com/flyteorg/flyte/v2/executor/pkg/plugin/k8s"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
@@ -33,34 +31,15 @@ type Registry struct {
 	plugins       map[string]pluginsCore.Plugin
 	defaultPlugin pluginsCore.Plugin
 	initialized   bool
-
-	// eventCache is the cache the k8s plugins' event watcher reads Events from. When it is
-	// nil, the watcher uses the kube client's cache.
-	eventCache ctrlcache.Cache
-}
-
-// RegistryOption configures a Registry.
-type RegistryOption func(*Registry)
-
-// WithEventCache makes the k8s plugins' event watcher read Events from the given cache
-// instead of the kube client's cache.
-func WithEventCache(eventCache ctrlcache.Cache) RegistryOption {
-	return func(r *Registry) {
-		r.eventCache = eventCache
-	}
 }
 
 // NewRegistry creates a Registry backed by the given plugin source and setup context.
-func NewRegistry(setupCtx pluginsCore.SetupContext, pluginRegistry PluginRegistryIface, opts ...RegistryOption) *Registry {
-	r := &Registry{
+func NewRegistry(setupCtx pluginsCore.SetupContext, pluginRegistry PluginRegistryIface) *Registry {
+	return &Registry{
 		setupCtx:       setupCtx,
 		pluginRegistry: pluginRegistry,
 		plugins:        make(map[string]pluginsCore.Plugin),
 	}
-	for _, opt := range opts {
-		opt(r)
-	}
-	return r
 }
 
 // Initialize loads all registered plugins. Must be called once during startup.
@@ -86,11 +65,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 			return fmt.Errorf("invalid k8s plugin entry %q: Plugin is nil", entry.ID)
 		}
 		if eventWatcher == nil {
-			eventCache := r.eventCache
-			if eventCache == nil {
-				eventCache = r.setupCtx.KubeClient().GetCache()
-			}
-			watcher, err := executorK8s.NewObjectEventWatcher(ctx, eventCache)
+			watcher, err := executorK8s.NewObjectEventWatcher(ctx, r.setupCtx.KubeClient().GetCache())
 			if err != nil {
 				return fmt.Errorf("failed to initialize k8s object event watcher: %w", err)
 			}
