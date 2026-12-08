@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	appconfig "github.com/flyteorg/flyte/v2/app/config"
 	"github.com/flyteorg/flyte/v2/app/internal/config"
 	pluginserrors "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
@@ -95,6 +97,19 @@ func testApp(project, domain, name, image string) *flyteapp.App {
 	}
 }
 
+func TestDeploy_DefaultConfigCapsTimeoutAtKnativeDefaultMax(t *testing.T) {
+	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
+	c := NewAppK8sClient(fc, nil, AppNamespace, appconfig.GetInternalAppConfig())
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.Timeouts = &flyteapp.TimeoutConfig{RequestTimeout: durationpb.New(20 * time.Minute)}
+
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, int64(600), *ksvc.Spec.Template.Spec.TimeoutSeconds)
+}
+
 func TestDeploy_Create(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
@@ -132,6 +147,25 @@ func TestDeploy_InjectsInternalAppEndpointPattern(t *testing.T) {
 		}
 	}
 	assert.Equal(t, "http://{app_fqdn}-proj-dev.flyte.svc.cluster.local", pattern)
+}
+
+func TestDeploy_AppEnvOverridesDefaultEnvVars(t *testing.T) {
+	c := testClient(t)
+	c.cfg.DefaultEnvVars = map[string]string{"_U_EP_OVERRIDE": "cluster", "OTHER": "default"}
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.GetContainer().Env = []*flytecoreapp.KeyValuePair{{Key: "_U_EP_OVERRIDE", Value: "app"}}
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(),
+		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+
+	got := map[string][]string{}
+	for _, e := range ksvc.Spec.Template.Spec.Containers[0].Env {
+		got[e.Name] = append(got[e.Name], e.Value)
+	}
+	assert.Equal(t, []string{"app"}, got["_U_EP_OVERRIDE"])
+	assert.Equal(t, []string{"default"}, got["OTHER"])
 }
 
 func TestDeploy_InjectsExecutionEnvVars(t *testing.T) {

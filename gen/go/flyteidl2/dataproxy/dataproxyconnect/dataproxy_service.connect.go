@@ -48,16 +48,24 @@ const (
 	// DataProxyServiceTailLogsProcedure is the fully-qualified name of the DataProxyService's TailLogs
 	// RPC.
 	DataProxyServiceTailLogsProcedure = "/flyteidl2.dataproxy.DataProxyService/TailLogs"
+	// DataProxyServiceGetStorageCredentialsProcedure is the fully-qualified name of the
+	// DataProxyService's GetStorageCredentials RPC.
+	DataProxyServiceGetStorageCredentialsProcedure = "/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials"
+	// DataProxyServiceGetRegistryCredentialsProcedure is the fully-qualified name of the
+	// DataProxyService's GetRegistryCredentials RPC.
+	DataProxyServiceGetRegistryCredentialsProcedure = "/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials"
 )
 
 // These variables are the protoreflect.Descriptor objects for the RPCs defined in this package.
 var (
-	dataProxyServiceServiceDescriptor                    = dataproxy.File_flyteidl2_dataproxy_dataproxy_service_proto.Services().ByName("DataProxyService")
-	dataProxyServiceCreateUploadLocationMethodDescriptor = dataProxyServiceServiceDescriptor.Methods().ByName("CreateUploadLocation")
-	dataProxyServiceUploadInputsMethodDescriptor         = dataProxyServiceServiceDescriptor.Methods().ByName("UploadInputs")
-	dataProxyServiceCreateDownloadLinkMethodDescriptor   = dataProxyServiceServiceDescriptor.Methods().ByName("CreateDownloadLink")
-	dataProxyServiceGetActionDataMethodDescriptor        = dataProxyServiceServiceDescriptor.Methods().ByName("GetActionData")
-	dataProxyServiceTailLogsMethodDescriptor             = dataProxyServiceServiceDescriptor.Methods().ByName("TailLogs")
+	dataProxyServiceServiceDescriptor                      = dataproxy.File_flyteidl2_dataproxy_dataproxy_service_proto.Services().ByName("DataProxyService")
+	dataProxyServiceCreateUploadLocationMethodDescriptor   = dataProxyServiceServiceDescriptor.Methods().ByName("CreateUploadLocation")
+	dataProxyServiceUploadInputsMethodDescriptor           = dataProxyServiceServiceDescriptor.Methods().ByName("UploadInputs")
+	dataProxyServiceCreateDownloadLinkMethodDescriptor     = dataProxyServiceServiceDescriptor.Methods().ByName("CreateDownloadLink")
+	dataProxyServiceGetActionDataMethodDescriptor          = dataProxyServiceServiceDescriptor.Methods().ByName("GetActionData")
+	dataProxyServiceTailLogsMethodDescriptor               = dataProxyServiceServiceDescriptor.Methods().ByName("TailLogs")
+	dataProxyServiceGetStorageCredentialsMethodDescriptor  = dataProxyServiceServiceDescriptor.Methods().ByName("GetStorageCredentials")
+	dataProxyServiceGetRegistryCredentialsMethodDescriptor = dataProxyServiceServiceDescriptor.Methods().ByName("GetRegistryCredentials")
 )
 
 // DataProxyServiceClient is a client for the flyteidl2.dataproxy.DataProxyService service.
@@ -71,6 +79,24 @@ type DataProxyServiceClient interface {
 	GetActionData(context.Context, *connect.Request[dataproxy.GetActionDataRequest]) (*connect.Response[dataproxy.GetActionDataResponse], error)
 	// Stream logs for an action attempt.
 	TailLogs(context.Context, *connect.Request[dataproxy.TailLogsRequest]) (*connect.ServerStreamForClient[dataproxy.TailLogsResponse], error)
+	// GetStorageCredentials vends short-lived object-store credentials for one
+	// resource, never for a path.
+	//
+	// This is the capability form of CreateUploadLocation. A signed URL is a
+	// capability for ONE object with conditions attached; these credentials are a
+	// capability over the resource's prefixes, for as long as they last. Which to
+	// use is a per-call-site choice and both are supported:
+	//
+	//   - Credentials when a client touches many objects it discovers as it goes:
+	//     a mounted Volume reads and writes thousands of chunk keys, and a task
+	//     reads and writes its run's data through a cloud SDK.
+	//   - A signed URL when the platform must constrain the write (it binds
+	//     content_md5, which credentials cannot), or when the consumer is a
+	//     browser with no cloud SDK (see CreateDownloadLink).
+	GetStorageCredentials(context.Context, *connect.Request[dataproxy.GetStorageCredentialsRequest]) (*connect.Response[dataproxy.GetStorageCredentialsResponse], error)
+	// GetRegistryCredentials vends a short-lived docker login for a container
+	// registry the organization owns.
+	GetRegistryCredentials(context.Context, *connect.Request[dataproxy.GetRegistryCredentialsRequest]) (*connect.Response[dataproxy.GetRegistryCredentialsResponse], error)
 }
 
 // NewDataProxyServiceClient constructs a client for the flyteidl2.dataproxy.DataProxyService
@@ -115,16 +141,30 @@ func NewDataProxyServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		getStorageCredentials: connect.NewClient[dataproxy.GetStorageCredentialsRequest, dataproxy.GetStorageCredentialsResponse](
+			httpClient,
+			baseURL+DataProxyServiceGetStorageCredentialsProcedure,
+			connect.WithSchema(dataProxyServiceGetStorageCredentialsMethodDescriptor),
+			connect.WithClientOptions(opts...),
+		),
+		getRegistryCredentials: connect.NewClient[dataproxy.GetRegistryCredentialsRequest, dataproxy.GetRegistryCredentialsResponse](
+			httpClient,
+			baseURL+DataProxyServiceGetRegistryCredentialsProcedure,
+			connect.WithSchema(dataProxyServiceGetRegistryCredentialsMethodDescriptor),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // dataProxyServiceClient implements DataProxyServiceClient.
 type dataProxyServiceClient struct {
-	createUploadLocation *connect.Client[dataproxy.CreateUploadLocationRequest, dataproxy.CreateUploadLocationResponse]
-	uploadInputs         *connect.Client[dataproxy.UploadInputsRequest, dataproxy.UploadInputsResponse]
-	createDownloadLink   *connect.Client[dataproxy.CreateDownloadLinkRequest, dataproxy.CreateDownloadLinkResponse]
-	getActionData        *connect.Client[dataproxy.GetActionDataRequest, dataproxy.GetActionDataResponse]
-	tailLogs             *connect.Client[dataproxy.TailLogsRequest, dataproxy.TailLogsResponse]
+	createUploadLocation   *connect.Client[dataproxy.CreateUploadLocationRequest, dataproxy.CreateUploadLocationResponse]
+	uploadInputs           *connect.Client[dataproxy.UploadInputsRequest, dataproxy.UploadInputsResponse]
+	createDownloadLink     *connect.Client[dataproxy.CreateDownloadLinkRequest, dataproxy.CreateDownloadLinkResponse]
+	getActionData          *connect.Client[dataproxy.GetActionDataRequest, dataproxy.GetActionDataResponse]
+	tailLogs               *connect.Client[dataproxy.TailLogsRequest, dataproxy.TailLogsResponse]
+	getStorageCredentials  *connect.Client[dataproxy.GetStorageCredentialsRequest, dataproxy.GetStorageCredentialsResponse]
+	getRegistryCredentials *connect.Client[dataproxy.GetRegistryCredentialsRequest, dataproxy.GetRegistryCredentialsResponse]
 }
 
 // CreateUploadLocation calls flyteidl2.dataproxy.DataProxyService.CreateUploadLocation.
@@ -152,6 +192,16 @@ func (c *dataProxyServiceClient) TailLogs(ctx context.Context, req *connect.Requ
 	return c.tailLogs.CallServerStream(ctx, req)
 }
 
+// GetStorageCredentials calls flyteidl2.dataproxy.DataProxyService.GetStorageCredentials.
+func (c *dataProxyServiceClient) GetStorageCredentials(ctx context.Context, req *connect.Request[dataproxy.GetStorageCredentialsRequest]) (*connect.Response[dataproxy.GetStorageCredentialsResponse], error) {
+	return c.getStorageCredentials.CallUnary(ctx, req)
+}
+
+// GetRegistryCredentials calls flyteidl2.dataproxy.DataProxyService.GetRegistryCredentials.
+func (c *dataProxyServiceClient) GetRegistryCredentials(ctx context.Context, req *connect.Request[dataproxy.GetRegistryCredentialsRequest]) (*connect.Response[dataproxy.GetRegistryCredentialsResponse], error) {
+	return c.getRegistryCredentials.CallUnary(ctx, req)
+}
+
 // DataProxyServiceHandler is an implementation of the flyteidl2.dataproxy.DataProxyService service.
 type DataProxyServiceHandler interface {
 	// CreateUploadLocation generates a signed URL for uploading data to the configured storage backend.
@@ -163,6 +213,24 @@ type DataProxyServiceHandler interface {
 	GetActionData(context.Context, *connect.Request[dataproxy.GetActionDataRequest]) (*connect.Response[dataproxy.GetActionDataResponse], error)
 	// Stream logs for an action attempt.
 	TailLogs(context.Context, *connect.Request[dataproxy.TailLogsRequest], *connect.ServerStream[dataproxy.TailLogsResponse]) error
+	// GetStorageCredentials vends short-lived object-store credentials for one
+	// resource, never for a path.
+	//
+	// This is the capability form of CreateUploadLocation. A signed URL is a
+	// capability for ONE object with conditions attached; these credentials are a
+	// capability over the resource's prefixes, for as long as they last. Which to
+	// use is a per-call-site choice and both are supported:
+	//
+	//   - Credentials when a client touches many objects it discovers as it goes:
+	//     a mounted Volume reads and writes thousands of chunk keys, and a task
+	//     reads and writes its run's data through a cloud SDK.
+	//   - A signed URL when the platform must constrain the write (it binds
+	//     content_md5, which credentials cannot), or when the consumer is a
+	//     browser with no cloud SDK (see CreateDownloadLink).
+	GetStorageCredentials(context.Context, *connect.Request[dataproxy.GetStorageCredentialsRequest]) (*connect.Response[dataproxy.GetStorageCredentialsResponse], error)
+	// GetRegistryCredentials vends a short-lived docker login for a container
+	// registry the organization owns.
+	GetRegistryCredentials(context.Context, *connect.Request[dataproxy.GetRegistryCredentialsRequest]) (*connect.Response[dataproxy.GetRegistryCredentialsResponse], error)
 }
 
 // NewDataProxyServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -203,6 +271,18 @@ func NewDataProxyServiceHandler(svc DataProxyServiceHandler, opts ...connect.Han
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	dataProxyServiceGetStorageCredentialsHandler := connect.NewUnaryHandler(
+		DataProxyServiceGetStorageCredentialsProcedure,
+		svc.GetStorageCredentials,
+		connect.WithSchema(dataProxyServiceGetStorageCredentialsMethodDescriptor),
+		connect.WithHandlerOptions(opts...),
+	)
+	dataProxyServiceGetRegistryCredentialsHandler := connect.NewUnaryHandler(
+		DataProxyServiceGetRegistryCredentialsProcedure,
+		svc.GetRegistryCredentials,
+		connect.WithSchema(dataProxyServiceGetRegistryCredentialsMethodDescriptor),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/flyteidl2.dataproxy.DataProxyService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case DataProxyServiceCreateUploadLocationProcedure:
@@ -215,6 +295,10 @@ func NewDataProxyServiceHandler(svc DataProxyServiceHandler, opts ...connect.Han
 			dataProxyServiceGetActionDataHandler.ServeHTTP(w, r)
 		case DataProxyServiceTailLogsProcedure:
 			dataProxyServiceTailLogsHandler.ServeHTTP(w, r)
+		case DataProxyServiceGetStorageCredentialsProcedure:
+			dataProxyServiceGetStorageCredentialsHandler.ServeHTTP(w, r)
+		case DataProxyServiceGetRegistryCredentialsProcedure:
+			dataProxyServiceGetRegistryCredentialsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -242,4 +326,12 @@ func (UnimplementedDataProxyServiceHandler) GetActionData(context.Context, *conn
 
 func (UnimplementedDataProxyServiceHandler) TailLogs(context.Context, *connect.Request[dataproxy.TailLogsRequest], *connect.ServerStream[dataproxy.TailLogsResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("flyteidl2.dataproxy.DataProxyService.TailLogs is not implemented"))
+}
+
+func (UnimplementedDataProxyServiceHandler) GetStorageCredentials(context.Context, *connect.Request[dataproxy.GetStorageCredentialsRequest]) (*connect.Response[dataproxy.GetStorageCredentialsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flyteidl2.dataproxy.DataProxyService.GetStorageCredentials is not implemented"))
+}
+
+func (UnimplementedDataProxyServiceHandler) GetRegistryCredentials(context.Context, *connect.Request[dataproxy.GetRegistryCredentialsRequest]) (*connect.Response[dataproxy.GetRegistryCredentialsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flyteidl2.dataproxy.DataProxyService.GetRegistryCredentials is not implemented"))
 }

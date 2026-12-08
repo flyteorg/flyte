@@ -4,86 +4,77 @@ import (
 	"context"
 	"testing"
 
-	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/genproto/googleapis/rpc/code"
-	"google.golang.org/genproto/googleapis/rpc/status"
+	"go.opentelemetry.io/otel/propagation"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
+	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
-	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
-	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
-	runmocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect/mocks"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
 
-const (
-	traceProject = "proj"
-	traceDomain  = "dev"
-	traceRun     = "run1"
-	traceParent  = "parent"
-)
-
-func newTraceAction() *actions.Action {
-	parent := traceParent
-	return &actions.Action{
-		ActionId: &common.ActionIdentifier{
-			Run:  &common.RunIdentifier{Project: traceProject, Domain: traceDomain, Name: traceRun},
-			Name: "trace1",
-		},
-		ParentActionName: &parent,
-		Spec:             &actions.Action_Trace{Trace: &workflow.TraceAction{}},
+func TestEnqueue_TraceAnnotations(t *testing.T) {
+	traceData := map[string]string{
+		"traceparent": "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+		"tracestate":  "vendor=value",
+		"baggage":     "tenant=example",
 	}
-}
-
-func newTraceClient(runClient *runmocks.InternalRunServiceClient) *ActionsClient {
-	return &ActionsClient{
-		runClient:   runClient,
-		subscribers: make(map[string]map[chan *ActionUpdate]struct{}),
-		bufferSize:  1,
+	for _, kind := range []string{"task", "condition"} {
+		for _, root := range []bool{true, false} {
+			for _, contextKind := range []string{"full", "trace only", "baggage only", "empty"} {
+				name := kind + "/child/" + contextKind
+				if root {
+					name = kind + "/root/" + contextKind
+				}
+				t.Run(name, func(t *testing.T) {
+					c := newTaskClient(t, nil)
+					var action *actions.Action
+					if kind == "task" {
+						action = newChildTaskAction()
+					} else {
+						action = newConditionAction(core.SimpleType_BOOLEAN)
+					}
+					if root {
+						action.ParentActionName = nil
+					}
+					annotations := map[string]string{"owner": "sdk", "traceparent": "stale", "tracestate": "stale=value", "baggage": "stale=value"}
+					parent := &executorv1.TaskAction{}
+					require.NoError(t, c.k8sClient.Get(context.Background(), client.ObjectKey{Namespace: "flyte", Name: "run1-a0"}, parent))
+					parent.Annotations = annotations
+					require.NoError(t, c.k8sClient.Update(context.Background(), parent))
+					runSpec := &task.RunSpec{Annotations: &task.Annotations{Values: annotations}}
+					expected := map[string]string{}
+					switch contextKind {
+					case "full":
+						for k, v := range traceData {
+							expected[k] = v
+						}
+					case "trace only":
+						expected["traceparent"] = traceData["traceparent"]
+					case "baggage only":
+						expected["baggage"] = traceData["baggage"]
+					}
+					ctx := otelutils.RPCPropagator().Extract(context.Background(), propagation.MapCarrier(expected))
+					require.NoError(t, c.Enqueue(ctx, action, runSpec))
+					created, err := c.GetTaskAction(ctx, action.ActionId)
+					require.NoError(t, err)
+					if kind == "task" {
+						expected["owner"] = "sdk"
+					}
+					if len(expected) == 0 {
+						assert.Empty(t, created.Annotations)
+					} else {
+						assert.Equal(t, expected, created.Annotations)
+					}
+					unchanged := &executorv1.TaskAction{}
+					require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKeyFromObject(parent), unchanged))
+					assert.Equal(t, annotations, unchanged.Annotations)
+					assert.Equal(t, "stale", runSpec.Annotations.Values["traceparent"])
+				})
+			}
+		}
 	}
-}
-
-func TestEnqueueTrace_RejectedRecordIsReturned(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		response *connect.Response[workflow.RecordActionResponse]
-	}{
-		{
-			name: "rejected in the body",
-			response: connect.NewResponse(&workflow.RecordActionResponse{
-				Status: &status.Status{Code: int32(code.Code_INTERNAL), Message: "failed to create action"},
-			}),
-		},
-		{name: "no status", response: connect.NewResponse(&workflow.RecordActionResponse{})},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			mockClient := runmocks.NewInternalRunServiceClient(t)
-			mockClient.On("RecordAction", mock.Anything, mock.Anything).Return(tc.response, nil).Once()
-			c := newTraceClient(mockClient)
-			updates := c.Subscribe(traceRun, traceParent)
-
-			err := c.Enqueue(context.Background(), newTraceAction(), nil)
-
-			t.Logf("Enqueue error: %v; updates delivered: %d", err, len(updates))
-			require.Error(t, err)
-			assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
-			assert.Empty(t, updates, "a trace the run service rejected must not be reported as succeeded")
-		})
-	}
-}
-
-func TestEnqueueTrace_AcceptedRecordNotifiesSubscribers(t *testing.T) {
-	mockClient := runmocks.NewInternalRunServiceClient(t)
-	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(connect.NewResponse(&workflow.RecordActionResponse{
-			Status: &status.Status{Code: int32(code.Code_OK)},
-		}), nil).Once()
-	c := newTraceClient(mockClient)
-	updates := c.Subscribe(traceRun, traceParent)
-
-	require.NoError(t, c.Enqueue(context.Background(), newTraceAction(), nil))
-
-	require.Len(t, updates, 1)
-	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, (<-updates).Phase)
 }
