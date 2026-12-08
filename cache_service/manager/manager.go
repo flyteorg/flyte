@@ -103,8 +103,8 @@ func (m *Manager) Put(ctx context.Context, request *cacheservicepb.PutCacheReque
 
 	if err == nil {
 		expired := false
-		if maxAge := request.GetOverwrite().GetMaxAge(); maxAge != nil && !existing.LastUpdated.IsZero() {
-			expired = time.Since(existing.LastUpdated) > maxAge.AsDuration()
+		if maxAge := request.GetOverwrite().GetMaxAge(); maxAge != nil {
+			expired = existing.LastUpdated.IsZero() || time.Since(existing.LastUpdated) > maxAge.AsDuration()
 		}
 		if !request.GetOverwrite().GetOverwrite() && !expired {
 			return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("cache entry %q already exists", request.GetKey()))

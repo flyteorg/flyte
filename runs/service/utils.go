@@ -169,6 +169,9 @@ func validateProjectExists(ctx context.Context, projectClient projectconnect.Pro
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return connect.NewError(connect.CodeNotFound, fmt.Errorf("project %q not found", projectID))
 		}
+		if connect.CodeOf(err) == connect.CodeInvalidArgument {
+			return err
+		}
 		logger.Errorf(ctx, "Failed to validate project %q: %v", projectID, err)
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to validate project: %w", err))
 	}

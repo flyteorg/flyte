@@ -475,7 +475,7 @@ Distributed Flyte 2 core services
 | configuration.internalApps.defaultServiceAccount | string | `""` |  |
 | configuration.internalApps.enabled | bool | `true` |  |
 | configuration.internalApps.ingressAppsPort | int | `0` |  |
-| configuration.internalApps.maxRequestTimeout | string | `"3600s"` |  |
+| configuration.internalApps.maxRequestTimeout | string | `"600s"` |  |
 | configuration.internalApps.namespacedNameSuffixTemplate | string | `"{{ project }}-{{ domain }}"` |  |
 | configuration.internalApps.scheme | string | `"https"` |  |
 | configuration.internalApps.watchBufferSize | int | `100` |  |

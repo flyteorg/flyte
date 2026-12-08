@@ -67,3 +67,27 @@ func TestManagerReservationReturnsExistingOwnerWhenHeld(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "owner-a", second.GetOwnerId())
 }
+
+func TestManagerPutReplacesEntryWithoutLastUpdatedWhenMaxAgeSet(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+
+	put := func(uri string) error {
+		return m.Put(ctx, &cacheservicepb.PutCacheRequest{
+			Key: "k-zero",
+			Output: &cacheservicepb.CachedOutput{
+				Output: &cacheservicepb.CachedOutput_OutputUri{OutputUri: uri},
+			},
+			Overwrite: &cacheservicepb.OverwriteOutput{MaxAge: durationpb.New(time.Hour)},
+		})
+	}
+	require.NoError(t, put("s3://bucket/old"))
+	_, err := testDB.Exec("UPDATE cache_service_outputs SET last_updated = $1 WHERE key = $2", time.Time{}, "k-zero")
+	require.NoError(t, err)
+
+	require.NoError(t, put("s3://bucket/new"))
+
+	entry, err := m.Get(ctx, &cacheservicepb.GetCacheRequest{Key: "k-zero"})
+	require.NoError(t, err)
+	require.Equal(t, "s3://bucket/new", entry.OutputURI)
+}

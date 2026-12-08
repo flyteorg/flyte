@@ -303,6 +303,9 @@ func (s *RunService) CreateRun(
 		}
 		triggerKickoffArg = triggerDetails.GetAutomationSpec().GetSchedule().GetKickoffTimeInputArg()
 	}
+	if taskSpec == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("task is required: set task_id, task_spec or trigger_name"))
+	}
 
 	if runSpec == nil {
 		runSpec = &task.RunSpec{}
@@ -2443,6 +2446,9 @@ func extractShortName(name string) string {
 
 func fetchTaskSpecByID(ctx context.Context, taskRepo interfaces.TaskRepo, taskID *task.TaskIdentifier) (*task.TaskSpec, error) {
 	taskModel, err := taskRepo.GetTask(ctx, transformers.ToTaskKey(taskID))
+	if errors.Is(err, interfaces.ErrTaskNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
 	if err != nil {
 		return nil, err
 	}

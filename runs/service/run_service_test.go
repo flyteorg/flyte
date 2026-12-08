@@ -1779,6 +1779,29 @@ func TestCreateRun_RejectsInvalidPodTemplateName(t *testing.T) {
 	assert.ErrorContains(t, err, "pod template name")
 }
 
+func TestCreateRun_RejectsMissingTask(t *testing.T) {
+	svc := &RunService{projectClient: newMockProjectClientAlwaysOK(t)}
+
+	for name, nilTaskSpec := range map[string]bool{"no task": false, "nil task spec": true} {
+		t.Run(name, func(t *testing.T) {
+			req := &workflow.CreateRunRequest{
+				Id: &workflow.CreateRunRequest_RunId{
+					RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rq-123"},
+				},
+				InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
+			}
+			if nilTaskSpec {
+				req.Task = &workflow.CreateRunRequest_TaskSpec{}
+			}
+
+			_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+			assert.ErrorContains(t, err, "task is required")
+		})
+	}
+}
+
 func TestCreateRun_PreservesInputContextAndRawDataPath(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{}
 	taskRepo := &repoMocks.TaskRepo{}
@@ -3281,4 +3304,36 @@ func TestAbort_AlreadyAbortedRetriesTermination(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Contains(t, svc.abortReconciler.queue.keys, "p/d/raborted12/child")
 	})
+}
+
+func TestFetchTaskSpecByID_NotFound(t *testing.T) {
+	taskRepo := &repoMocks.TaskRepo{}
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("%w: key", interfaces.ErrTaskNotFound))
+
+	_, err := fetchTaskSpecByID(context.Background(), taskRepo, &task.TaskIdentifier{Name: "missing"})
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
+func TestValidateProjectExists_KeepsInvalidArgument(t *testing.T) {
+	pc := projectMocks.NewProjectServiceClient(t)
+	pc.EXPECT().GetProject(mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeInvalidArgument, errors.New("id is required")))
+
+	err := validateProjectExists(context.Background(), pc, "")
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestDeployTrigger_RevisionConflictIsAborted(t *testing.T) {
+	triggerRepo := &repoMocks.TriggerRepo{}
+	triggerRepo.On("SaveTrigger", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, interfaces.ErrTriggerRevisionConflict)
+	repo := &repoMocks.Repository{}
+	repo.On("TriggerRepo").Return(triggerRepo)
+
+	_, err := NewTriggerService(repo).DeployTrigger(context.Background(), connect.NewRequest(&triggerpb.DeployTriggerRequest{
+		Name:     &common.TriggerName{Project: "p", Domain: "d", TaskName: "t", Name: "n"},
+		Revision: 1,
+	}))
+	assert.Equal(t, connect.CodeAborted, connect.CodeOf(err))
 }

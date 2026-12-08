@@ -1788,3 +1788,46 @@ func TestBuildResourcePodTemplateCustomPodSpec(t *testing.T) {
 	assert.Equal(t, defaultExecutorPrimaryContainerName,
 		sparkApp.Spec.SparkConf[sparkOpCommon.SparkKubernetesExecutorPodTemplateContainerName])
 }
+
+func TestBuildResourceSparkPodTemplateMetadataOnCR(t *testing.T) {
+	assert.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
+
+	const crPodTemplateName = "spark-cr-pod-template"
+	crPodTemplateLabels := map[string]string{"pod-template-label": "pod-template-label-value"}
+	crPodTemplateAnnotations := map[string]string{"pod-template-annotation": "pod-template-annotation-value"}
+
+	crPodTemplate := &corev1.PodTemplate{
+		ObjectMeta: v1.ObjectMeta{
+			Name: crPodTemplateName,
+		},
+		Template: corev1.PodTemplateSpec{
+			ObjectMeta: v1.ObjectMeta{
+				Labels:      crPodTemplateLabels,
+				Annotations: crPodTemplateAnnotations,
+			},
+		},
+	}
+	flytek8s.DefaultPodTemplateStore.Store(crPodTemplate)
+	t.Cleanup(func() { flytek8s.DefaultPodTemplateStore.Delete(crPodTemplate) })
+
+	taskTemplate := dummySparkTaskTemplatePod("spark-cr-pod-template", dummySparkConf, dummyPodSpec())
+	taskTemplate.Metadata = &core.TaskMetadata{PodTemplateName: crPodTemplateName}
+
+	res, err := sparkResourceHandler{}.BuildResource(context.TODO(), dummySparkTaskContext(taskTemplate, false))
+	require.NoError(t, err)
+
+	sparkApp, ok := res.(*sj.SparkApplication)
+	require.True(t, ok)
+
+	// The pod metadata must land on the SparkApplication itself, not only on the driver and executor pods.
+	for k, v := range crPodTemplateLabels {
+		assert.Equal(t, v, sparkApp.Labels[k])
+		assert.Equal(t, v, sparkApp.Spec.Driver.Labels[k])
+		assert.Equal(t, v, sparkApp.Spec.Executor.Labels[k])
+	}
+	for k, v := range crPodTemplateAnnotations {
+		assert.Equal(t, v, sparkApp.Annotations[k])
+		assert.Equal(t, v, sparkApp.Spec.Driver.Annotations[k])
+		assert.Equal(t, v, sparkApp.Spec.Executor.Annotations[k])
+	}
+}
