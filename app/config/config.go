@@ -4,24 +4,41 @@ import (
 	"time"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
+	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
 )
 
 // AppConfig holds configuration for the control plane AppService.
 type AppConfig struct {
-	// InternalAppServiceURL is the base URL of the InternalAppService (data plane).
+	// Server configures the standalone App service HTTP listener.
+	Server ServerConfig `json:"server"`
+
+	// PprofPort is the port the pprof endpoint binds to. 0 disables profiling.
+	PprofPort int `json:"pprofPort" pflag:",Port the pprof endpoint binds to; 0 disables profiling"`
+
+	// InternalAppService configures the InternalAppService client (data plane).
 	// In unified mode this is overridden by the shared mux BaseURL.
-	InternalAppServiceURL string `json:"internalAppServiceUrl" pflag:",URL of the internal app service"`
+	InternalAppService serviceclient.ServiceConfig `json:"internalAppService" pflag:",Internal app service client configuration"`
 
 	// CacheTTL is the TTL for the in-memory app status cache.
 	// Defaults to 30s. Set to 0 to disable caching.
 	CacheTTL time.Duration `json:"cacheTtl" pflag:",TTL for app status cache"`
 }
 
+// ServerConfig holds HTTP server configuration.
+type ServerConfig struct {
+	Port int    `json:"port" pflag:",Port to bind the HTTP server"`
+	Host string `json:"host" pflag:",Host to bind the HTTP server"`
+}
+
 const appConfigSectionKey = "apps"
 
 var defaultAppConfig = &AppConfig{
-	InternalAppServiceURL: "http://localhost:8091",
-	CacheTTL:              30 * time.Second,
+	Server: ServerConfig{
+		Host: "0.0.0.0",
+		Port: 8095,
+	},
+	InternalAppService: serviceclient.ServiceConfig{URL: "http://localhost:8091"},
+	CacheTTL:           30 * time.Second,
 }
 
 var appConfigSection = config.MustRegisterSection(appConfigSectionKey, defaultAppConfig)
@@ -51,7 +68,8 @@ type InternalAppConfig struct {
 	// DefaultRequestTimeout is the request timeout applied to apps that don't specify one.
 	DefaultRequestTimeout time.Duration `json:"defaultRequestTimeout" pflag:",Default request timeout for apps"`
 
-	// MaxRequestTimeout is the hard cap on request timeout (Knative max is 3600s).
+	// MaxRequestTimeout is the hard cap on request timeout. Knative rejects values above its
+	// max-revision-timeout-seconds (600s by default); raise both together.
 	MaxRequestTimeout time.Duration `json:"maxRequestTimeout" pflag:",Maximum allowed request timeout for apps"`
 
 	// IngressAppsPort is the port appended to the public app URL (e.g. 30081).
@@ -82,7 +100,7 @@ type InternalAppConfig struct {
 
 var defaultInternalAppConfig = &InternalAppConfig{
 	DefaultRequestTimeout:        300 * time.Second,
-	MaxRequestTimeout:            3600 * time.Second,
+	MaxRequestTimeout:            600 * time.Second,
 	WatchBufferSize:              100,
 	NamespacedNameSuffixTemplate: "{{ project }}-{{ domain }}",
 }

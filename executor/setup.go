@@ -41,6 +41,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect"
 
@@ -88,10 +89,16 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		utilruntime.Must(reg.AddToScheme(scheme))
 	}
 
+	otelCfg := otelutils.GetConfig()
+	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
+		return fmt.Errorf("registering otel providers: %w", err)
+	}
+	tracerProvider := otelutils.GetTracerProvider(otelServiceName)
+
 	// Register the connector (webapi) backend plugin so task types backed by an external connector
 	// service are routed to it. This must run before plugin.NewRegistry below, which snapshots the
 	// core plugins once.
-	connectorplugin.RegisterConnectorPlugin(&connectorplugin.ConnectorService{})
+	connectorplugin.RegisterConnectorPlugin(&connectorplugin.ConnectorService{TracerProvider: tracerProvider})
 
 	var tlsOpts []func(*tls.Config)
 	if !cfg.EnableHTTP2 {
@@ -143,6 +150,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	mgr, err := ctrl.NewManager(sc.K8sConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsServerOptions,
+		PprofBindAddress:       cfg.PprofBindAddress,
 		Cache:                  cacheOptions,
 		WebhookServer:          webhook.NewServer(webhookServerOptions),
 		HealthProbeBindAddress: cfg.HealthProbeBindAddress,
@@ -209,30 +217,32 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: failed to initialize plugin registry: %w", err)
 	}
 
-	otelCfg := otelutils.GetConfig()
-	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
-		return fmt.Errorf("registering otel providers: %w", err)
-	}
-	otelInterceptor, err := otelconnect.NewInterceptor(
-		otelconnect.WithTracerProvider(otelutils.GetTracerProvider(otelServiceName)),
+	otelInterceptor, err := otelutils.NewConnectInterceptor(
+		otelconnect.WithTracerProvider(tracerProvider),
 		otelconnect.WithMeterProvider(otelutils.GetMeterProvider(otelServiceName)),
-		otelconnect.WithoutServerPeerAttributes(),
 	)
 	if err != nil {
 		return fmt.Errorf("creating otel interceptor: %w", err)
 	}
 
-	eventsServiceURL := sc.BaseURL
-	if eventsServiceURL == "" {
-		eventsServiceURL = cfg.EventsServiceURL
+	eventsServiceCfg := cfg.EventsService
+	cacheServiceCfg := cfg.CacheService
+	if sc.BaseURL != "" {
+		eventsServiceCfg.URL = sc.BaseURL
+		cacheServiceCfg.URL = sc.BaseURL
 	}
-	eventsClient := workflowconnect.NewEventsProxyServiceClient(http.DefaultClient, eventsServiceURL, connect.WithInterceptors(otelInterceptor))
+
+	eventsHTTPClient, err := serviceclient.NewHTTPClient(ctx, http.DefaultClient, eventsServiceCfg)
+	if err != nil {
+		return fmt.Errorf("executor: configure events service client: %w", err)
+	}
+	cacheHTTPClient, err := serviceclient.NewHTTPClient(ctx, http.DefaultClient, cacheServiceCfg)
+	if err != nil {
+		return fmt.Errorf("executor: configure cache service client: %w", err)
+	}
+	eventsClient := workflowconnect.NewEventsProxyServiceClient(eventsHTTPClient, eventsServiceCfg.URL, connect.WithInterceptors(otelInterceptor))
 	catalogCfg := catalog.GetConfig()
-	cacheServiceURL := sc.BaseURL
-	if cacheServiceURL == "" {
-		cacheServiceURL = cfg.CacheServiceURL
-	}
-	cacheClient := cachecatalog.NewHTTPClient(dataStore, cacheServiceURL, catalogCfg.MaxCacheAge.Duration, connect.WithInterceptors(otelInterceptor))
+	cacheClient := cachecatalog.NewClient(cacheHTTPClient, dataStore, cacheServiceCfg.URL, catalogCfg.MaxCacheAge.Duration, connect.WithInterceptors(otelInterceptor))
 	asyncCatalogClient, err := catalog.NewAsyncClient(cacheClient, *catalogCfg, promutils.NewScope("executor:catalog"))
 	if err != nil {
 		return fmt.Errorf("executor: failed to create catalog cache client: %w", err)
@@ -264,6 +274,11 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: requeueDuration must not be negative, got %v", cfg.RequeueDuration.Duration)
 	}
 	reconciler.RequeueDuration = cfg.RequeueDuration.Duration
+	k8sEventMode, err := controller.ParseK8sEventMode(cfg.K8sEventMode)
+	if err != nil {
+		return fmt.Errorf("executor: %w", err)
+	}
+	reconciler.K8sEventMode = k8sEventMode
 	if err := reconciler.SetupWithManager(mgr, cfg.MaxConcurrentReconciles); err != nil {
 		return fmt.Errorf("executor: failed to setup controller: %w", err)
 	}

@@ -1,18 +1,24 @@
 package plugin
 
 import (
-	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/encoding"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
+	flytesecret "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
 
 func TestResolveServiceAccount(t *testing.T) {
@@ -46,6 +52,55 @@ func TestNewTaskExecutionMetadata_UsesProjectedRunContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "root-abc", meta.GetEnvironmentVariables()["TRACE_ID"])
 	require.True(t, meta.IsInterruptible())
+}
+
+func TestNewTaskExecutionMetadata_Interruptible(t *testing.T) {
+	marshalTemplate := func(t *testing.T, tmpl *core.TaskTemplate) []byte {
+		data, err := proto.Marshal(tmpl)
+		require.NoError(t, err)
+		return data
+	}
+	templateWith := func(t *testing.T, interruptible bool) []byte {
+		return marshalTemplate(t, &core.TaskTemplate{
+			Metadata: &core.TaskMetadata{
+				InterruptibleValue: &core.TaskMetadata_Interruptible{Interruptible: interruptible},
+			},
+		})
+	}
+	newMeta := func(t *testing.T, runLevel *bool, taskTemplate []byte) pluginsCore.TaskExecutionMetadata {
+		meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{
+			Spec: flyteorgv1.TaskActionSpec{
+				Project:       "project",
+				Domain:        "development",
+				RunName:       "run-name",
+				ActionName:    "action-name",
+				RunOutputBase: "s3://bucket/run",
+				Interruptible: runLevel,
+				TaskTemplate:  taskTemplate,
+			},
+		})
+		require.NoError(t, err)
+		return meta
+	}
+
+	t.Run("defaults to false", func(t *testing.T) {
+		require.False(t, newMeta(t, nil, nil).IsInterruptible())
+	})
+
+	t.Run("template metadata applies when run level is unset", func(t *testing.T) {
+		require.True(t, newMeta(t, nil, templateWith(t, true)).IsInterruptible())
+		require.False(t, newMeta(t, nil, templateWith(t, false)).IsInterruptible())
+	})
+
+	t.Run("template without the flag leaves the default", func(t *testing.T) {
+		require.False(t, newMeta(t, nil, marshalTemplate(t, &core.TaskTemplate{Metadata: &core.TaskMetadata{}})).IsInterruptible())
+	})
+
+	t.Run("run level wins over template metadata", func(t *testing.T) {
+		runTrue, runFalse := true, false
+		require.True(t, newMeta(t, &runTrue, templateWith(t, false)).IsInterruptible())
+		require.False(t, newMeta(t, &runFalse, templateWith(t, true)).IsInterruptible())
+	})
 }
 
 func TestNewTaskExecutionMetadata_UserEnvVarsCannotClobberInternal(t *testing.T) {
@@ -178,4 +233,311 @@ func TestNewTaskExecutionMetadata_ManagedLabel(t *testing.T) {
 		require.Equal(t, flytek8s.ManagedLabelValue,
 			meta.GetLabels()[flytek8s.ManagedLabelKey])
 	})
+}
+
+func TestNewTaskExecutionMetadata_StampsIdentifyingLabels(t *testing.T) {
+	taskTemplate, err := proto.Marshal(&core.TaskTemplate{
+		Id: &core.Identifier{Name: "my_module.my_task"},
+	})
+	require.NoError(t, err)
+
+	taskAction := &flyteorgv1.TaskAction{
+		Spec: flyteorgv1.TaskActionSpec{
+			Project:       "project",
+			Domain:        "development",
+			RunName:       "run-name",
+			ActionName:    "action-name",
+			RunOutputBase: "s3://bucket/run",
+			TaskTemplate:  taskTemplate,
+		},
+		Status: flyteorgv1.TaskActionStatus{Attempts: 3},
+	}
+
+	meta, err := NewTaskExecutionMetadata(taskAction)
+	require.NoError(t, err)
+
+	labels := meta.GetLabels()
+	require.Equal(t, "run-name", labels[RunLabel])
+	require.Equal(t, "action-name", labels[ActionLabel])
+	// Attempts are 1-based, and the third attempt is the second retry.
+	require.Equal(t, "3", labels[AttemptLabel])
+	require.Equal(t, "my_module.my_task", labels[TaskNameLabel])
+
+	// The labels injected for secret scoping are still there.
+	require.Equal(t, "project", labels[flytesecret.ProjectLabel])
+	require.Equal(t, "development", labels[flytesecret.DomainLabel])
+}
+
+func TestNewTaskExecutionMetadata_LabelsAreSanitizedAndOptional(t *testing.T) {
+	longName := strings.Repeat("a", 70)
+	taskTemplate, err := proto.Marshal(&core.TaskTemplate{
+		Id: &core.Identifier{Name: longName},
+	})
+	require.NoError(t, err)
+
+	taskAction := &flyteorgv1.TaskAction{
+		Spec: flyteorgv1.TaskActionSpec{
+			Project:      "project",
+			Domain:       "development",
+			RunName:      "run/name:with bad chars",
+			TaskTemplate: taskTemplate,
+		},
+	}
+
+	meta, err := NewTaskExecutionMetadata(taskAction)
+	require.NoError(t, err)
+
+	labels := meta.GetLabels()
+	require.Equal(t, "run-name-with-bad-chars", labels[RunLabel])
+	require.Len(t, labels[TaskNameLabel], 63)
+	// A first attempt that has not been recorded yet still reads as attempt 1.
+	require.Equal(t, "1", labels[AttemptLabel])
+	// An empty action name is left unstamped rather than stamped blank.
+	require.NotContains(t, labels, ActionLabel)
+
+	for key, value := range labels {
+		require.Empty(t, validation.IsValidLabelValue(value), "label %s has invalid value %q", key, value)
+	}
+}
+
+func TestNewTaskExecutionMetadata_CRDLabelsDoNotClobberIdentifyingLabels(t *testing.T) {
+	taskAction := &flyteorgv1.TaskAction{
+		ObjectMeta: metav1.ObjectMeta{
+			Labels: map[string]string{RunLabel: "spoofed", "team": "data"},
+		},
+		Spec: flyteorgv1.TaskActionSpec{
+			Project:    "project",
+			Domain:     "development",
+			RunName:    "run-name",
+			ActionName: "action-name",
+		},
+	}
+
+	meta, err := NewTaskExecutionMetadata(taskAction)
+	require.NoError(t, err)
+
+	labels := meta.GetLabels()
+	require.Equal(t, "run-name", labels[RunLabel])
+	require.Equal(t, "data", labels["team"])
+}
+
+func TestNewTaskExecutionMetadata_TraceEnvironmentVariables(t *testing.T) {
+	const traceparent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+	for _, tc := range []struct {
+		name        string
+		annotations map[string]string
+		userEnv     map[string]string
+		want        map[string]string
+	}{
+		{
+			name:        "all trace annotations override user environment",
+			annotations: map[string]string{"traceparent": traceparent, "tracestate": "vendor=value", "baggage": "tenant=example", "owner": "sdk"},
+			userEnv:     map[string]string{"TRACEPARENT": "old", "TRACESTATE": "old", "BAGGAGE": "old", "USER_VAR": "kept"},
+			want:        map[string]string{"TRACEPARENT": traceparent, "TRACESTATE": "vendor=value", "BAGGAGE": "tenant=example", "USER_VAR": "kept"},
+		},
+		{
+			name:        "traceparent only",
+			annotations: map[string]string{"traceparent": traceparent},
+			want:        map[string]string{"TRACEPARENT": traceparent},
+		},
+		{
+			name:        "baggage only",
+			annotations: map[string]string{"baggage": "tenant=example"},
+			want:        map[string]string{"BAGGAGE": "tenant=example"},
+		},
+		{name: "no annotations"},
+		{name: "empty annotations", annotations: map[string]string{"traceparent": "", "tracestate": "", "baggage": ""}},
+		{
+			name:    "absent annotations preserve user environment",
+			userEnv: map[string]string{"TRACEPARENT": traceparent, "USER_VAR": "kept"},
+			want:    map[string]string{"TRACEPARENT": traceparent, "USER_VAR": "kept"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ta := &flyteorgv1.TaskAction{
+				ObjectMeta: metav1.ObjectMeta{Annotations: tc.annotations},
+				Spec:       flyteorgv1.TaskActionSpec{EnvVars: tc.userEnv},
+			}
+			original := ta.DeepCopy()
+			meta, err := NewTaskExecutionMetadata(ta)
+			require.NoError(t, err)
+			expected := map[string]string{"ACTION_NAME": "", "RUN_NAME": "", "_U_RUN_BASE": "", "_U_ORG_NAME": "local"}
+			for k, v := range tc.want {
+				expected[k] = v
+			}
+			require.Equal(t, expected, meta.GetEnvironmentVariables())
+			require.Equal(t, original, ta, "building metadata must not mutate the TaskAction")
+		})
+	}
+}
+
+func TestNewTaskExecutionMetadata_TaskResourceDefaults(t *testing.T) {
+	entries := func(kv ...string) []*core.Resources_ResourceEntry {
+		names := map[string]core.Resources_ResourceName{
+			"cpu": core.Resources_CPU, "memory": core.Resources_MEMORY,
+			"gpu": core.Resources_GPU, "storage": core.Resources_EPHEMERAL_STORAGE,
+		}
+		var out []*core.Resources_ResourceEntry
+		for i := 0; i < len(kv); i += 2 {
+			out = append(out, &core.Resources_ResourceEntry{Name: names[kv[i]], Value: kv[i+1]})
+		}
+		return out
+	}
+
+	tests := []struct {
+		name         string
+		taskRequests []*core.Resources_ResourceEntry
+		taskLimits   []*core.Resources_ResourceEntry
+		defaults     *task.TaskResourceDefaults
+		want         v1.ResourceRequirements
+	}{
+		{
+			name:         "an unset dimension takes min",
+			taskRequests: entries("cpu", "500m"),
+			defaults:     &task.TaskResourceDefaults{Requests: entries("memory", "256Mi", "storage", "1Gi")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{
+					v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("256Mi"),
+					v1.ResourceEphemeralStorage: resource.MustParse("1Gi"),
+				},
+				Limits: v1.ResourceList{
+					v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("256Mi"),
+					v1.ResourceEphemeralStorage: resource.MustParse("1Gi"),
+				},
+			},
+		},
+		{
+			name:         "a request above max is clamped",
+			taskRequests: entries("cpu", "4", "memory", "1Gi"),
+			defaults:     &task.TaskResourceDefaults{Max: entries("cpu", "1")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("1"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("1"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+		{
+			name:         "a limit above max is clamped",
+			taskRequests: entries("cpu", "500m", "memory", "1Gi"),
+			taskLimits:   entries("cpu", "4"),
+			defaults:     &task.TaskResourceDefaults{Max: entries("cpu", "1")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("1"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+		{
+			name:         "min above max is capped at max",
+			taskRequests: entries("memory", "1Gi"),
+			defaults:     &task.TaskResourceDefaults{Requests: entries("cpu", "2"), Max: entries("cpu", "1")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("1"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("1"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+		{
+			name:         "a zero default adds no entry",
+			taskRequests: entries("cpu", "500m", "memory", "1Gi"),
+			defaults:     &task.TaskResourceDefaults{Requests: entries("storage", "0", "gpu", "0"), Max: entries("storage", "0")},
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("500m"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+		{
+			name:         "no settings means no change",
+			taskRequests: entries("cpu", "4", "memory", "1Gi"),
+			want: v1.ResourceRequirements{
+				Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("4"), v1.ResourceMemory: resource.MustParse("1Gi")},
+				Limits:   v1.ResourceList{v1.ResourceCPU: resource.MustParse("4"), v1.ResourceMemory: resource.MustParse("1Gi")},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			taskTemplate, err := proto.Marshal(&core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{
+				Resources: &core.Resources{Requests: tt.taskRequests, Limits: tt.taskLimits},
+			}}})
+			require.NoError(t, err)
+			var defaults []byte
+			if tt.defaults != nil {
+				defaults, err = proto.Marshal(tt.defaults)
+				require.NoError(t, err)
+			}
+
+			meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{Spec: flyteorgv1.TaskActionSpec{
+				TaskTemplate:         taskTemplate,
+				TaskResourceDefaults: defaults,
+			}})
+			require.NoError(t, err)
+
+			got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true)
+			require.Equal(t, len(tt.want.Requests), len(got.Requests), "requests: %v", got.Requests)
+			require.Equal(t, len(tt.want.Limits), len(got.Limits), "limits: %v", got.Limits)
+			for name, want := range tt.want.Requests {
+				require.Zero(t, want.Cmp(got.Requests[name]), "request %s: got %v, want %v", name, got.Requests[name], want)
+			}
+			for name, want := range tt.want.Limits {
+				require.Zero(t, want.Cmp(got.Limits[name]), "limit %s: got %v, want %v", name, got.Limits[name], want)
+			}
+		})
+	}
+}
+
+func TestNewTaskExecutionMetadata_DefaultAccelerator(t *testing.T) {
+	defaultAccelerator := &core.GPUAccelerator{Device: "nvidia-a100-80gb"}
+	defaults, err := proto.Marshal(&task.TaskResourceDefaults{
+		Max:                []*core.Resources_ResourceEntry{{Name: core.Resources_GPU, Value: "2"}},
+		DefaultAccelerator: defaultAccelerator,
+	})
+	require.NoError(t, err)
+
+	gpuRequest := &core.Resources{Requests: []*core.Resources_ResourceEntry{{Name: core.Resources_GPU, Value: "1"}}}
+	tests := []struct {
+		name string
+		tmpl *core.TaskTemplate
+		want *core.GPUAccelerator
+	}{
+		{
+			name: "a task requesting GPUs with no accelerator gets the default",
+			tmpl: &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{Resources: gpuRequest}}},
+			want: defaultAccelerator,
+		},
+		{
+			name: "a task's own accelerator wins",
+			tmpl: &core.TaskTemplate{
+				Target:            &core.TaskTemplate_Container{Container: &core.Container{Resources: gpuRequest}},
+				ExtendedResources: &core.ExtendedResources{GpuAccelerator: &core.GPUAccelerator{Device: "nvidia-t4"}},
+			},
+			want: &core.GPUAccelerator{Device: "nvidia-t4"},
+		},
+		{
+			name: "a task requesting no GPUs gets no accelerator",
+			tmpl: &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{}}},
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			taskTemplate, err := proto.Marshal(tt.tmpl)
+			require.NoError(t, err)
+
+			meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{Spec: flyteorgv1.TaskActionSpec{
+				TaskTemplate:         taskTemplate,
+				TaskResourceDefaults: defaults,
+			}})
+			require.NoError(t, err)
+
+			got := flytek8s.ApplyExtendedResourcesOverrides(
+				tt.tmpl.GetExtendedResources(),
+				meta.GetOverrides().GetExtendedResources(),
+			).GetGpuAccelerator()
+			require.True(t, proto.Equal(tt.want, got), "got %v, want %v", got, tt.want)
+			// The GPU cap is keyed by the accelerator's resource name, not the generic "gpu".
+			_, generic := meta.GetPlatformResources().Limits["gpu"]
+			require.False(t, generic)
+			require.Contains(t, meta.GetPlatformResources().Limits, v1.ResourceName("nvidia.com/gpu"))
+		})
+	}
 }

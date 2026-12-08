@@ -1501,6 +1501,8 @@ func (m *TaskSpec) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for ClusterPool
+
 	if len(errors) > 0 {
 		return TaskSpecMultiError(errors)
 	}
@@ -2105,6 +2107,8 @@ func (m *TaskTriggerSpec) validate(all bool) error {
 	}
 
 	// no validation rules for Description
+
+	// no validation rules for TaskVersion
 
 	switch v := m.InputWrapper.(type) {
 	case *TaskTriggerSpec_Inputs:

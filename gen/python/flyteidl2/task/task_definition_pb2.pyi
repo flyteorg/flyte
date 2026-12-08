@@ -127,18 +127,20 @@ class DocumentationEntity(_message.Message):
     def __init__(self, short_description: _Optional[str] = ..., long_description: _Optional[str] = ..., source_code: _Optional[_Union[SourceCode, _Mapping]] = ...) -> None: ...
 
 class TaskSpec(_message.Message):
-    __slots__ = ["task_template", "default_inputs", "short_name", "environment", "documentation"]
+    __slots__ = ["task_template", "default_inputs", "short_name", "environment", "documentation", "cluster_pool"]
     TASK_TEMPLATE_FIELD_NUMBER: _ClassVar[int]
     DEFAULT_INPUTS_FIELD_NUMBER: _ClassVar[int]
     SHORT_NAME_FIELD_NUMBER: _ClassVar[int]
     ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
     DOCUMENTATION_FIELD_NUMBER: _ClassVar[int]
+    CLUSTER_POOL_FIELD_NUMBER: _ClassVar[int]
     task_template: _tasks_pb2.TaskTemplate
     default_inputs: _containers.RepeatedCompositeFieldContainer[_common_pb2.NamedParameter]
     short_name: str
     environment: _environment_pb2.Environment
     documentation: DocumentationEntity
-    def __init__(self, task_template: _Optional[_Union[_tasks_pb2.TaskTemplate, _Mapping]] = ..., default_inputs: _Optional[_Iterable[_Union[_common_pb2.NamedParameter, _Mapping]]] = ..., short_name: _Optional[str] = ..., environment: _Optional[_Union[_environment_pb2.Environment, _Mapping]] = ..., documentation: _Optional[_Union[DocumentationEntity, _Mapping]] = ...) -> None: ...
+    cluster_pool: str
+    def __init__(self, task_template: _Optional[_Union[_tasks_pb2.TaskTemplate, _Mapping]] = ..., default_inputs: _Optional[_Iterable[_Union[_common_pb2.NamedParameter, _Mapping]]] = ..., short_name: _Optional[str] = ..., environment: _Optional[_Union[_environment_pb2.Environment, _Mapping]] = ..., documentation: _Optional[_Union[DocumentationEntity, _Mapping]] = ..., cluster_pool: _Optional[str] = ...) -> None: ...
 
 class TraceSpec(_message.Message):
     __slots__ = ["interface"]
@@ -167,15 +169,17 @@ class TaskTrigger(_message.Message):
     def __init__(self, name: _Optional[str] = ..., spec: _Optional[_Union[TaskTriggerSpec, _Mapping]] = ..., automation_spec: _Optional[_Union[_common_pb2.TriggerAutomationSpec, _Mapping]] = ...) -> None: ...
 
 class TaskTriggerSpec(_message.Message):
-    __slots__ = ["active", "inputs", "offloaded_input_data", "run_spec", "description"]
+    __slots__ = ["active", "inputs", "offloaded_input_data", "run_spec", "description", "task_version"]
     ACTIVE_FIELD_NUMBER: _ClassVar[int]
     INPUTS_FIELD_NUMBER: _ClassVar[int]
     OFFLOADED_INPUT_DATA_FIELD_NUMBER: _ClassVar[int]
     RUN_SPEC_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    TASK_VERSION_FIELD_NUMBER: _ClassVar[int]
     active: bool
     inputs: _common_pb2.Inputs
     offloaded_input_data: _run_pb2.OffloadedInputData
     run_spec: _run_pb2_1.RunSpec
     description: str
-    def __init__(self, active: bool = ..., inputs: _Optional[_Union[_common_pb2.Inputs, _Mapping]] = ..., offloaded_input_data: _Optional[_Union[_run_pb2.OffloadedInputData, _Mapping]] = ..., run_spec: _Optional[_Union[_run_pb2_1.RunSpec, _Mapping]] = ..., description: _Optional[str] = ...) -> None: ...
+    task_version: str
+    def __init__(self, active: bool = ..., inputs: _Optional[_Union[_common_pb2.Inputs, _Mapping]] = ..., offloaded_input_data: _Optional[_Union[_run_pb2.OffloadedInputData, _Mapping]] = ..., run_spec: _Optional[_Union[_run_pb2_1.RunSpec, _Mapping]] = ..., description: _Optional[str] = ..., task_version: _Optional[str] = ...) -> None: ...

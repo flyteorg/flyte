@@ -243,8 +243,27 @@ message RetryStrategy {
 
   // Optional backoff policy applied between user retries. If unset, retries
   // fire immediately back-to-back. Backoff applies only to user retries;
-  // system retries are governed by platform recovery policy.
+  // system retries are paced by on_system_error.
   Backoff backoff = 6;
+
+  // Policy for system failures, the ones the platform attributes to itself
+  // rather than to the job: a node that shut down or was preempted, a lost
+  // worker, an infrastructure error. `retries` is an upper bound on the
+  // platform's own limit, so it can lower the number of system retries, down
+  // to 0 for none, but cannot raise it.
+  // If unset, system retries are governed by platform recovery policy.
+  RetryPolicy on_system_error = 7;
+}
+
+// How many times to retry one class of failure, and how to pace the retries.
+// See RetryStrategy.on_system_error.
+message RetryPolicy {
+  // Number of retries. 0 means a failure of this class is never retried.
+  uint32 retries = 1;
+
+  // Optional backoff policy applied between the retries. If unset, the
+  // platform's own backoff applies.
+  Backoff backoff = 2;
 }
 
 // Timeout strategy for an action — additional bounds layered on top of

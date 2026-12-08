@@ -12,12 +12,15 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/sentryutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions/actionsconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/auth/authconnect"
 	projectpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project/projectconnect"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings/settingsconnect"
 	taskpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task/taskconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger/triggerconnect"
@@ -32,12 +35,37 @@ import (
 	"github.com/flyteorg/flyte/v2/runs/service"
 )
 
-const otelServiceName = "runs-service"
+// ServiceName identifies telemetry emitted by this service and its clients.
+const ServiceName = "runs-service"
 
 var sentryOperations = map[string]string{
 	workflowconnect.RunServiceCreateRunProcedure:        "create_run",
 	taskconnect.TaskServiceDeployTaskProcedure:          "deploy_task",
 	triggerconnect.TriggerServiceDeployTriggerProcedure: "deploy_trigger",
+}
+
+// The Sentry gauges this service reports, and how often it samples them.
+const (
+	activeRunsGauge      = "flyte.active_runs"    // root actions in an active phase
+	activeActionsGauge   = "flyte.active_actions" // all actions in an active phase
+	activeGaugesInterval = time.Minute            // one count query per sample
+)
+
+// activeGauges turns the counts from ActionRepo.CountActiveActionsByPhase into
+// the active runs and actions gauges. Both are always present, so an idle
+// cluster reports zeros rather than nothing.
+func activeGauges(counts map[interfaces.PhaseKey]int64) map[string]float64 {
+	var runs, actions int64
+	for key, n := range counts {
+		actions += n
+		if key.IsRoot {
+			runs += n
+		}
+	}
+	return map[string]float64{
+		activeRunsGauge:    float64(runs),
+		activeActionsGauge: float64(actions),
+	}
 }
 
 // deployTriggerInterceptor counts the triggers that ride along inside a
@@ -63,25 +91,27 @@ func deployTriggerInterceptor() connect.UnaryInterceptorFunc {
 // Requires sc.DB and sc.DataStore to be set.
 func Setup(ctx context.Context, sc *app.SetupContext) error {
 	cfg := config.GetConfig()
+	sc.AddProfilingServer("runs", cfg.PprofPort)
 	if err := migrations.RunMigrations(ctx, sc.DB); err != nil {
 		return fmt.Errorf("runs: failed to run migrations: %w", err)
 	}
 
 	otelCfg := otelutils.GetConfig()
-	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
+	if err := otelutils.RegisterProvidersWithContext(ctx, ServiceName, otelCfg); err != nil {
 		return fmt.Errorf("registering otel providers: %w", err)
 	}
-	otelInterceptor, err := otelconnect.NewInterceptor(
-		otelconnect.WithTracerProvider(otelutils.GetTracerProvider(otelServiceName)),
-		otelconnect.WithMeterProvider(otelutils.GetMeterProvider(otelServiceName)),
-		otelconnect.WithoutServerPeerAttributes(),
+	meterProvider := otelutils.GetMeterProvider(ServiceName)
+	otelInterceptor, err := otelutils.NewConnectInterceptor(
+		otelconnect.WithTracerProvider(otelutils.GetTracerProvider(ServiceName)),
+		otelconnect.WithMeterProvider(meterProvider),
 	)
 	if err != nil {
 		return fmt.Errorf("creating otel interceptor: %w", err)
 	}
 
 	interceptors := []connect.Interceptor{otelInterceptor}
-	if sentryutils.Init(ctx, otelServiceName) {
+	sentryEnabled := sentryutils.Init(ctx, ServiceName)
+	if sentryEnabled {
 		interceptors = append(interceptors, sentryutils.Interceptor(sentryOperations), deployTriggerInterceptor())
 		sc.AddWorker("sentry-flush", func(ctx context.Context) error {
 			<-ctx.Done()
@@ -90,31 +120,51 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		})
 	}
 
-	repo, err := repository.NewRepository(sc.DB, cfg.Database)
+	repo, err := repository.NewRepository(
+		sc.DB,
+		cfg.Database,
+		repository.NewNotificationConfig(
+			cfg.NotificationBufferLimit,
+			cfg.NotifyRetryMinBackoff.Duration,
+			cfg.NotifyRetryMaxBackoff.Duration,
+			cfg.WatchBufferSize,
+			cfg.NotifyBatchSize,
+		),
+		meterProvider,
+	)
 	if err != nil {
 		return fmt.Errorf("runs: failed to create repository: %w", err)
 	}
 
+	if sentryEnabled {
+		sc.AddWorker("sentry-active-gauges", func(ctx context.Context) error {
+			return sentryutils.SampleGauges(ctx, activeGaugesInterval, func(ctx context.Context) (map[string]float64, error) {
+				counts, err := repo.ActionRepo().CountActiveActionsByPhase(ctx)
+				if err != nil {
+					return nil, err
+				}
+				return activeGauges(counts), nil
+			})
+		})
+	}
+
+	settingsRepo := impl.NewSettingsRepo(sc.DB)
+
 	// In unified mode, intra-service calls go through the same mux.
-	actionsURL := cfg.ActionsServiceURL
+	actionsServiceCfg := cfg.ActionsService
 	if sc.BaseURL != "" {
-		actionsURL = sc.BaseURL
+		actionsServiceCfg.URL = sc.BaseURL
+	}
+	actionsHTTPClient, err := serviceclient.NewHTTPClient(ctx, http.DefaultClient, actionsServiceCfg)
+	if err != nil {
+		return fmt.Errorf("runs: configure actions service client: %w", err)
 	}
 	actionsClient := actionsconnect.NewActionsServiceClient(
-		http.DefaultClient,
-		actionsURL,
+		actionsHTTPClient,
+		actionsServiceCfg.URL,
 		connect.WithInterceptors(otelInterceptor),
 	)
 
-	projectsURL := sc.BaseURL
-	if projectsURL == "" {
-		projectsURL = cfg.ActionsServiceURL
-	}
-	projectClient := projectconnect.NewProjectServiceClient(
-		http.DefaultClient,
-		projectsURL,
-		connect.WithInterceptors(otelInterceptor),
-	)
 	abortReconciler := service.NewAbortReconciler(repo, actionsClient, service.AbortReconcilerConfig{
 		Workers:      5,
 		MaxAttempts:  10,
@@ -126,8 +176,17 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return abortReconciler.Run(ctx)
 	})
 
-	runsSvc := service.NewRunService(repo, actionsClient, projectClient, cfg.StoragePrefix, sc.DataStore, abortReconciler, cfg.AuthMetadata.ExternalAuthServerBaseURL, cfg.TrustForwardedIdentityHeaders, cfg.IdentityHeaders)
-	taskSvc := service.NewTaskService(repo, projectClient)
+	domains := make([]*projectpb.Domain, 0, len(cfg.Domains))
+	for _, d := range cfg.Domains {
+		domains = append(domains, &projectpb.Domain{
+			Id:   d.ID,
+			Name: d.Name,
+		})
+	}
+	projectSvc := service.NewProjectService(impl.NewProjectRepo(sc.DB), domains)
+
+	runsSvc := service.NewRunService(repo, settingsRepo, actionsClient, projectSvc, cfg.StoragePrefix, sc.DataStore, abortReconciler, cfg.AuthMetadata.ExternalAuthServerBaseURL, cfg.TrustForwardedIdentityHeaders, cfg.IdentityHeaders, namespaceutils.GetConfig().Template)
+	taskSvc := service.NewTaskService(repo, projectSvc)
 
 	runsPath, runsHandler := workflowconnect.NewRunServiceHandler(runsSvc, connect.WithInterceptors(interceptors...))
 	sc.Mux.Handle(runsPath, runsHandler)
@@ -163,28 +222,21 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	sc.Mux.Handle(triggerPath, triggerHandler)
 	logger.Infof(ctx, "Mounted TriggerService at %s", triggerPath)
 
-	domains := make([]*projectpb.Domain, 0, len(cfg.Domains))
-	for _, d := range cfg.Domains {
-		domains = append(domains, &projectpb.Domain{
-			Id:   d.ID,
-			Name: d.Name,
-		})
-	}
-	projectSvc := service.NewProjectService(impl.NewProjectRepo(sc.DB), domains)
 	projectPath, projectHandler := projectconnect.NewProjectServiceHandler(projectSvc, connect.WithInterceptors(otelInterceptor))
 	sc.Mux.Handle(projectPath, projectHandler)
 	logger.Infof(ctx, "Mounted ProjectService at %s", projectPath)
+
+	settingsSvc := service.NewSettingsService(settingsRepo)
+	settingsPath, settingsHandler := settingsconnect.NewSettingsServiceHandler(settingsSvc, connect.WithInterceptors(otelInterceptor))
+	sc.Mux.Handle(settingsPath, settingsHandler)
+	logger.Infof(ctx, "Mounted SettingsService at %s", settingsPath)
 
 	if err := seedProjects(ctx, impl.NewProjectRepo(sc.DB), cfg.SeedProjects); err != nil {
 		return fmt.Errorf("runs: failed to seed projects: %w", err)
 	}
 
 	if cfg.TriggerScheduler.Enabled {
-		runsURL := cfg.ActionsServiceURL
-		if sc.BaseURL != "" {
-			runsURL = sc.BaseURL
-		}
-		worker := scheduler.Start(ctx, repo.TriggerRepo(), cfg.TriggerScheduler, runsURL, connect.WithInterceptors(otelInterceptor))
+		worker := scheduler.Start(repo.TriggerRepo(), cfg.TriggerScheduler, runsSvc)
 		sc.AddWorker("trigger-scheduler", worker)
 		logger.Infof(ctx, "Registered trigger-scheduler worker")
 	}

@@ -52,6 +52,8 @@ Chart for basic single Flyte executable deployment
 | configuration.logging.plugins.kubernetes.templateUri | string | `""` |  |
 | configuration.logging.plugins.stackdriver.enabled | bool | `false` |  |
 | configuration.logging.plugins.stackdriver.templateUri | string | `""` |  |
+| configuration.namespaceMapping.createNamespaces | bool | `true` |  |
+| configuration.namespaceMapping.template | string | `""` |  |
 | configuration.storage.metadataContainer | string | `"my-organization-flyte-container"` |  |
 | configuration.storage.provider | string | `"s3"` |  |
 | configuration.storage.providerConfig.azure.account | string | `"storage-account-name"` |  |
@@ -127,6 +129,20 @@ Chart for basic single Flyte executable deployment
 | flyte-core-components.actions.kubernetes.namespace | string | `"flyte"` |  |
 | flyte-core-components.actions.watchBufferSize | int | `100` |  |
 | flyte-core-components.dataproxy.download.maxExpiresIn | string | `"1h"` |  |
+| flyte-core-components.dataproxy.logs.loki.basicAuth.password | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.basicAuth.passwordPath | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.basicAuth.username | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.bearerToken | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.bearerTokenPath | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.lookback | string | `"168h"` |  |
+| flyte-core-components.dataproxy.logs.loki.maxLines | int | `0` |  |
+| flyte-core-components.dataproxy.logs.loki.pageSize | int | `1000` |  |
+| flyte-core-components.dataproxy.logs.loki.queryTemplate | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.tenantId | string | `""` |  |
+| flyte-core-components.dataproxy.logs.loki.timePadding | string | `"1m"` |  |
+| flyte-core-components.dataproxy.logs.loki.timeout | string | `"30s"` |  |
+| flyte-core-components.dataproxy.logs.loki.url | string | `""` |  |
+| flyte-core-components.dataproxy.logs.streamers[0] | string | `"k8s"` |  |
 | flyte-core-components.dataproxy.upload.defaultFileNameLength | int | `20` |  |
 | flyte-core-components.dataproxy.upload.maxExpiresIn | string | `"1h"` |  |
 | flyte-core-components.dataproxy.upload.maxSize | string | `"100Mi"` |  |
@@ -141,7 +157,7 @@ Chart for basic single Flyte executable deployment
 | flyte-core-components.secret.kubernetes.namespace | string | `"{{ .Release.Namespace }}"` |  |
 | flyte-core-components.secret.kubernetes.qps | int | `100` |  |
 | flyte-core-components.secret.kubernetes.timeout | string | `"30s"` |  |
-| flyte-core-components.secret.webhookURL | string | `"http://{{ include \"flyte-binary.webhook.headlessServiceName\" . }}.{{ .Release.Namespace }}.svc:9444"` |  |
+| flyte-core-components.secret.webhook.url | string | `"http://{{ include \"flyte-binary.webhook.headlessServiceName\" . }}.{{ .Release.Namespace }}.svc:9444"` |  |
 | fullnameOverride | string | `""` |  |
 | ingress.apiJwtIngress.annotations | object | `{}` |  |
 | ingress.apiJwtIngress.enabled | bool | `false` |  |
@@ -185,4 +201,5 @@ Chart for basic single Flyte executable deployment
 | serviceAccount.imagePullSecrets | list | `[]` |  |
 | serviceAccount.labels | object | `{}` |  |
 | serviceAccount.name | string | `""` |  |
+| telemetry.enabled | bool | `true` | Set to false to opt out. Sets DO_NOT_TRACK=1 (https://donottrack.sh) on the backend and the console; the backend passes it on to the task and app pods it creates. |
 

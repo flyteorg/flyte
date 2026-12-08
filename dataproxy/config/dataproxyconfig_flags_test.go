@@ -99,6 +99,27 @@ func TestDataProxyConfig_SetFlags(t *testing.T) {
 	cmdFlags := actual.GetPFlagSet("")
 	assert.True(t, cmdFlags.HasFlags())
 
+	t.Run("Test_server.port", func(t *testing.T) {
+		t.Run("Override", func(t *testing.T) {
+			cmdFlags.Set("server.port", "8088")
+			if vInt, err := cmdFlags.GetInt("server.port"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vInt), &actual.Server.Port)
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_server.host", func(t *testing.T) {
+		t.Run("Override", func(t *testing.T) {
+			cmdFlags.Set("server.host", "127.0.0.1")
+			if vString, err := cmdFlags.GetString("server.host"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Server.Host)
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+
 	t.Run("Test_upload.maxSize", func(t *testing.T) {
 
 		t.Run("Override", func(t *testing.T) {
@@ -163,6 +184,216 @@ func TestDataProxyConfig_SetFlags(t *testing.T) {
 			cmdFlags.Set("download.maxExpiresIn", testValue)
 			if vString, err := cmdFlags.GetString("download.maxExpiresIn"); err == nil {
 				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Download.MaxExpiresIn)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_runService.url", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("runService.url", testValue)
+			if vString, err := cmdFlags.GetString("runService.url"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.RunService.URL)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.streamers", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := join_DataProxyConfig(defaultConfig.Logs.Streamers, ",")
+
+			cmdFlags.Set("logs.streamers", testValue)
+			if vStringSlice, err := cmdFlags.GetStringSlice("logs.streamers"); err == nil {
+				testDecodeRaw_DataProxyConfig(t, join_DataProxyConfig(vStringSlice, ","), &actual.Logs.Streamers)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.url", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.url", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.url"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.URL)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.queryTemplate", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.queryTemplate", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.queryTemplate"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.QueryTemplate)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.tenantId", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.tenantId", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.tenantId"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.TenantID)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.basicAuth.username", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.basicAuth.username", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.basicAuth.username"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.BasicAuth.Username)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.basicAuth.password", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.basicAuth.password", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.basicAuth.password"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.BasicAuth.Password)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.basicAuth.passwordPath", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.basicAuth.passwordPath", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.basicAuth.passwordPath"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.BasicAuth.PasswordPath)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.bearerToken", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.bearerToken", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.bearerToken"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.BearerToken)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.bearerTokenPath", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.bearerTokenPath", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.bearerTokenPath"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.BearerTokenPath)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.timeout", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := defaultConfig.Logs.Loki.Timeout.String()
+
+			cmdFlags.Set("logs.loki.timeout", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.timeout"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.Timeout)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.pageSize", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.pageSize", testValue)
+			if vInt, err := cmdFlags.GetInt("logs.loki.pageSize"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vInt), &actual.Logs.Loki.PageSize)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.maxLines", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := "1"
+
+			cmdFlags.Set("logs.loki.maxLines", testValue)
+			if vInt, err := cmdFlags.GetInt("logs.loki.maxLines"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vInt), &actual.Logs.Loki.MaxLines)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.timePadding", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := defaultConfig.Logs.Loki.TimePadding.String()
+
+			cmdFlags.Set("logs.loki.timePadding", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.timePadding"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.TimePadding)
+
+			} else {
+				assert.FailNow(t, err.Error())
+			}
+		})
+	})
+	t.Run("Test_logs.loki.lookback", func(t *testing.T) {
+
+		t.Run("Override", func(t *testing.T) {
+			testValue := defaultConfig.Logs.Loki.Lookback.String()
+
+			cmdFlags.Set("logs.loki.lookback", testValue)
+			if vString, err := cmdFlags.GetString("logs.loki.lookback"); err == nil {
+				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.Lookback)
 
 			} else {
 				assert.FailNow(t, err.Error())

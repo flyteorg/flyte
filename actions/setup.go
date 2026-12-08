@@ -11,8 +11,11 @@ import (
 	actionsk8s "github.com/flyteorg/flyte/v2/actions/k8s"
 	"github.com/flyteorg/flyte/v2/actions/service"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
+	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/serviceclient"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions/actionsconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect"
 )
@@ -20,18 +23,19 @@ import (
 const otelServiceName = "actions-service"
 
 // Setup registers the ActionsService handler on the SetupContext mux.
-// Requires sc.K8sClient and sc.Namespace to be set.
+// Requires sc.K8sClient, sc.K8sCache and sc.Namespace to be set. Call before
+// starting the shared cache so TaskAction indexes can be registered.
 func Setup(ctx context.Context, sc *app.SetupContext) error {
 	cfg := config.GetConfig()
+	sc.AddProfilingServer("actions", cfg.PprofPort)
 
 	otelCfg := otelutils.GetConfig()
 	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
 		return fmt.Errorf("registering otel providers: %w", err)
 	}
-	otelInterceptor, err := otelconnect.NewInterceptor(
+	otelInterceptor, err := otelutils.NewConnectInterceptor(
 		otelconnect.WithTracerProvider(otelutils.GetTracerProvider(otelServiceName)),
 		otelconnect.WithMeterProvider(otelutils.GetMeterProvider(otelServiceName)),
-		otelconnect.WithoutServerPeerAttributes(),
 	)
 	if err != nil {
 		return fmt.Errorf("creating otel interceptor: %w", err)
@@ -41,12 +45,30 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("actions: failed to initialize scheme: %w", err)
 	}
 
-	runServiceURL := cfg.RunServiceURL
-	if sc.BaseURL != "" {
-		runServiceURL = sc.BaseURL
+	if err := actionsk8s.RegisterTaskActionIndexes(ctx, sc.K8sCache); err != nil {
+		return err
 	}
-	runClient := workflowconnect.NewInternalRunServiceClient(http.DefaultClient, runServiceURL, connect.WithInterceptors(otelInterceptor))
 
+	runServiceCfg := cfg.RunService
+	if sc.BaseURL != "" {
+		runServiceCfg.URL = sc.BaseURL
+	}
+	runHTTPClient, err := serviceclient.NewHTTPClient(ctx, http.DefaultClient, runServiceCfg)
+	if err != nil {
+		return fmt.Errorf("actions: configure run service client: %w", err)
+	}
+	runClient := workflowconnect.NewInternalRunServiceClient(runHTTPClient, runServiceCfg.URL, connect.WithInterceptors(otelInterceptor))
+
+	recordedFilter, err := fastcheck.NewOppoBloomFilter(
+		cfg.RecordFilterSize,
+		"actions_filter",
+		otelutils.GetMeterProvider(otelServiceName),
+	)
+	if err != nil {
+		return fmt.Errorf("actions: failed to create RecordAction dedup filter (size=%d): %w", cfg.RecordFilterSize, err)
+	}
+
+	nsCfg := namespaceutils.GetConfig()
 	actionsClient, err := actionsk8s.NewActionsClient(
 		sc.K8sClient,
 		sc.K8sCache,
@@ -54,13 +76,18 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		cfg.WatchBufferSize,
 		cfg.WatchWorkers,
 		runClient,
-		cfg.RecordFilterSize,
-		sc.Scope,
+		recordedFilter,
+		nsCfg.Template,
+		nsCfg.CreateNamespaces,
 	)
 	if err != nil {
 		return fmt.Errorf("actions: failed to create actions client: %w", err)
 	}
 	logger.Infof(ctx, "Actions K8s client initialized")
+
+	if err := actionsClient.RegisterWatchMetrics(otelutils.GetMeterProvider(otelServiceName)); err != nil {
+		return fmt.Errorf("actions: register watch metrics: %w", err)
+	}
 
 	if err := actionsClient.StartWatching(ctx); err != nil {
 		return fmt.Errorf("actions: failed to start TaskAction watcher: %w", err)
