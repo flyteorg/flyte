@@ -6,7 +6,9 @@
 package config
 
 import (
+	"maps"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -95,6 +97,15 @@ var (
 			"RTX PRO 6000":  "nvidia-rtx-pro-6000",
 			"T4":            "nvidia-tesla-t4",
 			"V100":          "nvidia-tesla-v100",
+
+			// Time-sliced or MPS-shared NVIDIA GPUs. Nodes in a shared pool carry
+			// the plain model's label with a "-shared" suffix, so a task asking
+			// for a shared device lands only on those nodes.
+			"A10 SHARED":  "nvidia-a10-shared",
+			"A10G SHARED": "nvidia-a10g-shared",
+			"L4 SHARED":   "nvidia-l4-shared",
+			"L40S SHARED": "nvidia-l40s-shared",
+			"T4 SHARED":   "nvidia-tesla-t4-shared",
 
 			// Google Cloud TPUs
 			"V5E": "tpu-v5-lite-podslice",
@@ -240,6 +251,10 @@ var (
 	// K8sPluginConfigSection provides a singular top level config section for all plugins.
 	// If you are a plugin developer writing a k8s plugin, register your config section as a subsection to this.
 	K8sPluginConfigSection = config.MustRegisterSubSection(k8sPluginConfigSectionKey, &defaultK8sConfig)
+
+	// defaultAcceleratorDevices is the built-in accelerator device map with upper-cased keys. Configured
+	// accelerator devices are merged over it, so setting one entry does not drop the rest.
+	defaultAcceleratorDevices = upperCaseKeys(defaultK8sConfig.AcceleratorDevices)
 )
 
 // K8sPluginConfig should be used to configure per-pod defaults for the entire platform. This allows adding global defaults
@@ -368,8 +383,9 @@ type K8sPluginConfig struct {
 	// downstream plugins - i.e. TensorflowOperators may not support setting this, but Spark does.
 	DefaultPodSecurityContext *v1.PodSecurityContext `json:"default-pod-security-context" pflag:"-,Optionally specify any default pod security context that should be applied to every Pod launched by FlytePropeller."`
 
-	// DefaultSecurityContext provides a default container security context that should be applied for the primary container launched and created by FlytePropeller. This may not be applicable to all plugins. For
-	//	// downstream plugins - i.e. TensorflowOperators may not support setting this, but Spark does.
+	// DefaultSecurityContext defaults a missing primary-container security context. Copilot containers
+	// inherit the primary context after PodTemplate merging when their own context is nil.
+	// Support varies by plugin; user-supplied non-primary containers are not defaulted.
 	DefaultSecurityContext *v1.SecurityContext `json:"default-security-context" pflag:"-,Optionally specify a default security context that should be applied to every container launched/created by FlytePropeller. This will not be applied to plugins that do not support it or to user supplied containers in pod tasks."`
 
 	// EnableHostNetworkingPod is a binary switch to enable `hostNetwork: true` for all pods launched by Flyte.
@@ -467,6 +483,16 @@ type AcceleratorDeviceClassConfig struct {
 	// The node label that specifies the attached accelerator partition size.
 	PartitionSizeNodeLabel string `json:"partition-size-node-label" pflag:"-,The node label that specifies the attached partition size."`
 
+	// Optional template for the Kubernetes resource name a task requests when it asks for a
+	// specific partition of this device class. Every "{partition}" in the template is replaced
+	// with the task's partition size, so "nvidia.com/mig-{partition}" turns a 1g.5gb partition
+	// into a request for nvidia.com/mig-1g.5gb. Set it on clusters whose NVIDIA device plugin runs
+	// with migStrategy=mixed, which offers each MIG profile as its own resource. A partitioned
+	// request then asks for the rendered name in place of ResourceName, with the same count, and
+	// gets no partition size node affinity or toleration, because only nodes that offer that
+	// profile can satisfy the resource. Requests without a partition size still use ResourceName.
+	PartitionResourceName string `json:"partition-resource-name" pflag:"-,Template for the resource name requested for a partition, such as nvidia.com/mig-{partition}."`
+
 	// Override for node selector requirement added to pods intended for unpartitioned nodes.
 	UnpartitionedNodeSelectorRequirement *v1.NodeSelectorRequirement `json:"unpartitioned-node-selector-requirement" pflag:"-,Override for node selector requirement added to pods intended for unpartitioned nodes."`
 
@@ -500,19 +526,61 @@ type AcceleratorDeviceClassConfig struct {
 	PodTemplate *v1.PodTemplate `json:"pod-template" pflag:"-,PodTemplate providing defaults for this accelerator device class."`
 }
 
+type cachedK8sPluginConfig struct {
+	source     *K8sPluginConfig
+	normalized *K8sPluginConfig
+}
+
+var normalizedK8sConfig atomic.Pointer[cachedK8sPluginConfig]
+
 // GetK8sPluginConfig retrieves the current k8s plugin config or default.
+// Callers must treat the returned config and its maps as read-only.
 func GetK8sPluginConfig() *K8sPluginConfig {
-	cfg := K8sPluginConfigSection.GetConfig().(*K8sPluginConfig)
+	raw := K8sPluginConfigSection.GetConfig().(*K8sPluginConfig)
+	if raw == nil {
+		return nil
+	}
+	cached := normalizedK8sConfig.Load()
+	if cached != nil && cached.source == raw {
+		return cached.normalized
+	}
+
+	normalized := normalizeK8sPluginConfig(raw)
+	normalizedK8sConfig.CompareAndSwap(cached, &cachedK8sPluginConfig{
+		source:     raw,
+		normalized: normalized,
+	})
+	return normalized
+}
+
+func normalizeK8sPluginConfig(raw *K8sPluginConfig) *K8sPluginConfig {
+	normalized := *raw
 
 	// Viper casts all keys in YAML configs to lowercase, but all the accelerator device classes should be uppercase.
 	// See: https://github.com/spf13/viper/issues/260
-	acceleratorDeviceClasses := make(map[string]AcceleratorDeviceClassConfig)
-	for key, value := range cfg.AcceleratorDeviceClasses {
+	acceleratorDeviceClasses := make(map[string]AcceleratorDeviceClassConfig, len(raw.AcceleratorDeviceClasses))
+	for key, value := range raw.AcceleratorDeviceClasses {
 		acceleratorDeviceClasses[strings.ToUpper(key)] = value
 	}
-	cfg.AcceleratorDeviceClasses = acceleratorDeviceClasses
+	normalized.AcceleratorDeviceClasses = acceleratorDeviceClasses
 
-	return cfg
+	// The config loader replaces the default accelerator device map instead of merging into it, and viper lowercases
+	// its keys. Merge the configured entries over the defaults with upper-cased keys to match the lookup.
+	acceleratorDevices := maps.Clone(defaultAcceleratorDevices)
+	for name, label := range raw.AcceleratorDevices {
+		acceleratorDevices[strings.ToUpper(name)] = label
+	}
+	normalized.AcceleratorDevices = acceleratorDevices
+
+	return &normalized
+}
+
+func upperCaseKeys(m map[string]string) map[string]string {
+	upper := make(map[string]string, len(m))
+	for key, value := range m {
+		upper[strings.ToUpper(key)] = value
+	}
+	return upper
 }
 
 // SetK8sPluginConfig should be used for TESTING ONLY, It Sets current value for the config.

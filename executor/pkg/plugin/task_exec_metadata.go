@@ -19,27 +19,22 @@ import (
 	pluginsUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
 
 var _ pluginsCore.TaskExecutionMetadata = &taskExecutionMetadata{}
 var _ pluginsCore.TaskExecutionID = &taskExecutionID{}
 
+// Labels stamped on task pods so external per-pod metrics (DCGM, cAdvisor,
+// kube-state-metrics) can be joined back to Flyte semantics, and so the framework can
+// find the pods belonging to one attempt of one action. They are defined in flytek8s
+// alongside the managed label, because the plugins that build pod templates have to keep
+// them intact for the pods an operator derives from those templates to carry them.
 const (
-	// Labels stamped on task pods so external per-pod metrics (DCGM, cAdvisor,
-	// kube-state-metrics) can be joined back to Flyte semantics. They are bare
-	// names, matching the project/domain/organization labels already injected,
-	// which kube-state-metrics surfaces as `label_run`, `label_action`,
-	// `label_attempt` and `label_task_name`.
-
-	// RunLabel carries the name of the run that owns the action.
-	RunLabel = "run"
-	// ActionLabel carries the name of the action the pod is executing.
-	ActionLabel = "action"
-	// AttemptLabel carries the 1-based attempt number, so the pod of a retried
-	// action can be told apart from the pods of its earlier attempts.
-	AttemptLabel = "attempt"
-	// TaskNameLabel carries the registered task name from the task template.
-	TaskNameLabel = "task-name"
+	RunLabel      = flytek8s.RunLabel
+	ActionLabel   = flytek8s.ActionLabel
+	AttemptLabel  = flytek8s.AttemptLabel
+	TaskNameLabel = flytek8s.TaskNameLabel
 )
 
 type taskExecutionID struct {
@@ -64,18 +59,19 @@ func (t *taskExecutionID) GetUniqueNodeID() string {
 }
 
 type taskExecutionMetadata struct {
-	ownerID         types.NamespacedName
-	taskExecutionID pluginsCore.TaskExecutionID
-	namespace       string
-	ownerReference  metav1.OwnerReference
-	labels          map[string]string
-	annotations     map[string]string
-	maxAttempts     uint32
-	overrides       pluginsCore.TaskOverrides
-	envVars         map[string]string
-	interruptible   bool
-	securityContext *core.SecurityContext
-	serviceAccount  string
+	ownerID           types.NamespacedName
+	taskExecutionID   pluginsCore.TaskExecutionID
+	namespace         string
+	ownerReference    metav1.OwnerReference
+	labels            map[string]string
+	annotations       map[string]string
+	maxAttempts       uint32
+	overrides         pluginsCore.TaskOverrides
+	envVars           map[string]string
+	interruptible     bool
+	securityContext   *core.SecurityContext
+	serviceAccount    string
+	platformResources *v1.ResourceRequirements
 }
 
 func resolveServiceAccount(securityContext *core.SecurityContext, defaultSA string) string {
@@ -89,9 +85,12 @@ func resolveServiceAccount(securityContext *core.SecurityContext, defaultSA stri
 func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecutionMetadata, error) {
 	// Extract resource requirements from the inline task template
 	overrides := buildOverridesFromTaskTemplate(ta.Spec.TaskTemplate)
+	platformResources, err := applyTaskResourceDefaults(ta, overrides)
+	if err != nil {
+		return nil, err
+	}
 
 	// Handling secrets
-	var err error
 	securityContext := extractSecurityContextFromTaskTemplate(ta.Spec.TaskTemplate)
 	secretsMap := make(map[string]string)
 	injectLabels := map[string]string{
@@ -122,6 +121,17 @@ func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecut
 		"RUN_NAME":    ta.Spec.RunName,
 		"_U_RUN_BASE": ta.Spec.RunOutputBase,
 		"_U_ORG_NAME": "local",
+	}
+	// Carry the enqueue trace context into the task process. Set these before
+	// merging user environment variables so the action's trace context wins.
+	for annotation, envName := range map[string]string{
+		"traceparent": "TRACEPARENT",
+		"tracestate":  "TRACESTATE",
+		"baggage":     "BAGGAGE",
+	} {
+		if value := ta.Annotations[annotation]; value != "" {
+			envVars[envName] = value
+		}
 	}
 	for key, value := range ta.Spec.EnvVars {
 		if _, exists := envVars[key]; !exists {
@@ -173,15 +183,54 @@ func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecut
 			UID:        ta.UID,
 			Controller: ptr.To(true),
 		},
-		labels:          pluginsUtils.UnionMaps(ta.Labels, injectLabels),
-		annotations:     pluginsUtils.UnionMaps(ta.Annotations, secretsMap),
-		maxAttempts:     maxAttempts,
-		overrides:       overrides,
-		envVars:         envVars,
-		interruptible:   interruptible != nil && *interruptible,
-		securityContext: securityContext,
-		serviceAccount:  resolveServiceAccount(securityContext, executorconfig.GetConfig().DefaultK8sServiceAccount),
+		labels:            pluginsUtils.UnionMaps(ta.Labels, injectLabels),
+		annotations:       pluginsUtils.UnionMaps(ta.Annotations, secretsMap),
+		maxAttempts:       maxAttempts,
+		overrides:         overrides,
+		envVars:           envVars,
+		interruptible:     interruptible != nil && *interruptible,
+		securityContext:   securityContext,
+		serviceAccount:    resolveServiceAccount(securityContext, executorconfig.GetConfig().DefaultK8sServiceAccount),
+		platformResources: platformResources,
 	}, nil
+}
+
+// applyTaskResourceDefaults turns the run's task resource defaults into platform resources: requests fill the
+// dimensions a task leaves unset and limits cap the task's requests and limits. A task that requests GPUs but
+// names no accelerator gets the default accelerator through the overrides.
+func applyTaskResourceDefaults(ta *flyteorgv1.TaskAction, overrides *taskOverrides) (*v1.ResourceRequirements, error) {
+	platformResources := &v1.ResourceRequirements{}
+	if len(ta.Spec.TaskResourceDefaults) == 0 {
+		return platformResources, nil
+	}
+
+	defaults := &task.TaskResourceDefaults{}
+	if err := proto.Unmarshal(ta.Spec.TaskResourceDefaults, defaults); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal task resource defaults: %w", err)
+	}
+	requests, err := flytek8s.ToK8sResourceList(defaults.GetRequests())
+	if err != nil {
+		return nil, fmt.Errorf("invalid task resource default requests: %w", err)
+	}
+	limits, err := flytek8s.ToK8sResourceList(defaults.GetMax())
+	if err != nil {
+		return nil, fmt.Errorf("invalid task resource default max: %w", err)
+	}
+	platformResources.Requests = requests
+	platformResources.Limits = limits
+
+	tmpl := &core.TaskTemplate{}
+	if err := proto.Unmarshal(ta.Spec.TaskTemplate, tmpl); err != nil {
+		tmpl = &core.TaskTemplate{}
+	}
+	accelerator := tmpl.GetExtendedResources().GetGpuAccelerator()
+	if accelerator == nil && defaults.GetDefaultAccelerator() != nil && flytek8s.RequestsGPU(tmpl.GetContainer().GetResources()) {
+		accelerator = defaults.GetDefaultAccelerator()
+		overrides.extendedResources = &core.ExtendedResources{GpuAccelerator: accelerator}
+	}
+	// Task resources name GPUs after the accelerator by the time platform resources are applied.
+	flytek8s.SanitizeGPUResourceRequirements(platformResources, accelerator)
+	return platformResources, nil
 }
 
 // setSanitizedLabel stamps a label only when the value survives sanitization, so pods
@@ -316,7 +365,7 @@ func (m *taskExecutionMetadata) GetSecurityContext() *core.SecurityContext {
 }
 
 func (m *taskExecutionMetadata) GetPlatformResources() *v1.ResourceRequirements {
-	return &v1.ResourceRequirements{}
+	return m.platformResources
 }
 
 func (m *taskExecutionMetadata) GetExternalResourceAttributes() pluginsCore.ExternalResourceAttributes {
@@ -325,11 +374,12 @@ func (m *taskExecutionMetadata) GetExternalResourceAttributes() pluginsCore.Exte
 
 // taskOverrides provides resource overrides extracted from the task template.
 type taskOverrides struct {
-	resources *v1.ResourceRequirements
+	resources         *v1.ResourceRequirements
+	extendedResources *core.ExtendedResources
 }
 
 func (t *taskOverrides) GetResources() *v1.ResourceRequirements        { return t.resources }
-func (t *taskOverrides) GetExtendedResources() *core.ExtendedResources { return nil }
+func (t *taskOverrides) GetExtendedResources() *core.ExtendedResources { return t.extendedResources }
 func (t *taskOverrides) GetContainerImage() string                     { return "" }
 func (t *taskOverrides) GetConfigMap() *v1.ConfigMap                   { return nil }
 func (t *taskOverrides) GetPodTemplate() *core.K8SPod                  { return nil }

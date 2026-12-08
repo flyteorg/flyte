@@ -174,6 +174,33 @@ func TestClassifyFailureCritical(t *testing.T) {
 	}
 }
 
+func TestClassifyFailureCriticalClearsResourceCategory(t *testing.T) {
+	for _, code := range []string{"OOMKilled", "EphemeralStorageLimitExceeded"} {
+		t.Run(code, func(t *testing.T) {
+			phase := pluginsCore.PhaseInfoResourceRetryableFailure(code, "Pod failed", nil)
+			require.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, phase.Err().GetCategory())
+
+			got := ClassifyFailure(phase, []*core.GpuFault{gpuFault(79, SeverityCritical)})
+
+			assert.Equal(t, pluginsCore.PhaseRetryableFailure, got.Phase())
+			assert.Equal(t, code, got.Err().GetCode())
+			assert.Equal(t, core.ExecutionError_SYSTEM, got.Err().GetKind())
+			assert.Equal(t, core.ExecutionError_CATEGORY_UNSPECIFIED, got.Err().GetCategory())
+			assert.Equal(t, uint32(79), got.Err().GetGpuFault().GetCode())
+		})
+	}
+}
+
+func TestClassifyFailureUserKeepsResourceCategory(t *testing.T) {
+	phase := pluginsCore.PhaseInfoResourceRetryableFailure("OOMKilled", "container was oom killed", nil)
+
+	got := ClassifyFailure(phase, []*core.GpuFault{gpuFault(31, SeverityUser)})
+
+	assert.Equal(t, "OOMKilled", got.Err().GetCode())
+	assert.Equal(t, core.ExecutionError_USER, got.Err().GetKind())
+	assert.Equal(t, core.ExecutionError_CATEGORY_COMPUTE_RESOURCE, got.Err().GetCategory())
+}
+
 func TestClassifyFailureCriticalMessageAndCarriedFields(t *testing.T) {
 	timestamp := timestamppb.New(time.Unix(1700000000, 0))
 	phase := pluginsCore.PhaseInfoRetryableFailure("UnknownError", "Pod failed. No message received from kubernetes.", nil)

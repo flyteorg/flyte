@@ -78,6 +78,9 @@ func (c CorePlugin) Handle(ctx context.Context, tCtx core.TaskExecutionContext) 
 	case webapi.PhaseNotStarted:
 		if len(c.p.GetConfig().ResourceQuotas) > 0 {
 			nextState, phaseInfo, err = c.tokenAllocator.allocateToken(ctx, c.p, tCtx, &incomingState, c.metrics)
+			if err == nil && nextState.Phase == webapi.PhaseAllocationTokenAcquired {
+				nextState, phaseInfo, err = launch(ctx, c.p, tCtx, c.cache, nextState)
+			}
 		} else {
 			nextState, phaseInfo, err = launch(ctx, c.p, tCtx, c.cache, &incomingState)
 		}

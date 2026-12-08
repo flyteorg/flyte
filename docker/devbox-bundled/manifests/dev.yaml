@@ -6860,6 +6860,11 @@ spec:
                 description: Interruptible is the run-scoped interruptibility override
                   projected from RunSpec.
                 type: boolean
+              overwriteCache:
+                description: |-
+                  OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+                  task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+                type: boolean
               parentActionName:
                 description: ParentActionName is the optional name of the parent action
                 maxLength: 30
@@ -6875,6 +6880,14 @@ spec:
                 description: Project this action belongs to
                 maxLength: 63
                 minLength: 1
+                type: string
+              rawDataPrefix:
+                description: |-
+                  RawDataPrefix is the run-scoped raw data base projected from RunSpec.RawDataStorage.
+                  Empty writes raw data under RunOutputBase.
+                type: string
+              runStartTime:
+                description: RunStartTime is the run-scoped start time in RFC3339 UTC, inherited by child tasks.
                 type: string
               recoveredFrom:
                 description: |-
@@ -6936,6 +6949,12 @@ spec:
                 description: |-
                   RunOutputBase is the base path where this action should write its output.
                   Empty for conditions; the reconciler validates presence for tasks.
+                type: string
+              serviceAccount:
+                description: |-
+                  ServiceAccount is the run-scoped Kubernetes service account projected from
+                  RunSpec.SecurityContext. Stamped onto tasks that do not set one themselves.
+                maxLength: 253
                 type: string
               shortName:
                 description: ShortName is the human-readable display name for this
@@ -7013,6 +7032,21 @@ spec:
                       precedence when set.
                     type: string
                 type: object
+              attemptInitializedAt:
+                description: |-
+                  AttemptInitializedAt is when the current user attempt was first seen initializing,
+                  unless the plugin showed that it left the queue after its deadline. It is persisted
+                  independently from ActionEvent publication so a resource that left the queue in time
+                  is not expired by a later controller or event-service outage.
+                format: date-time
+                type: string
+              attemptQueuedAt:
+                description: |-
+                  AttemptQueuedAt is when the current user attempt first entered the queued
+                  or waiting-for-resources phase. It is persisted so queued-timeout
+                  enforcement survives controller and event-service outages.
+                format: date-time
+                type: string
               attemptStartedAt:
                 description: |-
                   AttemptStartedAt is when the current user attempt first entered the Running phase.
@@ -7205,7 +7239,9 @@ spec:
                 type: integer
               timeoutAt:
                 description: |-
-                  TimeoutAt is the max-runtime deadline for an expired current attempt.
+                  TimeoutAt is the expired deadline that ended the current attempt: its queued
+                  timeout or max runtime, or the action's deadline across all attempts once that
+                  has passed.
                   While set on a non-terminal action, timeout cleanup is pending and the
                   plugin resource must not be handled or recreated.
                 format: date-time

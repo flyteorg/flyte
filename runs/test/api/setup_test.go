@@ -92,7 +92,7 @@ func TestMain(m *testing.M) {
 		MaxOpenConnections: 100,
 	}
 	var err error
-	testDB, err = database.GetDB(ctx, dbConfig)
+	testDB, err = database.GetDB(ctx, dbConfig, "runs-service-test")
 	if err != nil {
 		log.Printf("Failed to initialize database: %v", err)
 		exitCode = 1
@@ -118,6 +118,7 @@ func TestMain(m *testing.M) {
 			runsConfig.NotifyRetryMinBackoff.Duration,
 			runsConfig.NotifyRetryMaxBackoff.Duration,
 			runsConfig.WatchBufferSize,
+			runsConfig.NotifyBatchSize,
 		),
 		metricnoop.NewMeterProvider(),
 	)
@@ -133,12 +134,11 @@ func TestMain(m *testing.M) {
 	// real ProjectService on the same mux (mirrors production unified mode in setup.go).
 	endpointURL := fmt.Sprintf("http://localhost:%d", testPort)
 	projectSvc := service.NewProjectService(impl.NewProjectRepo(testDB), nil)
-	projectClient := projectconnect.NewProjectServiceClient(http.DefaultClient, endpointURL)
-	taskSvc := service.NewTaskService(repo, projectClient)
+	taskSvc := service.NewTaskService(repo, projectSvc)
 
 	// Create RunService with a no-op actions client (points at test server; not used by watch tests)
 	actionsClient := actionsconnect.NewActionsServiceClient(http.DefaultClient, endpointURL)
-	runSvc := service.NewRunService(repo, settingsRepo, actionsClient, projectClient, "", nil, nil, "", true, runsConfig.IdentityHeaders)
+	runSvc := service.NewRunService(repo, settingsRepo, actionsClient, projectSvc, "", nil, nil, "", true, runsConfig.IdentityHeaders, "")
 
 	// Setup HTTP server
 	mux := http.NewServeMux()

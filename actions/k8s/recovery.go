@@ -4,12 +4,12 @@ import (
 	"context"
 
 	"connectrpc.com/connect"
-	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/protobuf/proto"
 
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
@@ -25,38 +25,54 @@ const (
 )
 
 type recoveryMetrics struct {
-	recovered    prometheus.Counter
-	rerun        *prometheus.CounterVec
-	lookupErrors prometheus.Counter
+	recovered    metric.Int64Counter
+	rerun        metric.Int64Counter
+	lookupErrors metric.Int64Counter
 }
 
-// The counters no-op on a nil receiver: an ActionsClient built without NewActionsClient
-// (tests) has no scope to register against.
+// The counters no-op on a nil receiver: an ActionsClient that never called
+// RegisterRecoveryMetrics (tests) has no meter to record on.
 func (m *recoveryMetrics) hit() {
 	if m != nil {
-		m.recovered.Inc()
+		m.recovered.Add(context.Background(), 1)
 	}
 }
 
 func (m *recoveryMetrics) fresh(reason string) {
 	if m != nil {
-		m.rerun.WithLabelValues(reason).Inc()
+		m.rerun.Add(context.Background(), 1, metric.WithAttributes(attribute.String("reason", reason)))
 	}
 }
 
 func (m *recoveryMetrics) lookupFailed() {
 	if m != nil {
-		m.lookupErrors.Inc()
+		m.lookupErrors.Add(context.Background(), 1)
 	}
 }
 
-func newRecoveryMetrics(scope promutils.Scope) *recoveryMetrics {
-	s := scope.NewSubScope("recovery")
-	return &recoveryMetrics{
-		recovered:    s.MustNewCounter("recovered_total", "Actions reused from the source run instead of executed"),
-		rerun:        s.MustNewCounterVec("rerun_total", "Actions of a recovery run that ran fresh anyway", "reason"),
-		lookupErrors: s.MustNewCounter("lookup_errors_total", "Failed source-action lookups, each degraded into a fresh run"),
+// RegisterRecoveryMetrics exports the recovery counters on provider.
+func (c *ActionsClient) RegisterRecoveryMetrics(provider metric.MeterProvider) error {
+	if provider == nil {
+		return nil
 	}
+	meter := provider.Meter(watchMeterName)
+	recovered, err := meter.Int64Counter("actions.recovery.recovered",
+		metric.WithDescription("Actions reused from the source run instead of executed"))
+	if err != nil {
+		return err
+	}
+	rerun, err := meter.Int64Counter("actions.recovery.rerun",
+		metric.WithDescription("Actions of a recovery run that ran fresh anyway"))
+	if err != nil {
+		return err
+	}
+	lookupErrors, err := meter.Int64Counter("actions.recovery.lookup_errors",
+		metric.WithDescription("Failed source-action lookups, each degraded into a fresh run"))
+	if err != nil {
+		return err
+	}
+	c.recoveryMetrics = &recoveryMetrics{recovered: recovered, rerun: rerun, lookupErrors: lookupErrors}
+	return nil
 }
 
 // resolveRecoveredFrom runs the recovery gates for one enqueued action and returns what to

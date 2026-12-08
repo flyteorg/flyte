@@ -56,7 +56,7 @@ func (r *TaskActionReconciler) reconcileRecovered(
 		return ctrl.Result{}, nil
 	}
 
-	if err := r.recordEvent(ctx, recoveredActionEvent(taskAction, r.cluster)); err != nil {
+	if err := r.recordEvent(ctx, taskAction, recoveredActionEvent(taskAction, r.cluster), observedActionPhase(original)); err != nil {
 		logger.Error(err, "failed to persist recovered action event", "name", taskAction.Name)
 		return ctrl.Result{}, err
 	}

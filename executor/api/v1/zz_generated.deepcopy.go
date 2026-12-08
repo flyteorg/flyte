@@ -225,6 +225,11 @@ func (in *TaskActionSpec) DeepCopyInto(out *TaskActionSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.TaskResourceDefaults != nil {
+		in, out := &in.TaskResourceDefaults, &out.TaskResourceDefaults
+		*out = make([]byte, len(*in))
+		copy(*out, *in)
+	}
 	if in.RecoveryContext != nil {
 		in, out := &in.RecoveryContext, &out.RecoveryContext
 		*out = new(RecoveryContext)
@@ -254,6 +259,14 @@ func (in *TaskActionStatus) DeepCopyInto(out *TaskActionStatus) {
 		in, out := &in.PluginState, &out.PluginState
 		*out = make([]byte, len(*in))
 		copy(*out, *in)
+	}
+	if in.AttemptQueuedAt != nil {
+		in, out := &in.AttemptQueuedAt, &out.AttemptQueuedAt
+		*out = (*in).DeepCopy()
+	}
+	if in.AttemptInitializedAt != nil {
+		in, out := &in.AttemptInitializedAt, &out.AttemptInitializedAt
+		*out = (*in).DeepCopy()
 	}
 	if in.AttemptStartedAt != nil {
 		in, out := &in.AttemptStartedAt, &out.AttemptStartedAt

@@ -46,9 +46,10 @@ const (
 	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
 	ConditionTypeSucceeded TaskActionConditionType = "Succeeded"
 
-	// ConditionTypeFailed indicates whether the TaskAction has failed.
-	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
+	// ConditionTypeFailed is terminal; pending cleanup does not change the failure.
 	ConditionTypeFailed TaskActionConditionType = "Failed"
+
+	ConditionTypeCleanupPending TaskActionConditionType = "CleanupPending"
 )
 
 // Condition reason constants
@@ -89,8 +90,9 @@ const (
 	ConditionReasonSignaled TaskActionConditionReason = "Signaled"
 
 	// ConditionReasonTimedOut indicates the action reached its deadline (Failed=True).
-	// This applies to both condition actions that were not signalled in time and to
-	// task actions whose per-attempt max-runtime was exhausted.
+	// This applies to condition actions that were not signalled in time, to task
+	// actions whose per-attempt max-runtime was exhausted, and to task actions that
+	// did not finish within their deadline.
 	ConditionReasonTimedOut TaskActionConditionReason = "TimedOut"
 
 	// ConditionReasonRecovered indicates the action reused a prior run's result and never
@@ -168,6 +170,11 @@ type TaskActionSpec struct {
 	// +kubebuilder:validation:MaxLength=256
 	CacheKey string `json:"cacheKey,omitempty"`
 
+	// OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+	// task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+	// +optional
+	OverwriteCache bool `json:"overwriteCache,omitempty"`
+
 	// TaskType identifies which plugin handles this task (e.g. "container", "spark", "ray").
 	// Empty for conditions; the reconciler validates presence for tasks.
 	// +optional
@@ -197,6 +204,25 @@ type TaskActionSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	PodTemplateName string `json:"podTemplateName,omitempty"`
+
+	// ServiceAccount is the run-scoped Kubernetes service account projected from
+	// RunSpec.SecurityContext. Stamped onto tasks that do not set one themselves.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	ServiceAccount string `json:"serviceAccount,omitempty"`
+
+	// RawDataPrefix is the run-scoped raw data base projected from RunSpec.RawDataStorage.
+	// Empty writes raw data under RunOutputBase.
+	// +optional
+	RawDataPrefix string `json:"rawDataPrefix,omitempty"`
+
+	// RunStartTime is the run-scoped start time in RFC3339 UTC, inherited by child tasks.
+	// +optional
+	RunStartTime string `json:"runStartTime,omitempty"`
+
+	// TaskResourceDefaults is the proto-serialized task.TaskResourceDefaults projected from RunSpec.DefaultSettings.
+	// +optional
+	TaskResourceDefaults []byte `json:"taskResourceDefaults,omitempty"`
 
 	// Group is the group this action belongs to, if applicable.
 	// +optional
@@ -395,13 +421,24 @@ type TaskActionStatus struct {
 	// +optional
 	Attempts uint32 `json:"attempts,omitempty"`
 
-	// AttemptStartedAt is when the current user attempt first entered the Running phase.
-	// It is persisted independently from ActionEvent publication so max-runtime
-	// enforcement survives controller and event-service outages.
+	// AttemptQueuedAt anchors the queue budget for the current launch, including system relaunches.
+	// Controller and event-service outages do not reset it.
+	// +optional
+	AttemptQueuedAt *metav1.Time `json:"attemptQueuedAt,omitempty"`
+
+	// AttemptInitializedAt records initialization unless it is known to have missed the queue deadline.
+	// System relaunches reset it; controller and event-service outages do not.
+	// +optional
+	AttemptInitializedAt *metav1.Time `json:"attemptInitializedAt,omitempty"`
+
+	// AttemptStartedAt anchors max-runtime for the current launch.
+	// System relaunches reset it; controller and event-service outages do not.
 	// +optional
 	AttemptStartedAt *metav1.Time `json:"attemptStartedAt,omitempty"`
 
-	// TimeoutAt is the max-runtime deadline for an expired current attempt.
+	// TimeoutAt is the expired deadline that ended the current attempt: its queued
+	// timeout or max runtime, or the action's deadline across all attempts once that
+	// has passed.
 	// While set on a non-terminal action, timeout cleanup is pending and the
 	// plugin resource must not be handled or recreated.
 	// +optional

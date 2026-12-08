@@ -92,6 +92,19 @@ message ExecutionError {
   // fault. It carries the fault as data so that consumers do not have to parse
   // message.
   GpuFault gpu_fault = 8;
+
+  // What the failure was about, independent of who it is attributed to (kind).
+  enum Category {
+    CATEGORY_UNSPECIFIED = 0;
+    // The workload did not fit its resources: it was OOM killed, exceeded its
+    // ephemeral storage limit, or was evicted from a node that ran low on a
+    // resource it was using more of than it requested.
+    CATEGORY_COMPUTE_RESOURCE = 1;
+  }
+
+  // Set by the data plane when it classifies the failure. A resource failure
+  // has kind USER: it is retried under the task's user retries.
+  Category category = 9;
 }
 
 // GpuFault is a GPU fault reported by the NVIDIA driver in the node kernel log

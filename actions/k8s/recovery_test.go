@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"google.golang.org/protobuf/proto"
 
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
-	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -21,10 +21,9 @@ import (
 
 func newGateTestClient(t *testing.T) (*runmocks.InternalRunServiceClient, *ActionsClient) {
 	runClient := runmocks.NewInternalRunServiceClient(t)
-	return runClient, &ActionsClient{
-		runClient:       runClient,
-		recoveryMetrics: newRecoveryMetrics(promutils.NewTestScope()),
-	}
+	c := &ActionsClient{runClient: runClient}
+	require.NoError(t, c.RegisterRecoveryMetrics(metricnoop.NewMeterProvider()))
+	return runClient, c
 }
 
 func recoveryContextFor(sourceRun string, forceRerun ...string) *executorv1.RecoveryContext {

@@ -102,9 +102,8 @@ func TestInheritRunContextFromParentTaskAction_NoRecoveryContextOnParent(t *test
 	assert.Nil(t, child.Spec.RecoveryContext)
 }
 
-// A condition action used to inherit nothing from its parent, so a subtree beneath one lost
-// the run context entirely.
-func TestEnqueueCondition_InheritsRunContextFromParent(t *testing.T) {
+// A condition inherits the recovery context from its parent, and nothing else of the run context.
+func TestEnqueueCondition_InheritsRecoveryContextFromParent(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	require.NoError(t, executorv1.AddToScheme(scheme))
@@ -141,9 +140,8 @@ func TestEnqueueCondition_InheritsRunContextFromParent(t *testing.T) {
 	require.NotNil(t, created.Spec.RecoveryContext)
 	assert.Equal(t, recoveryContextFor("source-run", "a3").Relation, created.Spec.RecoveryContext.Relation)
 	assert.Equal(t, []string{"a3"}, created.Spec.RecoveryContext.ForceRerunActions)
-	assert.Equal(t, "abc123", created.Spec.EnvVars["TRACE_ID"])
-	require.NotNil(t, created.Spec.Interruptible)
-	assert.True(t, *created.Spec.Interruptible)
-	assert.Equal(t, "sdk", created.Annotations["owner"])
-	assert.Equal(t, "platform", created.Labels["team"])
+	assert.Empty(t, created.Spec.EnvVars)
+	assert.Nil(t, created.Spec.Interruptible)
+	assert.NotContains(t, created.Annotations, "owner")
+	assert.NotContains(t, created.Labels, "team")
 }

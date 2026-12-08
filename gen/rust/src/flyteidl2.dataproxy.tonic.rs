@@ -231,6 +231,66 @@ pub mod data_proxy_service_client {
                 );
             self.inner.server_streaming(req, path, codec).await
         }
+        pub async fn get_storage_credentials(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetStorageCredentialsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetStorageCredentialsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::new(
+                        tonic::Code::Unknown,
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic::codec::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "flyteidl2.dataproxy.DataProxyService",
+                        "GetStorageCredentials",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn get_registry_credentials(
+            &mut self,
+            request: impl tonic::IntoRequest<super::GetRegistryCredentialsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetRegistryCredentialsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::new(
+                        tonic::Code::Unknown,
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic::codec::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "flyteidl2.dataproxy.DataProxyService",
+                        "GetRegistryCredentials",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -278,6 +338,20 @@ pub mod data_proxy_service_server {
             &self,
             request: tonic::Request<super::TailLogsRequest>,
         ) -> std::result::Result<tonic::Response<Self::TailLogsStream>, tonic::Status>;
+        async fn get_storage_credentials(
+            &self,
+            request: tonic::Request<super::GetStorageCredentialsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetStorageCredentialsResponse>,
+            tonic::Status,
+        >;
+        async fn get_registry_credentials(
+            &self,
+            request: tonic::Request<super::GetRegistryCredentialsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::GetRegistryCredentialsResponse>,
+            tonic::Status,
+        >;
     }
     #[derive(Debug)]
     pub struct DataProxyServiceServer<T: DataProxyService> {
@@ -587,6 +661,104 @@ pub mod data_proxy_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetStorageCredentialsSvc<T: DataProxyService>(pub Arc<T>);
+                    impl<
+                        T: DataProxyService,
+                    > tonic::server::UnaryService<super::GetStorageCredentialsRequest>
+                    for GetStorageCredentialsSvc<T> {
+                        type Response = super::GetStorageCredentialsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetStorageCredentialsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as DataProxyService>::get_storage_credentials(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetStorageCredentialsSvc(inner);
+                        let codec = tonic::codec::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials" => {
+                    #[allow(non_camel_case_types)]
+                    struct GetRegistryCredentialsSvc<T: DataProxyService>(pub Arc<T>);
+                    impl<
+                        T: DataProxyService,
+                    > tonic::server::UnaryService<super::GetRegistryCredentialsRequest>
+                    for GetRegistryCredentialsSvc<T> {
+                        type Response = super::GetRegistryCredentialsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::GetRegistryCredentialsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as DataProxyService>::get_registry_credentials(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = GetRegistryCredentialsSvc(inner);
+                        let codec = tonic::codec::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
