@@ -56,6 +56,21 @@ func (t *taskExecutionContext) TaskExecutionMetadata() pluginsCore.TaskExecution
 func (t *taskExecutionContext) OutputWriter() io.OutputWriter { return t.outputWriter }
 func (t *taskExecutionContext) Catalog() catalog.AsyncClient  { return t.catalogClient }
 
+// OutputsFileName is the outputs proto written under an action's output directory. The SDK
+// joins it onto the directory itself, so the two forms are not interchangeable: the watch
+// stream carries the directory, ActionEvent.outputs carries the file.
+const OutputsFileName = "outputs.pb"
+
+// OutputsFileURI is where the outputs proto lives under an output directory.
+func OutputsFileURI(outputPrefix string) string {
+	return strings.TrimRight(outputPrefix, "/") + "/" + OutputsFileName
+}
+
+// OutputPrefixOf inverts OutputsFileURI, returning the URI unchanged if it names something else.
+func OutputPrefixOf(outputsFileURI string) string {
+	return strings.TrimSuffix(strings.TrimRight(outputsFileURI, "/"), "/"+OutputsFileName)
+}
+
 // ComputeActionOutputPath constructs the full output directory for a task action:
 //
 //	<scheme>://<bucket>/<shard>/<rest-of-runOutputBase>/<actionName>/<attempt>
@@ -64,6 +79,17 @@ func (t *taskExecutionContext) Catalog() catalog.AsyncClient  { return t.catalog
 // TaskAction's namespace and name. It is inserted immediately after the bucket
 // (AWS S3 hot-spot avoidance convention) so that storage traffic is spread
 // across key prefixes from the root. The attempt segment isolates each retry.
+// ComputeActionRawOutputPath returns where the action writes raw data: under
+// Spec.RawDataPrefix when set, laid out like the output path, else outputPrefix.
+func ComputeActionRawOutputPath(ctx context.Context, taskAction *flyteorgv1.TaskAction, attempt uint32, outputPrefix storage.DataReference) (storage.DataReference, error) {
+	prefix := strings.TrimRight(taskAction.Spec.RawDataPrefix, "/")
+	if prefix == "" {
+		return outputPrefix, nil
+	}
+	rawBase := fmt.Sprintf("%s/%s/%s/%s/", prefix, taskAction.Spec.Project, taskAction.Spec.Domain, taskAction.Spec.RunName)
+	return ComputeActionOutputPath(ctx, taskAction.Namespace, taskAction.Name, rawBase, taskAction.Spec.ActionName, attempt)
+}
+
 func ComputeActionOutputPath(ctx context.Context, namespace, name, runOutputBase, actionName string, attempt uint32) (storage.DataReference, error) {
 	sharder, err := ioutils.NewBase36PrefixShardSelector(ctx)
 	if err != nil {
@@ -144,7 +170,11 @@ func NewTaskExecutionContext(
 	if err != nil {
 		return nil, err
 	}
-	rawOutputPaths := ioutils.NewRawOutputPaths(ctx, outputPrefix)
+	rawOutputPrefix, err := ComputeActionRawOutputPath(ctx, taskAction, attempt, outputPrefix)
+	if err != nil {
+		return nil, err
+	}
+	rawOutputPaths := ioutils.NewRawOutputPaths(ctx, rawOutputPrefix)
 
 	// Attempts is 1-indexed, so the first attempt has nothing to resume from.
 	// Only set a previous checkpoint path from attempt 2 onward.
@@ -154,7 +184,12 @@ func NewTaskExecutionContext(
 		if err != nil {
 			return nil, fmt.Errorf("failed to compute previous checkpoint path: %w", err)
 		}
-		prevCheckpointPath = ioutils.ConstructCheckpointPath(dataStore, prevOutputPrefix)
+		// Checkpoints live under the raw output prefix, so resolve it the same way as the write side.
+		prevRawOutputPrefix, err := ComputeActionRawOutputPath(ctx, taskAction, attempt-1, prevOutputPrefix)
+		if err != nil {
+			return nil, fmt.Errorf("failed to compute previous checkpoint path: %w", err)
+		}
+		prevCheckpointPath = ioutils.ConstructCheckpointPath(dataStore, prevRawOutputPrefix)
 	}
 
 	outputFilePaths := ioutils.NewCheckpointRemoteFilePaths(ctx, dataStore, outputPrefix, rawOutputPaths, prevCheckpointPath)

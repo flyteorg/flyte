@@ -32,6 +32,12 @@ class DataProxyService(Protocol):
     def tail_logs(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest, ctx: RequestContext) -> AsyncIterator[flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse]:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def get_storage_credentials(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest, ctx: RequestContext) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
+    async def get_registry_credentials(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest, ctx: RequestContext) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class DataProxyServiceASGIApplication(ConnectASGIApplication[DataProxyService]):
     def __init__(self, service: DataProxyService | AsyncGenerator[DataProxyService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None) -> None:
@@ -84,9 +90,29 @@ class DataProxyServiceASGIApplication(ConnectASGIApplication[DataProxyService]):
                         service_name="flyteidl2.dataproxy.DataProxyService",
                         input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest,
                         output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse,
-                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=svc.tail_logs,
+                ),
+                "/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetStorageCredentials",
+                        service_name="flyteidl2.dataproxy.DataProxyService",
+                        input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+                        output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_storage_credentials,
+                ),
+                "/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials": Endpoint.unary(
+                    method=MethodInfo(
+                        name="GetRegistryCredentials",
+                        service_name="flyteidl2.dataproxy.DataProxyService",
+                        input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+                        output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.get_registry_credentials,
                 ),
             },
             interceptors=interceptors,
@@ -197,6 +223,46 @@ class DataProxyServiceClient(ConnectClient):
                 service_name="flyteidl2.dataproxy.DataProxyService",
                 input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest,
                 output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_storage_credentials(
+        self,
+        request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStorageCredentials",
+                service_name="flyteidl2.dataproxy.DataProxyService",
+                input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+                output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    async def get_registry_credentials(
+        self,
+        request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetRegistryCredentials",
+                service_name="flyteidl2.dataproxy.DataProxyService",
+                input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+                output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,
@@ -214,6 +280,10 @@ class DataProxyServiceSync(Protocol):
     def get_action_data(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetActionDataRequest, ctx: RequestContext) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetActionDataResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def tail_logs(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest, ctx: RequestContext) -> Iterator[flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse]:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_storage_credentials(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest, ctx: RequestContext) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def get_registry_credentials(self, request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest, ctx: RequestContext) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -267,9 +337,29 @@ class DataProxyServiceWSGIApplication(ConnectWSGIApplication):
                         service_name="flyteidl2.dataproxy.DataProxyService",
                         input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest,
                         output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse,
-                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                        idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
                     ),
                     function=service.tail_logs,
+                ),
+                "/flyteidl2.dataproxy.DataProxyService/GetStorageCredentials": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetStorageCredentials",
+                        service_name="flyteidl2.dataproxy.DataProxyService",
+                        input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+                        output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_storage_credentials,
+                ),
+                "/flyteidl2.dataproxy.DataProxyService/GetRegistryCredentials": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="GetRegistryCredentials",
+                        service_name="flyteidl2.dataproxy.DataProxyService",
+                        input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+                        output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.get_registry_credentials,
                 ),
             },
             interceptors=interceptors,
@@ -380,6 +470,46 @@ class DataProxyServiceClientSync(ConnectClientSync):
                 service_name="flyteidl2.dataproxy.DataProxyService",
                 input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsRequest,
                 output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.TailLogsResponse,
+                idempotency_level=IdempotencyLevel.NO_SIDE_EFFECTS,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_storage_credentials(
+        self,
+        request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetStorageCredentials",
+                service_name="flyteidl2.dataproxy.DataProxyService",
+                input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsRequest,
+                output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetStorageCredentialsResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def get_registry_credentials(
+        self,
+        request: flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="GetRegistryCredentials",
+                service_name="flyteidl2.dataproxy.DataProxyService",
+                input=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsRequest,
+                output=flyteidl2_dot_dataproxy_dot_dataproxy__service__pb2.GetRegistryCredentialsResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

@@ -95,6 +95,9 @@ func ClassifyFailure(phase pluginsCore.PhaseInfo, faults []*core.GpuFault) plugi
 		// whose problem the failure is.
 		err := cloneExecutionError(phase.Err())
 		err.Kind = core.ExecutionError_SYSTEM
+		// The category marks a failure of the workload to fit its resources, which is
+		// the user's; a failure the hardware is blamed for is not one.
+		err.Category = core.ExecutionError_CATEGORY_UNSPECIFIED
 		// A specific code the plugin worked out, such as OOMKilled, names something
 		// the fault does not explain away; only meaningless codes give way to the
 		// fault's own.

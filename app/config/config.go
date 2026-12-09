@@ -12,6 +12,9 @@ type AppConfig struct {
 	// Server configures the standalone App service HTTP listener.
 	Server ServerConfig `json:"server"`
 
+	// PprofPort is the port the pprof endpoint binds to. 0 disables profiling.
+	PprofPort int `json:"pprofPort" pflag:",Port the pprof endpoint binds to; 0 disables profiling"`
+
 	// InternalAppService configures the InternalAppService client (data plane).
 	// In unified mode this is overridden by the shared mux BaseURL.
 	InternalAppService serviceclient.ServiceConfig `json:"internalAppService" pflag:",Internal app service client configuration"`
@@ -65,7 +68,8 @@ type InternalAppConfig struct {
 	// DefaultRequestTimeout is the request timeout applied to apps that don't specify one.
 	DefaultRequestTimeout time.Duration `json:"defaultRequestTimeout" pflag:",Default request timeout for apps"`
 
-	// MaxRequestTimeout is the hard cap on request timeout (Knative max is 3600s).
+	// MaxRequestTimeout is the hard cap on request timeout. Knative rejects values above its
+	// max-revision-timeout-seconds (600s by default); raise both together.
 	MaxRequestTimeout time.Duration `json:"maxRequestTimeout" pflag:",Maximum allowed request timeout for apps"`
 
 	// IngressAppsPort is the port appended to the public app URL (e.g. 30081).
@@ -96,7 +100,7 @@ type InternalAppConfig struct {
 
 var defaultInternalAppConfig = &InternalAppConfig{
 	DefaultRequestTimeout:        300 * time.Second,
-	MaxRequestTimeout:            3600 * time.Second,
+	MaxRequestTimeout:            600 * time.Second,
 	WatchBufferSize:              100,
 	NamespacedNameSuffixTemplate: "{{ project }}-{{ domain }}",
 }

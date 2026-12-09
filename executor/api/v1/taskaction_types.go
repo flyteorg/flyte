@@ -46,9 +46,10 @@ const (
 	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
 	ConditionTypeSucceeded TaskActionConditionType = "Succeeded"
 
-	// ConditionTypeFailed indicates whether the TaskAction has failed.
-	// This is a terminal condition. Once True, the TaskAction will not be reconciled further.
+	// ConditionTypeFailed is terminal; pending cleanup does not change the failure.
 	ConditionTypeFailed TaskActionConditionType = "Failed"
+
+	ConditionTypeCleanupPending TaskActionConditionType = "CleanupPending"
 )
 
 // Condition reason constants
@@ -88,8 +89,15 @@ const (
 	// ConditionReasonSignaled indicates a condition action received its signal (Succeeded=True)
 	ConditionReasonSignaled TaskActionConditionReason = "Signaled"
 
-	// ConditionReasonTimedOut indicates a condition action passed its deadline unsignalled (Failed=True)
+	// ConditionReasonTimedOut indicates the action reached its deadline (Failed=True).
+	// This applies to condition actions that were not signalled in time, to task
+	// actions whose per-attempt max-runtime was exhausted, and to task actions that
+	// did not finish within their deadline.
 	ConditionReasonTimedOut TaskActionConditionReason = "TimedOut"
+
+	// ConditionReasonRecovered indicates the action reused a prior run's result and never
+	// executed (Succeeded=True). Reported as ACTION_PHASE_RECOVERED, not SUCCEEDED.
+	ConditionReasonRecovered TaskActionConditionReason = "Recovered"
 )
 
 // ActionType values for TaskActionSpec.ActionType.
@@ -162,6 +170,11 @@ type TaskActionSpec struct {
 	// +kubebuilder:validation:MaxLength=256
 	CacheKey string `json:"cacheKey,omitempty"`
 
+	// OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+	// task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+	// +optional
+	OverwriteCache bool `json:"overwriteCache,omitempty"`
+
 	// TaskType identifies which plugin handles this task (e.g. "container", "spark", "ray").
 	// Empty for conditions; the reconciler validates presence for tasks.
 	// +optional
@@ -186,10 +199,84 @@ type TaskActionSpec struct {
 	// +optional
 	Interruptible *bool `json:"interruptible,omitempty"`
 
+	// PodTemplateName is the run-scoped pod template name projected from RunSpec.DefaultSettings.
+	// Stamped onto tasks that do not name one themselves.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	PodTemplateName string `json:"podTemplateName,omitempty"`
+
+	// ServiceAccount is the run-scoped Kubernetes service account projected from
+	// RunSpec.SecurityContext. Stamped onto tasks that do not set one themselves.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	ServiceAccount string `json:"serviceAccount,omitempty"`
+
+	// RawDataPrefix is the run-scoped raw data base projected from RunSpec.RawDataStorage.
+	// Empty writes raw data under RunOutputBase.
+	// +optional
+	RawDataPrefix string `json:"rawDataPrefix,omitempty"`
+
+	// RunStartTime is the run-scoped start time in RFC3339 UTC, inherited by child tasks.
+	// +optional
+	RunStartTime string `json:"runStartTime,omitempty"`
+
+	// TaskResourceDefaults is the proto-serialized task.TaskResourceDefaults projected from RunSpec.DefaultSettings.
+	// +optional
+	TaskResourceDefaults []byte `json:"taskResourceDefaults,omitempty"`
+
 	// Group is the group this action belongs to, if applicable.
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
 	Group string `json:"group,omitempty"`
+
+	// RecoveryContext is the run-scoped input to the recovery decision, stamped on the root
+	// from RunSpec and inherited by every descendant.
+	// +optional
+	RecoveryContext *RecoveryContext `json:"recoveryContext,omitempty"`
+
+	// RecoveredFrom marks this action as recovered from a prior run's result. It is carried on
+	// the spec rather than the status because status is a subresource that Create drops, and a
+	// single Create is what keeps the reconciler from starting the task before it is marked.
+	// +optional
+	RecoveredFrom *RecoveredFrom `json:"recoveredFrom,omitempty"`
+}
+
+// RecoveredFrom is the source action's result, reused verbatim.
+type RecoveredFrom struct {
+	// SourceRunName is the run the result came from.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=30
+	SourceRunName string `json:"sourceRunName"`
+
+	// OutputUri is where the source action's outputs live. Consumed as-is; never recomputed
+	// from this run's output base.
+	// +optional
+	OutputUri string `json:"outputUri,omitempty"`
+
+	// Output is the proto-serialized core.Literal a recovered condition settled on. Conditions
+	// have no outputs file, so OutputUri is empty for them and this carries the result instead;
+	// tasks and traces leave it unset.
+	// +optional
+	Output []byte `json:"output,omitempty"`
+
+	// Attempts the source action took.
+	// +optional
+	Attempts uint32 `json:"attempts,omitempty"`
+
+	// CacheStatus is the core.CatalogCacheStatus the source action reported.
+	// +optional
+	CacheStatus int32 `json:"cacheStatus,omitempty"`
+}
+
+type RecoveryContext struct {
+	// Relation is the proto-serialized common.Relation naming the run being recovered.
+	// +optional
+	Relation []byte `json:"relation,omitempty"`
+
+	// ForceRerunActions mirrors RunSpec.recover.force_rerun_actions.
+	// +optional
+	ForceRerunActions []string `json:"forceRerunActions,omitempty"`
 }
 
 func (in *TaskActionSpec) GetActionSpec() (*workflow.ActionSpec, error) {
@@ -228,6 +315,46 @@ func (in *TaskActionSpec) SetActionSpec(spec *workflow.ActionSpec) error {
 	in.Group = spec.Group
 
 	return nil
+}
+
+// ActionAddress is where a running action can be reached. Callers use URL when it is set, and
+// otherwise Pod and Path.
+type ActionAddress struct {
+	// Pod is the pod serving the action: its own, or that of a worker serving many actions.
+	// +optional
+	Pod *PodAddress `json:"pod,omitempty"`
+	// Path is the path on Pod that reaches this action (e.g. /s/<session>); empty when the whole
+	// pod serves it.
+	// +optional
+	Path string `json:"path,omitempty"`
+	// URL is an endpoint that cannot be derived from Pod (a gateway or tunnel); it takes
+	// precedence when set.
+	// +optional
+	URL string `json:"url,omitempty"`
+	// Cluster is the cluster the action runs in.
+	// +optional
+	Cluster string `json:"cluster,omitempty"`
+	// Attempt is the attempt that reported the address, and SystemRetries the TaskAction's
+	// system-retry count when it did. The address is delivered only while both are still the
+	// TaskAction's own, so a new attempt or an in-place relaunch never exposes a dead pod.
+	// +optional
+	Attempt uint32 `json:"attempt,omitempty"`
+	// +optional
+	SystemRetries uint32 `json:"systemRetries,omitempty"`
+}
+
+// PodAddress locates a pod that serves an action.
+type PodAddress struct {
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+	// +optional
+	Name string `json:"name,omitempty"`
+	// IP is the pod's IP, reachable from inside the cluster.
+	// +optional
+	IP string `json:"ip,omitempty"`
+	// Port is the port the action serves on.
+	// +optional
+	Port uint32 `json:"port,omitempty"`
 }
 
 // ErrorState captures the structured error returned by the plugin for a
@@ -294,6 +421,35 @@ type TaskActionStatus struct {
 	// +optional
 	Attempts uint32 `json:"attempts,omitempty"`
 
+	// AttemptQueuedAt anchors the queue budget for the current launch, including system relaunches.
+	// Controller and event-service outages do not reset it.
+	// +optional
+	AttemptQueuedAt *metav1.Time `json:"attemptQueuedAt,omitempty"`
+
+	// AttemptInitializedAt records initialization unless it is known to have missed the queue deadline.
+	// System relaunches reset it; controller and event-service outages do not.
+	// +optional
+	AttemptInitializedAt *metav1.Time `json:"attemptInitializedAt,omitempty"`
+
+	// AttemptStartedAt anchors max-runtime for the current launch.
+	// System relaunches reset it; controller and event-service outages do not.
+	// +optional
+	AttemptStartedAt *metav1.Time `json:"attemptStartedAt,omitempty"`
+
+	// TimeoutAt is the expired deadline that ended the current attempt: its queued
+	// timeout or max runtime, or the action's deadline across all attempts once that
+	// has passed.
+	// While set on a non-terminal action, timeout cleanup is pending and the
+	// plugin resource must not be handled or recreated.
+	// +optional
+	TimeoutAt *metav1.Time `json:"timeoutAt,omitempty"`
+
+	// NextAttemptAt is the earliest time the next user attempt may launch, set when a
+	// failed attempt is retried under a RetryStrategy with a backoff. While it lies in
+	// the future the plugin is not handled; it is cleared when the attempt launches.
+	// +optional
+	NextAttemptAt *metav1.Time `json:"nextAttemptAt,omitempty"`
+
 	// SystemFailures counts system-level failures observed during reconciliation —
 	// either Go errors returned from Plugin.Handle (e.g. transient k8s API errors,
 	// admission webhook denials) or plugin transitions reporting a system-retryable
@@ -301,6 +457,12 @@ type TaskActionStatus struct {
 	// maximum, the TaskAction is converted to a permanent failure.
 	// +optional
 	SystemFailures uint32 `json:"systemFailures,omitempty"`
+
+	// SystemRetries counts the times this TaskAction was relaunched in place after a
+	// system-retryable failure. Unlike SystemFailures it is never reset, so it gives
+	// each system-retry event a version no earlier one used.
+	// +optional
+	SystemRetries uint32 `json:"systemRetries,omitempty"`
 
 	// CacheStatus is the latest observed cache lookup result for this action.
 	// +optional
@@ -337,6 +499,15 @@ type TaskActionStatus struct {
 	// Only meaningful for condition actions.
 	// +optional
 	SignalValue []byte `json:"signalValue,omitempty"`
+
+	// Address is where the running task can be reached, as reported by its worker with
+	// actions.UpdateRequest.address (e.g. an interactive sandbox session). Watchers of the parent
+	// receive it on ActionUpdate.address while the task runs. The actions service owns it: the
+	// reconciler keeps it when persisting status. A later address replaces it and an empty one
+	// withdraws it; it is not delivered once Attempts or SystemRetries move past the ones it was
+	// reported for, or once the task is terminal.
+	// +optional
+	Address *ActionAddress `json:"address,omitempty"`
 
 	// SignalledBy identifies the principal that signalled the condition.
 	// +optional

@@ -2,7 +2,7 @@ package config
 
 import (
 	"os"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -116,9 +116,14 @@ var (
 		SecretEnvVarPrefix: DefaultSecretEnvVarPrefix,
 	}
 
-	configSection = config.MustRegisterSection("webhook", DefaultConfig)
-	initOnce      sync.Once
+	configSection  = config.MustRegisterSection("webhook", DefaultConfig)
+	resolvedConfig atomic.Pointer[cachedConfig]
 )
+
+type cachedConfig struct {
+	source   *Config
+	resolved *Config
+}
 
 // SecretManagerType defines which secret manager to use.
 type SecretManagerType int
@@ -208,6 +213,16 @@ type EmbeddedSecretManagerConfig struct {
 	K8sConfig              K8sConfig                    `json:"k8sConfig" pflag:",Config for K8s settings"`
 	FileMountInitContainer FileMountInitContainerConfig `json:"fileMountInitContainer" pflag:",Init container configuration to use for mounting secrets as files."`
 	ImagePullSecrets       ImagePullSecretsConfig       `json:"imagePullSecrets" pflag:",Whether to enable image pull secrets for the webhook pod."`
+	// ClusterName identifies the cluster this webhook runs in. When set, secrets that are
+	// provisioned per cluster (see secret.ClusterScopedSecretKeys) are first looked up under a
+	// cluster-qualified storage name, so that several clusters sharing one secret backend do not
+	// overwrite each other's copy. Empty keeps the unqualified (org-scoped) naming.
+	ClusterName string `json:"clusterName" pflag:",Name of this cluster; qualifies the storage name of per-cluster secrets so clusters that share a secret backend do not overwrite each other."` //nolint:lll
+	// EnvVarsFromValues injects a secret mounted as an environment variable as its value when no
+	// Kubernetes secret in the pod's namespace holds it (a secret a WithSecretFetchers fetcher
+	// resolved, or a pod outside K8sConfig.Namespace), as files are. The value is then part of the
+	// pod spec. Off, such a mount fails, so env vars only ever reference a Kubernetes secret.
+	EnvVarsFromValues bool `json:"envVarsFromValues" pflag:",Inject an env-var secret that no Kubernetes secret in the pod's namespace holds as its value"` //nolint:lll
 }
 
 type AWSConfig struct {
@@ -302,12 +317,22 @@ func (c *Config) ResolveKubeClientConfigs() {
 }
 
 func GetConfig() *Config {
-	cfg := configSection.GetConfig().(*Config)
-	// Ensure initialization happens exactly once, thread-safe
-	initOnce.Do(func() {
-		cfg.ResolveKubeClientConfigs()
+	raw := configSection.GetConfig().(*Config)
+	if raw == nil {
+		return nil
+	}
+	cached := resolvedConfig.Load()
+	if cached != nil && cached.source == raw {
+		return cached.resolved
+	}
+
+	resolved := *raw
+	resolved.ResolveKubeClientConfigs()
+	resolvedConfig.CompareAndSwap(cached, &cachedConfig{
+		source:   raw,
+		resolved: &resolved,
 	})
-	return cfg
+	return &resolved
 }
 
 func MustRegisterSubsection(key config.SectionKey, section config.Config) config.Section {

@@ -19,7 +19,7 @@ type ActionsClientInterface interface {
 	Enqueue(ctx context.Context, action *actions.Action, runSpec *task.RunSpec) error
 
 	// PutStatus updates the status of a TaskAction.
-	PutStatus(ctx context.Context, actionID *common.ActionIdentifier, attempt uint32, status *workflow.ActionStatus) error
+	PutStatus(ctx context.Context, actionID *common.ActionIdentifier, attempt uint32, status *workflow.ActionStatus, address *common.ActionAddress) error
 
 	// AbortAction aborts a queued or running action, cascading to descendants.
 	AbortAction(ctx context.Context, actionID *common.ActionIdentifier, reason *string) error
@@ -31,10 +31,10 @@ type ActionsClientInterface interface {
 	ListChildActions(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*executorv1.TaskAction, error)
 
 	// Subscribe creates a new subscription channel for action updates scoped to the given (run, parent action).
-	Subscribe(runName, parentActionName string) chan *k8s.ActionUpdate
+	Subscribe(runID *common.RunIdentifier, parentActionName string) chan *k8s.ActionUpdate
 
 	// Unsubscribe removes the given channel from the subscription list for the (run, parent action).
-	Unsubscribe(runName, parentActionName string, ch chan *k8s.ActionUpdate)
+	Unsubscribe(runID *common.RunIdentifier, parentActionName string, ch chan *k8s.ActionUpdate)
 
 	// StartWatching starts watching TaskAction resources.
 	StartWatching(ctx context.Context) error
