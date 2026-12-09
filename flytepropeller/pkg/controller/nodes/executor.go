@@ -350,6 +350,16 @@ func (c *recursiveNodeExecutor) handleDownstream(ctx context.Context, execContex
 }
 
 func (c *recursiveNodeExecutor) FinalizeHandler(ctx context.Context, execContext executors.ExecutionContext, dag executors.DAGStructure, nl executors.NodeLookup, currentNode v1alpha1.ExecutableNode) error {
+	return c.finalizeHandler(ctx, execContext, dag, nl, currentNode, map[v1alpha1.NodeID]struct{}{})
+}
+
+// finalizeHandler visits each node at most once, see abortHandler.
+func (c *recursiveNodeExecutor) finalizeHandler(ctx context.Context, execContext executors.ExecutionContext, dag executors.DAGStructure, nl executors.NodeLookup, currentNode v1alpha1.ExecutableNode, visited map[v1alpha1.NodeID]struct{}) error {
+	if _, ok := visited[currentNode.GetID()]; ok {
+		return nil
+	}
+	visited[currentNode.GetID()] = struct{}{}
+
 	nodeStatus := nl.GetNodeExecutionStatus(ctx, currentNode.GetID())
 	nodePhase := nodeStatus.GetPhase()
 
@@ -392,7 +402,7 @@ func (c *recursiveNodeExecutor) FinalizeHandler(ctx context.Context, execContext
 				return errors.Errorf(errors.BadSpecificationError, currentNode.GetID(), "Unable to find Downstream Node [%v]", d)
 			}
 
-			if err := c.FinalizeHandler(ctx, execContext, dag, nl, downstreamNode); err != nil {
+			if err := c.finalizeHandler(ctx, execContext, dag, nl, downstreamNode, visited); err != nil {
 				logger.Infof(ctx, "Failed to abort node [%v]. Error: %v", d, err)
 				errs = append(errs, err)
 			}
@@ -409,6 +419,17 @@ func (c *recursiveNodeExecutor) FinalizeHandler(ctx context.Context, execContext
 }
 
 func (c *recursiveNodeExecutor) AbortHandler(ctx context.Context, execContext executors.ExecutionContext, dag executors.DAGStructure, nl executors.NodeLookup, currentNode v1alpha1.ExecutableNode, reason string) error {
+	return c.abortHandler(ctx, execContext, dag, nl, currentNode, reason, map[v1alpha1.NodeID]struct{}{})
+}
+
+// abortHandler visits each node at most once. A node reachable along many paths would otherwise be
+// visited once per path, which grows exponentially with the depth of the DAG.
+func (c *recursiveNodeExecutor) abortHandler(ctx context.Context, execContext executors.ExecutionContext, dag executors.DAGStructure, nl executors.NodeLookup, currentNode v1alpha1.ExecutableNode, reason string, visited map[v1alpha1.NodeID]struct{}) error {
+	if _, ok := visited[currentNode.GetID()]; ok {
+		return nil
+	}
+	visited[currentNode.GetID()] = struct{}{}
+
 	nodeStatus := nl.GetNodeExecutionStatus(ctx, currentNode.GetID())
 	nodePhase := nodeStatus.GetPhase()
 
@@ -448,7 +469,7 @@ func (c *recursiveNodeExecutor) AbortHandler(ctx context.Context, execContext ex
 				return errors.Errorf(errors.BadSpecificationError, currentNode.GetID(), "Unable to find Downstream Node [%v]", d)
 			}
 
-			if err := c.AbortHandler(ctx, execContext, dag, nl, downstreamNode, reason); err != nil {
+			if err := c.abortHandler(ctx, execContext, dag, nl, downstreamNode, reason, visited); err != nil {
 				logger.Infof(ctx, "Failed to abort node [%v]. Error: %v", d, err)
 				errs = append(errs, err)
 			}
