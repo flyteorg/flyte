@@ -144,7 +144,16 @@ func TestActionsRouterAbort(t *testing.T) {
 		require.NoError(t, err)
 		fakes[placed[0]].abortErr = connect.NewError(connect.CodeInternal, errors.New("TaskAction not found"))
 		require.NoError(t, abort(r))
-		assert.Equal(t, placed, *calls)
+		assert.Equal(t, placed[:2], *calls)
+	})
+
+	t.Run("falls back to home when not found on the queue's clusters", func(t *testing.T) {
+		r, fakes, calls := newTestRouter(t, runs)
+		fakes["a"].abortErr = connect.NewError(connect.CodeNotFound, errors.New("not found"))
+		fakes["b"].abortErr = connect.NewError(connect.CodeNotFound, errors.New("not found"))
+		require.NoError(t, abort(r))
+		assert.Equal(t, "home", (*calls)[len(*calls)-1])
+		assert.Len(t, *calls, 3)
 	})
 
 	t.Run("returns other errors without trying further", func(t *testing.T) {

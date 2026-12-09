@@ -1335,6 +1335,28 @@ func TestCreateRun_ResponseUsesRunModel(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_QUEUED, run.Action.Status.Phase)
 }
 
+func TestCreateRun_RejectsUnknownQueue(t *testing.T) {
+	router, _, calls := newTestRouter(t, nil)
+	// The repo mock has no expectations, so saving the run would fail the test.
+	svc := &RunService{
+		repo:          &repoMocks.Repository{},
+		settingsRepo:  noSettings(t),
+		actionsClient: router,
+		projectClient: newMockProjectClientAlwaysOK(t),
+	}
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Org: "o", Project: "p", Domain: "d", Name: "run1"},
+		},
+		Task:    &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+		RunSpec: &task.RunSpec{Queue: "gpuu"},
+	}
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Empty(t, *calls)
+}
+
 // TestCreateRun_TriggerFire_CarriesRunSpecEnvVars locks in that a run fired from a trigger
 // carries the run-level env vars captured in the trigger's stored run spec. The scheduler fires
 // with only a TriggerName (no run spec), so CreateRun must restore the run spec from the trigger

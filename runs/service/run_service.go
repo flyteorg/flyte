@@ -292,6 +292,12 @@ func (s *RunService) CreateRun(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	applyRunSettings(runSpec, resolveSettings)
+	// Reject a queue the router can't place before the run is saved; an enqueue error is only logged.
+	if router, ok := s.actionsClient.(*ActionsRouter); ok {
+		if _, err := router.pickCluster(runId.GetName(), runSpec); err != nil {
+			return nil, err
+		}
+	}
 	if err := validatePodTemplateName(runSpec.GetDefaultSettings().GetPodTemplateName()); err != nil {
 		return nil, err
 	}

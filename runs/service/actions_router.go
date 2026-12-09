@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math/rand"
 	"net/http"
+	"slices"
 
 	"connectrpc.com/connect"
 
@@ -157,7 +158,8 @@ func (r *ActionsRouter) pickCluster(runName string, spec *task.RunSpec) (string,
 }
 
 // candidateClusters returns the clusters a run may be on, the picked one first. The others are the
-// queue's remaining clusters, for runs started before the queue's clusters or weights changed.
+// queue's remaining clusters, for runs started before the queue's clusters or weights changed, and
+// last the home cluster, for runs started before the router was enabled.
 func (r *ActionsRouter) candidateClusters(runName string, spec *task.RunSpec) ([]string, error) {
 	picked, err := r.pickCluster(runName, spec)
 	if err != nil {
@@ -168,6 +170,9 @@ func (r *ActionsRouter) candidateClusters(runName string, spec *task.RunSpec) ([
 		if c != picked {
 			clusters = append(clusters, c)
 		}
+	}
+	if !slices.Contains(clusters, r.home) {
+		clusters = append(clusters, r.home)
 	}
 	return clusters, nil
 }
