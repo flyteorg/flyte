@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
@@ -77,6 +78,34 @@ func TestTruncateLongDescription_OverLimit(t *testing.T) {
 	result := truncateLongDescription(desc)
 	assert.Len(t, result, 2048)
 	assert.Equal(t, strings.Repeat("b", 2048), result)
+}
+
+func TestTruncateDescription_UTF8Boundary(t *testing.T) {
+	funcs := []struct {
+		name  string
+		fn    func(string) string
+		limit int
+	}{
+		{"short", truncateShortDescription, 255},
+		{"long", truncateLongDescription, 2048},
+	}
+	runes := []string{"é", "日", "😀"}
+	for _, f := range funcs {
+		for _, r := range runes {
+			// Place the rune so it starts 0..len(r)-1 bytes before the limit, so it straddles it.
+			for pad := f.limit - len(r) + 1; pad < f.limit; pad++ {
+				desc := strings.Repeat("a", pad) + r + "tail"
+				result := f.fn(desc)
+				assert.True(t, utf8.ValidString(result), "%s %q pad=%d", f.name, r, pad)
+				assert.LessOrEqual(t, len(result), f.limit)
+				assert.Equal(t, strings.Repeat("a", pad), result)
+			}
+			// Rune ending exactly at the limit is kept.
+			pad := f.limit - len(r)
+			desc := strings.Repeat("a", pad) + r + "tail"
+			assert.Equal(t, strings.Repeat("a", pad)+r, f.fn(desc))
+		}
+	}
 }
 
 func TestFillDefaultInputs(t *testing.T) {
