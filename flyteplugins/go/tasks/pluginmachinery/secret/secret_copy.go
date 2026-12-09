@@ -3,12 +3,15 @@ package secret
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 
 	corev1 "k8s.io/api/core/v1"
 	k8sError "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -22,6 +25,8 @@ const (
 	secretCopySourceNameLabel      = "app.flyte.org/copied-from-name"      // #nosec G101
 	secretCopySourceNamespaceLabel = "app.flyte.org/copied-from-namespace" // #nosec G101
 )
+
+var errCopyGone = errors.New("the copy was deleted while being updated")
 
 type dryRunKey struct{}
 
@@ -51,13 +56,15 @@ func secretCopyLabels(source types.NamespacedName) map[string]string {
 // reader must not read from an informer: a replica whose informer lags would overwrite a copy
 // with the previous value.
 func EnsureSecretCopy(ctx context.Context, reader client.Reader, writer client.Writer, source types.NamespacedName,
-	namespace string, dataKeys ...string) error {
+	namespace string, owners []metav1.OwnerReference, dataKeys ...string) error {
 	if IsDryRun(ctx) {
 		return nil
 	}
 
 	// Pods admitted at the same time race to create or update the copy; the loser checks again.
-	lostRace := func(err error) bool { return k8sError.IsAlreadyExists(err) || k8sError.IsConflict(err) }
+	lostRace := func(err error) bool {
+		return k8sError.IsAlreadyExists(err) || k8sError.IsConflict(err) || errors.Is(err, errCopyGone)
+	}
 	err := retry.OnError(retry.DefaultBackoff, lostRace, func() error {
 		stored := &corev1.Secret{}
 		if err := reader.Get(ctx, source, stored); err != nil {
@@ -80,9 +87,10 @@ func EnsureSecretCopy(ctx context.Context, reader client.Reader, writer client.W
 		if k8sError.IsNotFound(err) {
 			return writer.Create(ctx, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      source.Name,
-					Namespace: namespace,
-					Labels:    secretCopyLabels(source),
+					Name:            source.Name,
+					Namespace:       namespace,
+					Labels:          secretCopyLabels(source),
+					OwnerReferences: addOwners(nil, owners),
 				},
 				Type: stored.Type,
 				Data: data,
@@ -97,14 +105,88 @@ func EnsureSecretCopy(ctx context.Context, reader client.Reader, writer client.W
 				return fmt.Errorf("a secret with this name exists there and is not a copy of it")
 			}
 		}
-		if maps.EqualFunc(secretCopy.Data, data, bytes.Equal) {
+		ownerRefs := addOwners(secretCopy.OwnerReferences, owners)
+		if maps.EqualFunc(secretCopy.Data, data, bytes.Equal) && len(ownerRefs) == len(secretCopy.OwnerReferences) {
 			return nil
 		}
 		secretCopy.Data = data
-		return writer.Update(ctx, secretCopy)
+		secretCopy.OwnerReferences = ownerRefs
+		if err := writer.Update(ctx, secretCopy); k8sError.IsNotFound(err) {
+			return errCopyGone
+		} else if err != nil {
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("failed to copy secret [%s] to namespace [%s]: %w", source, namespace, err)
+	}
+	return nil
+}
+
+func addOwners(refs, owners []metav1.OwnerReference) []metav1.OwnerReference {
+	result := append([]metav1.OwnerReference(nil), refs...)
+	for _, owner := range owners {
+		if owner.UID == "" || hasOwner(result, owner.UID) {
+			continue
+		}
+		owner.Controller = nil
+		owner.BlockOwnerDeletion = nil
+		result = append(result, owner)
+	}
+	return result
+}
+
+func hasOwner(refs []metav1.OwnerReference, uid types.UID) bool {
+	for _, ref := range refs {
+		if ref.UID == uid {
+			return true
+		}
+	}
+	return false
+}
+
+func ReleaseSecretCopies(ctx context.Context, reader client.Reader, writer client.Writer, namespace string, owner types.UID) error {
+	isCopy, err := labels.NewRequirement(secretCopySourceNamespaceLabel, selection.Exists, nil)
+	if err != nil {
+		return err
+	}
+	copies := &metav1.PartialObjectMetadataList{}
+	copies.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("SecretList"))
+	if err := reader.List(ctx, copies, client.InNamespace(namespace),
+		client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(*isCopy)}); err != nil {
+		return fmt.Errorf("failed to list secret copies in namespace [%s]: %w", namespace, err)
+	}
+
+	for idx := range copies.Items {
+		if !hasOwner(copies.Items[idx].OwnerReferences, owner) {
+			continue
+		}
+		key := client.ObjectKeyFromObject(&copies.Items[idx])
+		err := retry.OnError(retry.DefaultBackoff, k8sError.IsConflict, func() error {
+			secretCopy := &corev1.Secret{}
+			if err := reader.Get(ctx, key, secretCopy); err != nil {
+				return client.IgnoreNotFound(err)
+			}
+			var remaining []metav1.OwnerReference
+			for _, ref := range secretCopy.OwnerReferences {
+				if ref.UID != owner {
+					remaining = append(remaining, ref)
+				}
+			}
+			if len(remaining) == len(secretCopy.OwnerReferences) {
+				return nil
+			}
+			if len(remaining) > 0 {
+				secretCopy.OwnerReferences = remaining
+				return client.IgnoreNotFound(writer.Update(ctx, secretCopy))
+			}
+			uid, version := secretCopy.UID, secretCopy.ResourceVersion
+			return client.IgnoreNotFound(writer.Delete(ctx, secretCopy, client.Preconditions{UID: &uid, ResourceVersion: &version}))
+		})
+		if err != nil {
+			return fmt.Errorf("failed to release secret copy [%s]: %w", key, err)
+		}
 	}
 	return nil
 }

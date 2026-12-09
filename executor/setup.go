@@ -272,6 +272,10 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: maxSystemFailures must be non-negative, got %d", cfg.MaxSystemFailures)
 	}
 	reconciler.MaxSystemFailures = uint32(cfg.MaxSystemFailures)
+	if embeddedCfg := wCfg.EmbeddedSecretManagerConfig; embeddedCfg.Type == webhookConfig.EmbeddedSecretManagerTypeK8s &&
+		embeddedCfg.EnvVarMountMode == webhookConfig.EnvVarMountModeReference {
+		reconciler.SecretCopyReader = mgr.GetAPIReader()
+	}
 	if cfg.RequeueDuration.Duration < 0 {
 		return fmt.Errorf("executor: requeueDuration must not be negative, got %v", cfg.RequeueDuration.Duration)
 	}

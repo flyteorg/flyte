@@ -37,6 +37,7 @@ func (pm *PluginManager) copyCopilotStorageSecret(ctx context.Context, o client.
 		pm.kubeClient.GetClient(),
 		k8stypes.NamespacedName{Name: name, Namespace: pm.secretNamespace},
 		o.GetNamespace(),
+		nil,
 	)
 }
 

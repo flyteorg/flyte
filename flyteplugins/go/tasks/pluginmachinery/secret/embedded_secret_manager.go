@@ -402,7 +402,8 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 			secretName := EncodeK8sSecretName(resolved.secretID)
 			if !inStoreNamespace {
 				source := types.NamespacedName{Name: secretName, Namespace: i.cfg.K8sConfig.Namespace}
-				if err := EnsureSecretCopy(ctx, i.secretCopyClient, i.secretCopyClient, source, pod.GetNamespace(), resolved.secretID); err != nil {
+				if err := EnsureSecretCopy(ctx, i.secretCopyClient, i.secretCopyClient, source, pod.GetNamespace(),
+					pod.GetOwnerReferences(), resolved.secretID); err != nil {
 					logger.Errorf(ctx, "Failed to mount secret [%s] in %s mode: %v", secret.Key, mode, err)
 					return pod, false, err
 				}

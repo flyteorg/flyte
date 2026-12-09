@@ -1295,7 +1295,13 @@ func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 		}
 		c := newCopyTestClient(t, interceptor.Funcs{}, stored)
 
-		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), c, otherNS)
+		owner := metav1.OwnerReference{APIVersion: "flyte.org/v1", Kind: "TaskAction", Name: "action", UID: "action-uid"}
+		pod := newPod(otherNS)
+		pod.OwnerReferences = []metav1.OwnerReference{owner}
+		injector := NewEmbeddedSecretManagerInjector(k8sCfg(config.EnvVarMountModeReference), []SecretFetcher{
+			secretFetcherMock{Secrets: map[string]SecretValue{secretID: {StringValue: "s3cr3t"}}},
+		}, c, testReferenceNamespace, newAlwaysMissCache(t), &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+		pod, injected, err := injector.Inject(ctx, &core.Secret{Key: "token", MountRequirement: core.Secret_ENV_VAR}, pod)
 		require.NoError(t, err)
 		require.True(t, injected)
 		assertReferenced(t, envOf(pod), otherNS)
@@ -1303,6 +1309,7 @@ func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 		secretCopy := &corev1.Secret{}
 		require.NoError(t, c.Get(ctx, types.NamespacedName{Name: stored.Name, Namespace: otherNS}, secretCopy))
 		assert.Equal(t, stored.Data, secretCopy.Data)
+		assert.Equal(t, []metav1.OwnerReference{owner}, secretCopy.OwnerReferences, "owned by the pod's owner")
 	})
 
 	t.Run("Reference fails for a pod without a namespace", func(t *testing.T) {
