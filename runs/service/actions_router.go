@@ -161,6 +161,10 @@ func (r *ActionsRouter) pickCluster(runName string, spec *task.RunSpec) (string,
 // queue's remaining clusters, for runs started before the queue's clusters or weights changed, and
 // last the home cluster, for runs started before the router was enabled.
 func (r *ActionsRouter) candidateClusters(runName string, spec *task.RunSpec) ([]string, error) {
+	// Runs started before the router was enabled may have any queue, and they are on home.
+	if _, ok := r.queues[spec.GetQueue()]; !ok && spec.GetQueue() != "" {
+		return []string{r.home}, nil
+	}
 	picked, err := r.pickCluster(runName, spec)
 	if err != nil {
 		return nil, err

@@ -156,6 +156,12 @@ func TestActionsRouterAbort(t *testing.T) {
 		assert.Len(t, *calls, 3)
 	})
 
+	t.Run("goes home when the run's queue is not mapped", func(t *testing.T) {
+		r, _, calls := newTestRouter(t, fakeRuns{"run1": queued("legacy")})
+		require.NoError(t, abort(r))
+		assert.Equal(t, []string{"home"}, *calls)
+	})
+
 	t.Run("returns other errors without trying further", func(t *testing.T) {
 		r, fakes, calls := newTestRouter(t, runs)
 		placed, err := r.candidateClusters("run1", queued("ab"))
