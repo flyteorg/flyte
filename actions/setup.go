@@ -88,6 +88,9 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	if err := actionsClient.RegisterWatchMetrics(otelutils.GetMeterProvider(otelServiceName)); err != nil {
 		return fmt.Errorf("actions: register watch metrics: %w", err)
 	}
+	if err := actionsClient.RegisterRecoveryMetrics(otelutils.GetMeterProvider(otelServiceName)); err != nil {
+		return fmt.Errorf("actions: register recovery metrics: %w", err)
+	}
 
 	if err := actionsClient.StartWatching(ctx); err != nil {
 		return fmt.Errorf("actions: failed to start TaskAction watcher: %w", err)

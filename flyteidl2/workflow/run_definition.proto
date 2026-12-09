@@ -264,11 +264,6 @@ message ActionStatus {
   // a recorded assignment time; never inferred from action creation or other
   // timestamps.
   google.protobuf.Timestamp worker_assigned_at = 9;
-
-  // How much of each retry budget the action has used. Returned with the
-  // action's details; omitted from list responses and for actions recorded
-  // before the budgets were reported.
-  RetryStatus retry_status = 10;
 }
 
 // RetryBudget names the budget a failed attempt is charged to. Each budget has
@@ -284,25 +279,6 @@ enum RetryBudget {
   // Failures attributed to the platform, limited by the platform and, when the
   // task sets it, by RetryStrategy.on_system_error.
   RETRY_BUDGET_SYSTEM = 2;
-}
-
-// RetryBudgetUsage is how much of one retry budget an action has used.
-message RetryBudgetUsage {
-  // Failures charged to the budget so far.
-  uint32 failures = 1;
-
-  // Retries the budget allows. A failure is retried while failures <= max_retries,
-  // so the action can make max_retries + 1 attempts that end in such a failure.
-  uint32 max_retries = 2;
-}
-
-// RetryStatus is the retry budgets of an action and how much of each it has used.
-message RetryStatus {
-  // The budget for failures attributed to the user.
-  RetryBudgetUsage user = 1;
-
-  // The budget for failures attributed to the platform.
-  RetryBudgetUsage system = 2;
 }
 
 // AttemptRetryBudget says which retry budget a failed attempt was charged to.

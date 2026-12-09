@@ -31,6 +31,7 @@ import (
 
 	"connectrpc.com/connect"
 	"go.opentelemetry.io/otel/metric/noop"
+	"google.golang.org/genproto/googleapis/rpc/status"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -270,7 +271,7 @@ func (r *recordingRunClient) RecordAction(_ context.Context, req *connect.Reques
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.recorded = append(r.recorded, req.Msg)
-	return connect.NewResponse(&workflow.RecordActionResponse{}), nil
+	return connect.NewResponse(&workflow.RecordActionResponse{Status: &status.Status{}}), nil
 }
 
 func (r *recordingRunClient) UpdateActionStatus(_ context.Context, req *connect.Request[workflow.UpdateActionStatusRequest]) (*connect.Response[workflow.UpdateActionStatusResponse], error) {
@@ -282,6 +283,11 @@ func (r *recordingRunClient) UpdateActionStatus(_ context.Context, req *connect.
 
 func (r *recordingRunClient) RecordActionEvents(_ context.Context, _ *connect.Request[workflow.RecordActionEventsRequest]) (*connect.Response[workflow.RecordActionEventsResponse], error) {
 	return connect.NewResponse(&workflow.RecordActionEventsResponse{}), nil
+}
+
+// No run under test is a recovery, so every lookup is a miss — reported as NOT_FOUND.
+func (r *recordingRunClient) LookupAction(_ context.Context, _ *connect.Request[workflow.LookupActionRequest]) (*connect.Response[workflow.LookupActionResponse], error) {
+	return nil, connect.NewError(connect.CodeNotFound, errors.New("no recovery source under test"))
 }
 
 func (r *recordingRunClient) RecordActionStream(_ context.Context) *connect.BidiStreamForClient[workflow.RecordActionStreamRequest, workflow.RecordActionStreamResponse] {

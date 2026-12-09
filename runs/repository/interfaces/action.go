@@ -10,6 +10,8 @@ import (
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
 
+var ErrActionNotFound = errors.New("action not found")
+
 // ErrActionFinished is returned by AbortRun and AbortAction when the run or action
 // already ended in SUCCEEDED, FAILED, TIMED_OUT or RECOVERED. The abort is a no-op: the
 // action keeps its phase, outputs and error.
