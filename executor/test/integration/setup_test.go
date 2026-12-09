@@ -31,6 +31,7 @@ import (
 
 	"connectrpc.com/connect"
 	"go.opentelemetry.io/otel/metric/noop"
+	"google.golang.org/genproto/googleapis/rpc/status"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -270,7 +271,7 @@ func (r *recordingRunClient) RecordAction(_ context.Context, req *connect.Reques
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.recorded = append(r.recorded, req.Msg)
-	return connect.NewResponse(&workflow.RecordActionResponse{}), nil
+	return connect.NewResponse(&workflow.RecordActionResponse{Status: &status.Status{}}), nil
 }
 
 func (r *recordingRunClient) UpdateActionStatus(_ context.Context, req *connect.Request[workflow.UpdateActionStatusRequest]) (*connect.Response[workflow.UpdateActionStatusResponse], error) {
