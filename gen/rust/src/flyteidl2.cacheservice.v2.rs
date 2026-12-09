@@ -3,7 +3,6 @@
 ///
 /// Identifier for cache operations, including org, project, and domain.
 /// This is used to scope cache operations to specific organizational contexts.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Identifier {
@@ -19,7 +18,6 @@ pub struct Identifier {
 }
 ///
 /// Request to retrieve cached data by key.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetCacheRequest {
@@ -31,7 +29,6 @@ pub struct GetCacheRequest {
 }
 ///
 /// Request to store/update cached data by key.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PutCacheRequest {
@@ -43,7 +40,6 @@ pub struct PutCacheRequest {
 }
 ///
 /// Request to delete cached data by key.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteCacheRequest {
@@ -55,7 +51,6 @@ pub struct DeleteCacheRequest {
 }
 ///
 /// Request to get or extend a reservation for a cache key
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetOrExtendReservationRequest {
@@ -67,7 +62,6 @@ pub struct GetOrExtendReservationRequest {
 }
 ///
 /// Request to release the reservation for a cache key
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ReleaseReservationRequest {

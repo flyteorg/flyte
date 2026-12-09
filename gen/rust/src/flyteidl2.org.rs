@@ -3,7 +3,6 @@
 /// Domain represents a customizable partition within an organization.
 /// Examples: development, staging, production.
 /// Each org defines its own domains, and projects exist across all domains.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Domain {
@@ -28,7 +27,6 @@ pub struct Domain {
     pub created_at: ::core::option::Option<super::super::google::protobuf::Timestamp>,
 }
 /// ListDomainsRequest requests all domains for an organization.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListDomainsRequest {
@@ -40,7 +38,6 @@ pub struct ListDomainsRequest {
     pub include_settings: bool,
 }
 /// ListDomainsResponse contains the list of domains.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListDomainsResponse {
@@ -49,7 +46,6 @@ pub struct ListDomainsResponse {
     pub domains: ::prost::alloc::vec::Vec<Domain>,
 }
 /// CreateDomainRequest creates a new domain.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateDomainRequest {
@@ -65,7 +61,6 @@ pub struct CreateDomainRequest {
     pub friendly_name: ::prost::alloc::string::String,
 }
 /// CreateDomainResponse contains the created domain.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateDomainResponse {
@@ -74,7 +69,6 @@ pub struct CreateDomainResponse {
     pub domain: ::core::option::Option<Domain>,
 }
 /// GetDomainRequest requests a specific domain.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetDomainRequest {
@@ -89,7 +83,6 @@ pub struct GetDomainRequest {
     pub include_settings: bool,
 }
 /// GetDomainResponse contains the requested domain.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetDomainResponse {
@@ -98,7 +91,6 @@ pub struct GetDomainResponse {
     pub domain: ::core::option::Option<Domain>,
 }
 /// UpdateDomainRequest updates a domain's metadata.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UpdateDomainRequest {
@@ -113,7 +105,6 @@ pub struct UpdateDomainRequest {
     pub friendly_name: ::prost::alloc::string::String,
 }
 /// UpdateDomainResponse contains the updated domain.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UpdateDomainResponse {
@@ -121,7 +112,6 @@ pub struct UpdateDomainResponse {
     #[prost(message, optional, tag="1")]
     pub domain: ::core::option::Option<Domain>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteDomainRequest {
@@ -133,7 +123,6 @@ pub struct DeleteDomainRequest {
     pub id: ::prost::alloc::string::String,
 }
 /// Delete response is empty
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct DeleteDomainResponse {
@@ -142,7 +131,6 @@ pub struct DeleteDomainResponse {
 /// because it would push an org past one of its limits. It lets clients show the
 /// limit, the org's value for it and the org's usage without parsing the error
 /// message.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OrgLimitExceeded {
@@ -174,7 +162,6 @@ pub struct OrgLimitExceeded {
 /// OrgEntitlementRequired is attached as an error detail when a request is
 /// refused because the org isn't entitled to a capability. It lets clients show
 /// what to ask for without parsing the error message.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OrgEntitlementRequired {

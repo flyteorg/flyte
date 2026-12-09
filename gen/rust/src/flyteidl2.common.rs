@@ -10,7 +10,6 @@
 ///       `/dataplane/pod/v1/{pod.namespace}/{pod.name}{path}`.
 ///
 /// An address with none of its fields set withdraws the one the action reported before.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionAddress {
@@ -31,7 +30,6 @@ pub struct ActionAddress {
     pub cluster: ::prost::alloc::string::String,
 }
 /// PodAddress locates a pod that serves an action.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PodAddress {
@@ -46,7 +44,6 @@ pub struct PodAddress {
     #[prost(uint32, tag="4")]
     pub port: u32,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProjectIdentifier {
@@ -57,7 +54,6 @@ pub struct ProjectIdentifier {
     #[prost(string, tag="3")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DomainIdentifier {
@@ -66,7 +62,6 @@ pub struct DomainIdentifier {
     #[prost(string, tag="2")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterIdentifier {
@@ -75,7 +70,6 @@ pub struct ClusterIdentifier {
     #[prost(string, tag="2")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterPoolIdentifier {
@@ -87,7 +81,6 @@ pub struct ClusterPoolIdentifier {
 /// Identifies a queue. Queues can be scoped to an org, a domain or a project, and
 /// a lookup resolves to the narrowest-scoped queue with this name: the
 /// project's, then the domain's, then the org's.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct QueueIdentifier {
@@ -102,7 +95,6 @@ pub struct QueueIdentifier {
     #[prost(string, tag="4")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterConfigIdentifier {
@@ -111,7 +103,6 @@ pub struct ClusterConfigIdentifier {
     #[prost(string, tag="2")]
     pub id: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterNodepoolIdentifier {
@@ -122,21 +113,18 @@ pub struct ClusterNodepoolIdentifier {
     #[prost(string, tag="3")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UserIdentifier {
     #[prost(string, tag="1")]
     pub subject: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ApplicationIdentifier {
     #[prost(string, tag="1")]
     pub subject: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RoleIdentifier {
@@ -146,14 +134,12 @@ pub struct RoleIdentifier {
     #[prost(string, tag="2")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OrgIdentifier {
     #[prost(string, tag="1")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ManagedClusterIdentifier {
@@ -162,7 +148,6 @@ pub struct ManagedClusterIdentifier {
     #[prost(message, optional, tag="3")]
     pub org: ::core::option::Option<OrgIdentifier>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PolicyIdentifier {
@@ -173,7 +158,6 @@ pub struct PolicyIdentifier {
     pub name: ::prost::alloc::string::String,
 }
 /// Unique identifier of a run.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunIdentifier {
@@ -191,7 +175,6 @@ pub struct RunIdentifier {
     pub name: ::prost::alloc::string::String,
 }
 /// Unique identifier of an action.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionIdentifier {
@@ -203,7 +186,6 @@ pub struct ActionIdentifier {
     pub name: ::prost::alloc::string::String,
 }
 /// Unique identifier of a single action attempt
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionAttemptIdentifier {
@@ -213,7 +195,6 @@ pub struct ActionAttemptIdentifier {
     pub attempt: u32,
 }
 /// Identifies trigger within an org, project and domain
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TriggerName {
@@ -233,7 +214,6 @@ pub struct TriggerName {
     pub task_name: ::prost::alloc::string::String,
 }
 /// Identifies a trigger revision within an org, project and domain
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TriggerIdentifier {
@@ -243,14 +223,12 @@ pub struct TriggerIdentifier {
     #[prost(uint64, tag="2")]
     pub revision: u64,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Organization {
     #[prost(string, tag="1")]
     pub name: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Domain {
@@ -259,7 +237,6 @@ pub struct Domain {
     #[prost(message, optional, tag="2")]
     pub organization: ::core::option::Option<Organization>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Project {
@@ -268,7 +245,6 @@ pub struct Project {
     #[prost(message, optional, tag="2")]
     pub domain: ::core::option::Option<Domain>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Workflow {
@@ -277,7 +253,6 @@ pub struct Workflow {
     #[prost(message, optional, tag="2")]
     pub project: ::core::option::Option<Project>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LaunchPlan {
@@ -286,7 +261,6 @@ pub struct LaunchPlan {
     #[prost(message, optional, tag="2")]
     pub project: ::core::option::Option<Project>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Resource {
@@ -295,7 +269,6 @@ pub struct Resource {
 }
 /// Nested message and enum types in `Resource`.
 pub mod resource {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Resource {
@@ -314,7 +287,6 @@ pub mod resource {
     }
 }
 /// Defines a set of allowed actions on a specific authorization resource.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Permission {
@@ -323,7 +295,6 @@ pub struct Permission {
     #[prost(enumeration="Action", repeated, tag="2")]
     pub actions: ::prost::alloc::vec::Vec<i32>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum Action {
@@ -412,7 +383,6 @@ impl Action {
     }
 }
 /// A policy is a collection of roles bound to a resource.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Policy {
@@ -425,7 +395,6 @@ pub struct Policy {
     pub description: ::prost::alloc::string::String,
 }
 /// A policy binding represents a role (a set of actions) defined on a resource.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PolicyBinding {
@@ -435,7 +404,6 @@ pub struct PolicyBinding {
     #[prost(message, optional, tag="2")]
     pub resource: ::core::option::Option<Resource>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Role {
@@ -451,7 +419,6 @@ pub struct Role {
     #[prost(enumeration="Action", repeated, tag="5")]
     pub actions: ::prost::alloc::vec::Vec<i32>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RoleSpec {
@@ -462,7 +429,6 @@ pub struct RoleSpec {
 /// A role type is a short-hand for understanding the permissions associated with a role.
 /// Boilerplate role types include a conventional collection of permissions
 /// Custom role types include a user-defined collection of permissions
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RoleType {
@@ -529,7 +495,6 @@ impl RoleType {
     }
 }
 /// Encapsulates user profile details for a member of an organization.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct User {
@@ -543,7 +508,6 @@ pub struct User {
     #[prost(message, repeated, tag="4")]
     pub policies: ::prost::alloc::vec::Vec<Policy>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UserSpec {
@@ -562,7 +526,6 @@ pub struct UserSpec {
     #[prost(string, tag="7")]
     pub photo_url: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Application {
@@ -571,7 +534,6 @@ pub struct Application {
     #[prost(message, optional, tag="2")]
     pub spec: ::core::option::Option<AppSpec>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AppSpec {
@@ -580,7 +542,6 @@ pub struct AppSpec {
     #[prost(string, tag="2")]
     pub organization: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EnrichedIdentity {
@@ -589,7 +550,6 @@ pub struct EnrichedIdentity {
 }
 /// Nested message and enum types in `EnrichedIdentity`.
 pub mod enriched_identity {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Principal {
@@ -599,7 +559,6 @@ pub mod enriched_identity {
         Application(super::Application),
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Identity {
@@ -608,7 +567,6 @@ pub struct Identity {
 }
 /// Nested message and enum types in `Identity`.
 pub mod identity {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Principal {
@@ -620,7 +578,6 @@ pub mod identity {
 }
 /// K8sMetadata is Kubernetes metadata the server sets for a run or app; clients
 /// do not set it.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct K8sMetadata {
@@ -636,7 +593,6 @@ pub struct K8sMetadata {
 /// Condition actions: PAUSED -> {SUCCEEDED(signal)|TIMED_OUT(timeout)|ABORTED(abort)}
 /// Recovery runs: an action whose counterpart succeeded in the reference run is recorded
 /// directly as RECOVERED (terminal) without executing.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ActionPhase {
@@ -703,7 +659,6 @@ impl ActionPhase {
     }
 }
 /// Captures required data to reference offloaded inputs.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OffloadedInputData {
@@ -714,7 +669,6 @@ pub struct OffloadedInputData {
 }
 /// Relation is a provenance link to the single parent run this run was derived from.
 /// Set at creation, immutable thereafter.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Relation {
@@ -726,7 +680,6 @@ pub struct Relation {
     pub relation_type: i32,
 }
 /// RelationType describes how a run was derived from the parent run it relates to.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum RelationType {
@@ -773,7 +726,6 @@ impl RelationType {
     }
 }
 /// Metadata associated with a cache operation.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CacheMetadata {
@@ -782,7 +734,6 @@ pub struct CacheMetadata {
     pub source_action_attempt: ::core::option::Option<ActionAttemptIdentifier>,
 }
 /// Runtime information. This is loosely defined to allow for extensibility.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RuntimeMetadata {
@@ -799,7 +750,6 @@ pub struct RuntimeMetadata {
 }
 /// Nested message and enum types in `RuntimeMetadata`.
 pub mod runtime_metadata {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum RuntimeType {
@@ -831,7 +781,6 @@ pub mod runtime_metadata {
     }
 }
 /// Specifies sort ordering in a list request.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Sort {
@@ -846,7 +795,6 @@ pub struct Sort {
 }
 /// Nested message and enum types in `Sort`.
 pub mod sort {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Direction {
@@ -875,7 +823,6 @@ pub mod sort {
         }
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListRequest {
@@ -908,7 +855,6 @@ pub struct ListRequest {
     #[prost(message, repeated, tag="6")]
     pub sort_by_fields: ::prost::alloc::vec::Vec<Sort>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Filter {
@@ -923,7 +869,6 @@ pub struct Filter {
 }
 /// Nested message and enum types in `Filter`.
 pub mod filter {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Function {
@@ -994,7 +939,6 @@ pub mod filter {
     }
 }
 /// The source of an attribute. We may have other sources in the future.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum AttributesSource {

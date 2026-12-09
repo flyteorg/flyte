@@ -3,7 +3,6 @@
 /// Represents a subset of runtime task execution metadata that are relevant to external plugins.
 ///
 /// ID of the task execution
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskExecutionMetadata {
@@ -42,7 +41,6 @@ pub struct TaskExecutionMetadata {
     pub identity: ::core::option::Option<super::core::Identity>,
 }
 /// Represents a request structure to create task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateTaskRequest {
@@ -67,7 +65,6 @@ pub struct CreateTaskRequest {
     pub connection: ::core::option::Option<super::core::Connection>,
 }
 /// Represents a create response structure.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateTaskResponse {
@@ -75,7 +72,6 @@ pub struct CreateTaskResponse {
     #[prost(bytes="vec", tag="1")]
     pub resource_meta: ::prost::alloc::vec::Vec<u8>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateRequestHeader {
@@ -98,7 +94,6 @@ pub struct CreateRequestHeader {
     pub connection: ::core::option::Option<super::core::Connection>,
 }
 /// A message used to fetch a job resource from flyte connector server.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskRequest {
@@ -118,14 +113,12 @@ pub struct GetTaskRequest {
     pub connection: ::core::option::Option<super::core::Connection>,
 }
 /// Response to get an individual task resource.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskResponse {
     #[prost(message, optional, tag="1")]
     pub resource: ::core::option::Option<Resource>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Resource {
@@ -148,7 +141,6 @@ pub struct Resource {
     pub custom_info: ::core::option::Option<super::super::google::protobuf::Struct>,
 }
 /// A message used to delete a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteTaskRequest {
@@ -165,13 +157,11 @@ pub struct DeleteTaskRequest {
     pub connection: ::core::option::Option<super::core::Connection>,
 }
 /// Response to delete a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct DeleteTaskResponse {
 }
 /// A message containing the connector metadata.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Connector {
@@ -182,7 +172,6 @@ pub struct Connector {
     #[prost(message, repeated, tag="4")]
     pub supported_task_categories: ::prost::alloc::vec::Vec<TaskCategory>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskCategory {
@@ -194,7 +183,6 @@ pub struct TaskCategory {
     pub version: i32,
 }
 /// A request to get an connector.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetConnectorRequest {
@@ -203,7 +191,6 @@ pub struct GetConnectorRequest {
     pub name: ::prost::alloc::string::String,
 }
 /// A response containing an connector.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetConnectorResponse {
@@ -211,13 +198,11 @@ pub struct GetConnectorResponse {
     pub connector: ::core::option::Option<Connector>,
 }
 /// A request to list all connectors.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct ListConnectorsRequest {
 }
 /// A response containing a list of connectors.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListConnectorsResponse {
@@ -225,7 +210,6 @@ pub struct ListConnectorsResponse {
     pub connectors: ::prost::alloc::vec::Vec<Connector>,
 }
 /// A request to get the metrics from a task execution.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskMetricsRequest {
@@ -250,7 +234,6 @@ pub struct GetTaskMetricsRequest {
     pub task_category: ::core::option::Option<TaskCategory>,
 }
 /// A response containing a list of metrics for a task execution.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskMetricsResponse {
@@ -259,7 +242,6 @@ pub struct GetTaskMetricsResponse {
     pub results: ::prost::alloc::vec::Vec<super::core::ExecutionMetricResult>,
 }
 /// A request to get the log from a task execution.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskLogsRequest {
@@ -277,7 +259,6 @@ pub struct GetTaskLogsRequest {
     #[prost(message, optional, tag="5")]
     pub task_category: ::core::option::Option<TaskCategory>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskLogsResponseHeader {
@@ -286,7 +267,6 @@ pub struct GetTaskLogsResponseHeader {
     #[prost(string, tag="1")]
     pub token: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskLogsResponseBody {
@@ -303,7 +283,6 @@ pub struct GetTaskLogsResponseBody {
     pub lines: ::prost::alloc::vec::Vec<super::logs::dataplane::LogLine>,
 }
 /// A response containing the logs for a task execution.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskLogsResponse {
@@ -312,7 +291,6 @@ pub struct GetTaskLogsResponse {
 }
 /// Nested message and enum types in `GetTaskLogsResponse`.
 pub mod get_task_logs_response {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Part {

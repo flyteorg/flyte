@@ -3,7 +3,6 @@
 /// ProjectDataArea names the project/domain's own data area: the same place
 /// CreateUploadLocation writes to. A marker message rather than a bare bool so
 /// it can grow a field without a breaking change.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct ProjectDataArea {
@@ -41,7 +40,6 @@ pub struct ProjectDataArea {
 /// whole run: an action's inputs are earlier actions' outputs, and an action
 /// writes its children's inputs, under names it picks as it submits them. With
 /// READ, action_name narrows the metadata prefix to that action's.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct MetadataStore {
@@ -70,7 +68,6 @@ pub struct MetadataStore {
 /// A locator would be the tempting field and is the wrong one: it is a path the
 /// caller supplies, and a Volume's chunks do not live under the volume's own
 /// path, so a locator "inside the scope" can still name chunks outside it.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct VolumeData {
@@ -79,7 +76,6 @@ pub struct VolumeData {
 }
 /// Nested message and enum types in `VolumeData`.
 pub mod volume_data {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Identity {
@@ -91,7 +87,6 @@ pub mod volume_data {
 }
 /// ActionOutput names the Volume a task execution returned. project/domain come
 /// from the request's scope.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionOutput {
@@ -107,7 +102,6 @@ pub struct ActionOutput {
     pub output_name: ::prost::alloc::string::String,
 }
 /// ArtifactVersion names a Volume published to the artifact registry.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ArtifactVersion {
@@ -129,7 +123,6 @@ pub struct ArtifactVersion {
 ///
 /// Servers validate requests with protovalidate: the CEL rules here are not
 /// checked by the generated Validate() methods.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetStorageCredentialsRequest {
@@ -158,7 +151,6 @@ pub struct GetStorageCredentialsRequest {
 /// Nested message and enum types in `GetStorageCredentialsRequest`.
 pub mod get_storage_credentials_request {
     /// Where authorization is answered. Exactly one.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Target {
@@ -170,7 +162,6 @@ pub mod get_storage_credentials_request {
         Organization(super::super::common::OrgIdentifier),
     }
     /// Which resource.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Resource {
@@ -186,7 +177,6 @@ pub mod get_storage_credentials_request {
 /// spans: a run whose metadata and raw data are in different buckets, a
 /// Volume's chunk family and its metadata, a deployment with a store per
 /// project. Each grant has its own credentials.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetStorageCredentialsResponse {
@@ -195,7 +185,6 @@ pub struct GetStorageCredentialsResponse {
 }
 /// StorageGrant is credentials for one location. Only the credentials are
 /// secret.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StorageGrant {
@@ -236,7 +225,6 @@ pub struct StorageGrant {
 pub mod storage_grant {
     /// The credentials, by kind. A client that cannot use the kind it gets must
     /// fail rather than guess.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Credentials {
@@ -257,7 +245,6 @@ pub mod storage_grant {
     }
 }
 /// AwsCredentials is an AWS SigV4 credential.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AwsCredentials {
@@ -270,7 +257,6 @@ pub struct AwsCredentials {
     pub session_token: ::prost::alloc::string::String,
 }
 /// GcpAccessToken is an OAuth2 access token for Google Cloud Storage.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GcpAccessToken {
@@ -278,7 +264,6 @@ pub struct GcpAccessToken {
     pub token: ::prost::alloc::string::String,
 }
 /// AzureSas is an Azure Storage SAS query string.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AzureSas {
@@ -286,7 +271,6 @@ pub struct AzureSas {
     pub query: ::prost::alloc::string::String,
 }
 /// AzureAccessToken is a Microsoft Entra ID access token for Azure Storage.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AzureAccessToken {
@@ -295,7 +279,6 @@ pub struct AzureAccessToken {
 }
 /// GetRegistryCredentialsRequest asks for a docker login for a registry the
 /// organization owns.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetRegistryCredentialsRequest {
@@ -316,7 +299,6 @@ pub struct GetRegistryCredentialsRequest {
 /// Artifact Registry, Amazon ECR or Azure Container Registry), reached with an
 /// identity the organization's registry trusts, so that a client can pull, or
 /// push, with no long-lived registry secret.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ImageRegistry {
@@ -332,7 +314,6 @@ pub struct ImageRegistry {
     pub repository: ::prost::alloc::string::String,
 }
 /// GetRegistryCredentialsResponse carries a docker login.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetRegistryCredentialsResponse {
@@ -346,7 +327,6 @@ pub struct GetRegistryCredentialsResponse {
 /// login carries permissions outside the registry: a server that cannot issue
 /// such a login refuses rather than issuing a broader one (an organization can
 /// configure a separate pull-only identity to avoid the refusal).
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RegistryLogin {
@@ -363,7 +343,6 @@ pub struct RegistryLogin {
 /// The generated path follows one of these patterns:
 ///    - project/domain/(deterministic hash of content_md5)/filename (if filename is present); OR
 ///    - project/domain/filename_root/filename (if filename_root and filename are present).
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateUploadLocationRequest {
@@ -416,7 +395,6 @@ pub struct CreateUploadLocationRequest {
     pub queue: ::prost::alloc::string::String,
 }
 /// CreateUploadLocationResponse specifies the response for the CreateUploadLocation API.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateUploadLocationResponse {
@@ -433,7 +411,6 @@ pub struct CreateUploadLocationResponse {
     #[prost(map="string, string", tag="4")]
     pub headers: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UploadInputsRequest {
@@ -468,7 +445,6 @@ pub struct UploadInputsRequest {
 }
 /// Nested message and enum types in `UploadInputsRequest`.
 pub mod upload_inputs_request {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Id {
@@ -481,7 +457,6 @@ pub mod upload_inputs_request {
     }
     /// The task these inputs are used for.
     /// This is used to determine which inputs can be excluded from the hash used for cache key computation in a subsequent CreateRun call.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Task {
@@ -496,7 +471,6 @@ pub mod upload_inputs_request {
         TriggerName(super::super::common::TriggerName),
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UploadInputsResponse {
@@ -504,7 +478,6 @@ pub struct UploadInputsResponse {
     pub offloaded_input_data: ::core::option::Option<super::common::OffloadedInputData>,
 }
 /// PreSignedURLs contains a list of signed URLs for downloading artifacts.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PreSignedUrLs {
@@ -516,7 +489,6 @@ pub struct PreSignedUrLs {
     pub expires_at: ::core::option::Option<super::super::google::protobuf::Timestamp>,
 }
 /// CreateDownloadLinkRequest specifies the request for the CreateDownloadLink API.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateDownloadLinkRequest {
@@ -536,7 +508,6 @@ pub struct CreateDownloadLinkRequest {
 /// Nested message and enum types in `CreateDownloadLinkRequest`.
 pub mod create_download_link_request {
     /// Source identifies the action attempt whose artifact is to be downloaded.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Source {
@@ -550,7 +521,6 @@ pub mod create_download_link_request {
     }
 }
 /// CreateDownloadLinkResponse specifies the response for the CreateDownloadLink API.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateDownloadLinkResponse {
@@ -559,7 +529,6 @@ pub struct CreateDownloadLinkResponse {
     pub pre_signed_urls: ::core::option::Option<PreSignedUrLs>,
 }
 /// Request message for querying action data.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetActionDataRequest {
@@ -575,7 +544,6 @@ pub struct GetActionDataRequest {
     pub run_source: i32,
 }
 /// Response message for querying action data.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetActionDataResponse {
@@ -595,7 +563,6 @@ pub struct GetActionDataResponse {
     pub outputs_uri: ::prost::alloc::string::String,
 }
 /// Request message for tailing logs.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TailLogsRequest {
@@ -616,7 +583,6 @@ pub struct TailLogsRequest {
 /// Nested message and enum types in `TailLogsRequest`.
 pub mod tail_logs_request {
     /// Selects which pod(s) to tail. If unset, defaults to primary_pod.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum PodSelector {
@@ -632,7 +598,6 @@ pub mod tail_logs_request {
     }
 }
 /// Reponse message for tailing logs.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TailLogsResponse {
@@ -643,7 +608,6 @@ pub struct TailLogsResponse {
 /// Nested message and enum types in `TailLogsResponse`.
 pub mod tail_logs_response {
     /// A batch of logs.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Logs {
@@ -656,7 +620,6 @@ pub mod tail_logs_response {
     }
 }
 /// ArtifactType defines the type of artifact to be downloaded.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum ArtifactType {
@@ -692,7 +655,6 @@ impl ArtifactType {
 /// each access implies are decided by the server: a request that could name its
 /// own actions (or carry its own policy) would be a request that could ask for
 /// more than its resource.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum CredentialAccess {

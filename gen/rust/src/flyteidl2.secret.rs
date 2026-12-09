@@ -3,7 +3,6 @@
 /// SecretSpec contains information used for creating/updating the secret.
 /// Mainly it contains the value of the secret
 /// In future we could add meta info like tags, rotation config, whether stored secret has any binary format etc for storage/retrieval.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SecretSpec {
@@ -15,7 +14,6 @@ pub struct SecretSpec {
 }
 /// Nested message and enum types in `SecretSpec`.
 pub mod secret_spec {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Value {
@@ -29,7 +27,6 @@ pub mod secret_spec {
 /// Name and scope combination are used for defining the format for storage and retrieval of the secret
 /// For eg : for org scope secrets
 /// storage format org:<org-name>:name:secret-name
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SecretIdentifier {
@@ -46,7 +43,6 @@ pub struct SecretIdentifier {
     pub project: ::prost::alloc::string::String,
 }
 /// SecretMetadata contain meta info about the secret
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SecretMetadata {
@@ -62,7 +58,6 @@ pub struct SecretMetadata {
     pub r#type: i32,
 }
 /// SecretStatus contains the status of the secret across all the clusters
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SecretStatus {
@@ -74,7 +69,6 @@ pub struct SecretStatus {
     pub cluster_status: ::prost::alloc::vec::Vec<ClusterSecretStatus>,
 }
 /// ClusterSecretStatus contains the status of the secret in a cluster
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClusterSecretStatus {
@@ -87,7 +81,6 @@ pub struct ClusterSecretStatus {
 /// Secret is the returned object for Get and List calls which returns the identifier of the secret along with
 /// meta information in future about the creation data, update date, tags etc
 /// This doesn't contain the value of the secret
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Secret {
@@ -96,7 +89,6 @@ pub struct Secret {
     #[prost(message, optional, tag="2")]
     pub secret_metadata: ::core::option::Option<SecretMetadata>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum SecretType {
@@ -125,7 +117,6 @@ impl SecretType {
         }
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum OverallStatus {
@@ -161,7 +152,6 @@ impl OverallStatus {
         }
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum SecretPresenceStatus {
@@ -194,7 +184,6 @@ impl SecretPresenceStatus {
     }
 }
 /// CreateSecretProxyRequest contains the spec and identifier used for secret creation
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CreateSecretRequest {
@@ -204,13 +193,11 @@ pub struct CreateSecretRequest {
     pub secret_spec: ::core::option::Option<SecretSpec>,
 }
 /// CreateSecretResponse
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct CreateSecretResponse {
 }
 /// UpdateSecretProxyRequest contains the spec and identifier used for secret updation
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct UpdateSecretRequest {
@@ -220,13 +207,11 @@ pub struct UpdateSecretRequest {
     pub secret_spec: ::core::option::Option<SecretSpec>,
 }
 /// UpdateSecretResponse returns an empty response if the secret is successfully updated
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct UpdateSecretResponse {
 }
 /// GetSecretRequest contains the identifier used for looking up the secret
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSecretRequest {
@@ -238,7 +223,6 @@ pub struct GetSecretRequest {
     pub include_system_secrets: bool,
 }
 /// GetSecretProxyResponse returns the looked up secret from the secret service
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetSecretResponse {
@@ -246,7 +230,6 @@ pub struct GetSecretResponse {
     pub secret: ::core::option::Option<Secret>,
 }
 /// DeleteSecretRequest contains the identifier used for looking up the secret for deletion
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeleteSecretRequest {
@@ -259,7 +242,6 @@ pub struct DeleteSecretRequest {
     pub include_system_secrets: bool,
 }
 /// DeleteSecretResponse is an empty response right now on successfully deleting the secret.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct DeleteSecretResponse {
@@ -267,7 +249,6 @@ pub struct DeleteSecretResponse {
 /// ListSecretsRequest is used for listing all the secrets accessible to the user at the passed in scope.
 /// With org scope, user is given all secrets at org, domain, project-domain level etc
 /// And returns paginated results
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListSecretsRequest {
@@ -298,7 +279,6 @@ pub struct ListSecretsRequest {
     pub include_system_secrets: bool,
 }
 /// ListSecretsResponse returns paginated results of the accessible secrets at the scope defined in the request.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListSecretsResponse {

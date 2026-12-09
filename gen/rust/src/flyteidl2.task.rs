@@ -3,7 +3,6 @@
 /// Label values to be applied to an execution resource.
 /// In the future a mode (e.g. OVERRIDE, APPEND, etc) can be defined
 /// to specify how to merge labels defined at registration and execution time.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Labels {
@@ -14,7 +13,6 @@ pub struct Labels {
 /// Annotation values to be applied to an execution resource.
 /// In the future a mode (e.g. OVERRIDE, APPEND, etc) can be defined
 /// to specify how to merge annotations defined at registration and execution time.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Annotations {
@@ -25,7 +23,6 @@ pub struct Annotations {
 /// Environment variable values to be applied to an execution resource.
 /// In the future a mode (e.g. OVERRIDE, APPEND, etc) can be defined
 /// to specify how to merge environment variables defined at registration and execution time.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Envs {
@@ -33,7 +30,6 @@ pub struct Envs {
     #[prost(message, repeated, tag="1")]
     pub values: ::prost::alloc::vec::Vec<super::core::KeyValuePair>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RawDataStorage {
@@ -43,7 +39,6 @@ pub struct RawDataStorage {
     pub raw_data_prefix: ::prost::alloc::string::String,
 }
 /// CacheConfig contains configurations that influence the behavior of cache reads and writes
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct CacheConfig {
@@ -60,7 +55,6 @@ pub struct CacheConfig {
 /// recovered is RunSpec.relation.related_to; this message intentionally carries no
 /// run reference of its own. It is the extension point for future recovery
 /// parameters.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Recover {
@@ -79,7 +73,6 @@ pub struct Recover {
     #[prost(bool, tag="4")]
     pub fork: bool,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RunSpec {
@@ -176,7 +169,6 @@ pub struct RunSpec {
 /// Nested message and enum types in `RunSpec`.
 pub mod run_spec {
     /// Optionally, you can send a notification when your run completes.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum NotificationSettings {
@@ -190,7 +182,6 @@ pub mod run_spec {
 }
 /// DefaultSettings holds run-scoped defaults applied to tasks in a run. Each field
 /// only fills in a value the task leaves unset; a task's own choice always wins.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DefaultSettings {
@@ -206,7 +197,6 @@ pub struct DefaultSettings {
 /// Resolved task_resource settings for a run: what a task pod gets when its template is silent, and the ceiling
 /// either way. Deliberately not a flyteidl2.core.Resources: max is a ceiling on both a task's requests and its
 /// limits, not a Kubernetes limit.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskResourceDefaults {
@@ -223,14 +213,12 @@ pub struct TaskResourceDefaults {
     #[prost(message, optional, tag="3")]
     pub default_accelerator: ::core::option::Option<super::core::GpuAccelerator>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InlineRuleList {
     #[prost(message, repeated, tag="1")]
     pub rules: ::prost::alloc::vec::Vec<InlineRule>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InlineRule {
@@ -241,7 +229,6 @@ pub struct InlineRule {
 }
 /// Nested message and enum types in `InlineRule`.
 pub mod inline_rule {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Delivery {
@@ -254,7 +241,6 @@ pub mod inline_rule {
         DeliveryTemplate(super::super::notification::DeliveryConfigTemplate),
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum CacheLookupScope {
@@ -294,7 +280,6 @@ impl CacheLookupScope {
 }
 /// TaskSpecSource records how a run's task spec was provided at creation time, so
 /// the rerun UI can send a TaskId (deployed) rather than the full inline spec.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TaskSpecSource {
@@ -327,7 +312,6 @@ impl TaskSpecSource {
         }
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NamedParameter {
@@ -337,7 +321,6 @@ pub struct NamedParameter {
     pub parameter: ::core::option::Option<super::core::Parameter>,
 }
 /// Option for schedules run at a certain frequency e.g. every 2 minutes.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct FixedRate {
@@ -352,7 +335,6 @@ pub struct FixedRate {
     #[prost(message, optional, tag="3")]
     pub start_time: ::core::option::Option<super::super::google::protobuf::Timestamp>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Cron {
@@ -365,7 +347,6 @@ pub struct Cron {
     pub timezone: ::prost::alloc::string::String,
 }
 /// Defines complete set of information required to trigger an execution on a schedule.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Schedule {
@@ -377,7 +358,6 @@ pub struct Schedule {
 }
 /// Nested message and enum types in `Schedule`.
 pub mod schedule {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Expression {
@@ -390,7 +370,6 @@ pub mod schedule {
     }
 }
 /// Fires a run when a new version of the named artifact is created.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ArtifactTrigger {
@@ -424,7 +403,6 @@ pub struct ArtifactTrigger {
     #[prost(string, tag="7")]
     pub domain: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TriggerAutomationSpec {
@@ -436,7 +414,6 @@ pub struct TriggerAutomationSpec {
 }
 /// Nested message and enum types in `TriggerAutomationSpec`.
 pub mod trigger_automation_spec {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Automation {
@@ -447,7 +424,6 @@ pub mod trigger_automation_spec {
     }
 }
 /// Named literal value.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NamedLiteral {
@@ -459,7 +435,6 @@ pub struct NamedLiteral {
     pub value: ::core::option::Option<super::core::Literal>,
 }
 /// Output references.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OutputReferences {
@@ -471,7 +446,6 @@ pub struct OutputReferences {
     pub report_uri: ::prost::alloc::string::String,
 }
 /// Input payload for an action.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Inputs {
@@ -496,7 +470,6 @@ pub struct Inputs {
 /// action, and runs that action from its replacement code bundle, if any. The
 /// client also lists every overridden action and its ancestors in
 /// Recover.force_rerun_actions, so none of them is recovered.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionOverridesData {
@@ -520,7 +493,6 @@ pub struct ActionOverridesData {
 }
 /// ActionCodeBundle is a code bundle archive (.tar.gz) in the data plane that one
 /// action of a fork runs in place of its parent's.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ActionCodeBundle {
@@ -535,7 +507,6 @@ pub struct ActionCodeBundle {
 /// Declares that a named output of the producing action is a new artifact
 /// version. The output's literal (in Outputs.literals) is the artifact's value;
 /// org/project/domain come from the producing action's scope at registration.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ProducedArtifact {
@@ -578,7 +549,6 @@ pub struct ProducedArtifact {
     pub time_partition: ::core::option::Option<super::core::TimePartition>,
 }
 /// Output payload for an action.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Outputs {
@@ -593,7 +563,6 @@ pub struct Outputs {
     pub produced_artifacts: ::prost::alloc::vec::Vec<ProducedArtifact>,
 }
 /// Represents a frequency at which to run a schedule.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum FixedRateUnit {
@@ -626,7 +595,6 @@ impl FixedRateUnit {
         }
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TriggerAutomationSpecType {
@@ -660,7 +628,6 @@ impl TriggerAutomationSpecType {
     }
 }
 /// Environment for a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Environment {
@@ -672,7 +639,6 @@ pub struct Environment {
     pub description: ::prost::alloc::string::String,
 }
 /// Name of a task. It may have multiple versions deployed.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskName {
@@ -690,7 +656,6 @@ pub struct TaskName {
     pub name: ::prost::alloc::string::String,
 }
 /// TaskIdentifier is the unique identifier for a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskIdentifier {
@@ -710,7 +675,6 @@ pub struct TaskIdentifier {
     #[prost(string, tag="5")]
     pub version: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskTriggersSummary {
@@ -719,7 +683,6 @@ pub struct TaskTriggersSummary {
 }
 /// Nested message and enum types in `TaskTriggersSummary`.
 pub mod task_triggers_summary {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct TriggerDetails {
@@ -730,7 +693,6 @@ pub mod task_triggers_summary {
         #[prost(message, optional, tag="3")]
         pub automation_spec: ::core::option::Option<super::TriggerAutomationSpec>,
     }
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct TriggerStats {
@@ -739,7 +701,6 @@ pub mod task_triggers_summary {
         #[prost(uint32, tag="2")]
         pub active: u32,
     }
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Summary {
@@ -751,7 +712,6 @@ pub mod task_triggers_summary {
 }
 /// LatestRunSummary contains minimal information about the most recent run of a task.
 /// This is a lightweight summary that avoids circular dependencies with workflow package.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct LatestRunSummary {
@@ -769,7 +729,6 @@ pub struct LatestRunSummary {
     pub root_task_name: ::prost::alloc::string::String,
 }
 /// TaskMetadata is static, lightweight metadata about a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskMetadata {
@@ -792,7 +751,6 @@ pub struct TaskMetadata {
     #[prost(string, tag="6")]
     pub short_description: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskSummary {
@@ -801,7 +759,6 @@ pub struct TaskSummary {
     pub latest_run: ::core::option::Option<LatestRunSummary>,
 }
 /// Lightweight representation of a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Task {
@@ -816,14 +773,12 @@ pub struct Task {
     pub task_summary: ::core::option::Option<TaskSummary>,
 }
 /// Link to source code used to define this entity
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SourceCode {
     #[prost(string, tag="1")]
     pub link: ::prost::alloc::string::String,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DocumentationEntity {
@@ -838,7 +793,6 @@ pub struct DocumentationEntity {
     pub source_code: ::core::option::Option<SourceCode>,
 }
 /// Specification for a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskSpec {
@@ -869,7 +823,6 @@ pub struct TaskSpec {
     pub cluster_pool: ::prost::alloc::string::String,
 }
 /// Specification for a trace action.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TraceSpec {
@@ -878,7 +831,6 @@ pub struct TraceSpec {
     pub interface: ::core::option::Option<super::core::TypedInterface>,
 }
 /// Detailed information about a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskDetails {
@@ -893,7 +845,6 @@ pub struct TaskDetails {
     pub spec: ::core::option::Option<TaskSpec>,
 }
 /// Contains details about a single trigger attached to a task. Should only be used in DeployTask endpoint.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskTrigger {
@@ -908,7 +859,6 @@ pub struct TaskTrigger {
 /// TaskTriggerSpec this is a copy of TriggerSpec without mandatory 'task_version' field.
 /// This is supposed to be used only in DeployTask endpoint where 'task_version' is already provided in task_id.
 /// Set the optional 'task_version' to pin the trigger to a specific version of the task instead.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskTriggerSpec {
@@ -937,7 +887,6 @@ pub struct TaskTriggerSpec {
 pub mod task_trigger_spec {
     /// Inputs for the triggered task. Inline literals are set by older SDKs; newer SDKs (>= 2.3.6)
     /// offload the inputs via UploadInputs at registration and set offloaded_input_data instead.
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum InputWrapper {
@@ -952,7 +901,6 @@ pub mod task_trigger_spec {
     }
 }
 /// Request message for deploying a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DeployTaskRequest {
@@ -972,13 +920,11 @@ pub struct DeployTaskRequest {
     pub queue: ::prost::alloc::string::String,
 }
 /// Response message for deploying a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct DeployTaskResponse {
 }
 /// Request message for getting detailed information about a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskDetailsRequest {
@@ -987,7 +933,6 @@ pub struct GetTaskDetailsRequest {
     pub task_id: ::core::option::Option<TaskIdentifier>,
 }
 /// Response message for deploying a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GetTaskDetailsResponse {
@@ -995,7 +940,6 @@ pub struct GetTaskDetailsResponse {
     #[prost(message, optional, tag="1")]
     pub details: ::core::option::Option<TaskDetails>,
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListTasksRequest {
@@ -1010,7 +954,6 @@ pub struct ListTasksRequest {
 }
 /// Nested message and enum types in `ListTasksRequest`.
 pub mod list_tasks_request {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct KnownFilter {
@@ -1019,7 +962,6 @@ pub mod list_tasks_request {
     }
     /// Nested message and enum types in `KnownFilter`.
     pub mod known_filter {
-        #[pyo3::pyclass(dict, get_all, set_all)]
         #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
         pub enum FilterBy {
@@ -1031,7 +973,6 @@ pub mod list_tasks_request {
             IsEntrypoint(bool),
         }
     }
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum ScopeBy {
@@ -1043,7 +984,6 @@ pub mod list_tasks_request {
         ProjectId(super::super::common::ProjectIdentifier),
     }
 }
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListTasksResponse {
@@ -1058,7 +998,6 @@ pub struct ListTasksResponse {
 }
 /// Nested message and enum types in `ListTasksResponse`.
 pub mod list_tasks_response {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
     pub struct ListTasksMetadata {
@@ -1071,7 +1010,6 @@ pub mod list_tasks_response {
     }
 }
 /// Request message for listing versions for a task.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListVersionsRequest {
@@ -1083,7 +1021,6 @@ pub struct ListVersionsRequest {
     pub task_name: ::core::option::Option<TaskName>,
 }
 /// Response message for listing versions.
-#[pyo3::pyclass(dict, get_all, set_all)]
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListVersionsResponse {
@@ -1096,7 +1033,6 @@ pub struct ListVersionsResponse {
 }
 /// Nested message and enum types in `ListVersionsResponse`.
 pub mod list_versions_response {
-    #[pyo3::pyclass(dict, get_all, set_all)]
     #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct VersionResponse {
