@@ -1501,6 +1501,8 @@ func (m *TaskSpec) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for ClusterPool
+
 	if len(errors) > 0 {
 		return TaskSpecMultiError(errors)
 	}

@@ -33,7 +33,7 @@ flyte/
 ## Prerequisites
 
 - [Buf CLI](https://buf.build/docs/installation) - Protocol buffer tooling
-- Go 1.27.3 or later
+- Go 1.27.4 or later
 - Node.js/npm (for TypeScript generation)
 - Python 3.9+ with `uv` package manager (for Python generation)
 - Rust toolchain (for Rust generation)
@@ -134,7 +134,7 @@ make help
 
 ## Versioning and Releases
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed release instructions.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for detailed release instructions.
 
 ## Generated Code
 
@@ -152,7 +152,7 @@ The `gen/` directory contains auto-generated code and should not be manually edi
 
 ### Go Module Issues
 - Run `make go-tidy` to clean up dependencies
-- Ensure you're using Go 1.27.3 or later
+- Ensure you're using Go 1.27.4 or later
 
 ### Python Generation Issues
 - Ensure `uv` is installed: `pip install uv`
@@ -164,4 +164,4 @@ The `gen/` directory contains auto-generated code and should not be manually edi
 
 ## Contributing
 
-We welcome contributions to Flyte 2! Please follow the guide [here](CONTRIBUTING.md).
+We welcome contributions to Flyte 2! Please follow the guide [here](../CONTRIBUTING.md).

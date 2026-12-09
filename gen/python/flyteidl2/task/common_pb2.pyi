@@ -73,7 +73,7 @@ class Schedule(_message.Message):
     def __init__(self, rate: _Optional[_Union[FixedRate, _Mapping]] = ..., cron_expression: _Optional[str] = ..., cron: _Optional[_Union[Cron, _Mapping]] = ..., kickoff_time_input_arg: _Optional[str] = ...) -> None: ...
 
 class ArtifactTrigger(_message.Message):
-    __slots__ = ["artifact_name", "version", "input_arg", "partitions", "partition_input_args"]
+    __slots__ = ["artifact_name", "version", "input_arg", "partitions", "partition_input_args", "project", "domain"]
     class PartitionsEntry(_message.Message):
         __slots__ = ["key", "value"]
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -93,12 +93,16 @@ class ArtifactTrigger(_message.Message):
     INPUT_ARG_FIELD_NUMBER: _ClassVar[int]
     PARTITIONS_FIELD_NUMBER: _ClassVar[int]
     PARTITION_INPUT_ARGS_FIELD_NUMBER: _ClassVar[int]
+    PROJECT_FIELD_NUMBER: _ClassVar[int]
+    DOMAIN_FIELD_NUMBER: _ClassVar[int]
     artifact_name: str
     version: str
     input_arg: str
     partitions: _containers.ScalarMap[str, str]
     partition_input_args: _containers.ScalarMap[str, str]
-    def __init__(self, artifact_name: _Optional[str] = ..., version: _Optional[str] = ..., input_arg: _Optional[str] = ..., partitions: _Optional[_Mapping[str, str]] = ..., partition_input_args: _Optional[_Mapping[str, str]] = ...) -> None: ...
+    project: str
+    domain: str
+    def __init__(self, artifact_name: _Optional[str] = ..., version: _Optional[str] = ..., input_arg: _Optional[str] = ..., partitions: _Optional[_Mapping[str, str]] = ..., partition_input_args: _Optional[_Mapping[str, str]] = ..., project: _Optional[str] = ..., domain: _Optional[str] = ...) -> None: ...
 
 class TriggerAutomationSpec(_message.Message):
     __slots__ = ["type", "schedule", "artifact"]
@@ -133,6 +137,38 @@ class Inputs(_message.Message):
     literals: _containers.RepeatedCompositeFieldContainer[NamedLiteral]
     context: _containers.RepeatedCompositeFieldContainer[_literals_pb2.KeyValuePair]
     def __init__(self, literals: _Optional[_Iterable[_Union[NamedLiteral, _Mapping]]] = ..., context: _Optional[_Iterable[_Union[_literals_pb2.KeyValuePair, _Mapping]]] = ...) -> None: ...
+
+class ActionOverridesData(_message.Message):
+    __slots__ = ["input_uris", "code_bundles", "ancestor_actions"]
+    class InputUrisEntry(_message.Message):
+        __slots__ = ["key", "value"]
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    class CodeBundlesEntry(_message.Message):
+        __slots__ = ["key", "value"]
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: ActionCodeBundle
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[ActionCodeBundle, _Mapping]] = ...) -> None: ...
+    INPUT_URIS_FIELD_NUMBER: _ClassVar[int]
+    CODE_BUNDLES_FIELD_NUMBER: _ClassVar[int]
+    ANCESTOR_ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    input_uris: _containers.ScalarMap[str, str]
+    code_bundles: _containers.MessageMap[str, ActionCodeBundle]
+    ancestor_actions: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, input_uris: _Optional[_Mapping[str, str]] = ..., code_bundles: _Optional[_Mapping[str, ActionCodeBundle]] = ..., ancestor_actions: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class ActionCodeBundle(_message.Message):
+    __slots__ = ["tgz", "version"]
+    TGZ_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    tgz: str
+    version: str
+    def __init__(self, tgz: _Optional[str] = ..., version: _Optional[str] = ...) -> None: ...
 
 class ProducedArtifact(_message.Message):
     __slots__ = ["output", "name", "version", "info", "type", "parent_artifacts", "partitions", "time_partition"]

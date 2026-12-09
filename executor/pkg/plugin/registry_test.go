@@ -6,10 +6,17 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	toolscache "k8s.io/client-go/tools/cache"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/cache/informertest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllertest"
 
 	executorConfig "github.com/flyteorg/flyte/v2/executor/pkg/config"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
+	pluginsCoreMock "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
 	k8sPlugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
+	k8sMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
 
@@ -122,4 +129,62 @@ func TestRegistry_DefaultForTaskTypes_UnknownPluginID(t *testing.T) {
 	p, err := r.ResolvePlugin("container")
 	require.NoError(t, err)
 	assert.Equal(t, "container", p.GetID())
+}
+
+// countingInformer counts the handlers registered on it, so a test can tell how many
+// event watchers subscribed to the Event informer.
+type countingInformer struct {
+	*controllertest.FakeInformer
+	handlers int
+}
+
+func (i *countingInformer) AddEventHandler(
+	handler toolscache.ResourceEventHandler,
+) (toolscache.ResourceEventHandlerRegistration, error) {
+	i.handlers++
+	return i.FakeInformer.AddEventHandler(handler)
+}
+
+// countingCache returns the same countingInformer for every informer request.
+type countingCache struct {
+	*informertest.FakeInformers
+	informer *countingInformer
+}
+
+func (c *countingCache) GetInformer(
+	_ context.Context,
+	_ client.Object,
+	_ ...ctrlcache.InformerGetOption,
+) (ctrlcache.Informer, error) {
+	return c.informer, nil
+}
+
+// All k8s plugins share one event watcher, so only one handler subscribes to the Event informer.
+func TestRegistry_K8sPluginsShareOneEventWatcher(t *testing.T) {
+	informer := &countingInformer{FakeInformer: &controllertest.FakeInformer{}}
+	kubeClient := &pluginsCoreMock.KubeClient{}
+	kubeClient.EXPECT().GetCache().Return(&countingCache{
+		FakeInformers: &informertest.FakeInformers{},
+		informer:      informer,
+	})
+
+	reg := &mockPluginRegistry{
+		k8sPlugins: []k8sPlugin.PluginEntry{
+			{ID: "pod", RegisteredTaskTypes: []string{"python"}, Plugin: &k8sMocks.Plugin{}},
+			{ID: "dask", RegisteredTaskTypes: []string{"dask"}, Plugin: &k8sMocks.Plugin{}},
+		},
+	}
+	setupCtx := NewSetupContext(kubeClient, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
+	r := NewRegistry(setupCtx, reg)
+	require.NoError(t, r.Initialize(context.Background()))
+
+	assert.Equal(t, 1, informer.handlers)
+
+	p, err := r.ResolvePlugin("python")
+	require.NoError(t, err)
+	assert.Equal(t, "pod", p.GetID())
+
+	p, err = r.ResolvePlugin("dask")
+	require.NoError(t, err)
+	assert.Equal(t, "dask", p.GetID())
 }

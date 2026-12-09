@@ -891,6 +891,10 @@ func ApplyFlytePodConfiguration(ctx context.Context, tCtx pluginsCore.TaskExecut
 		return nil, nil, pluginserrors.Errorf(pluginserrors.BadTaskSpecification, "invalid TaskSpecification, primary container [%s] not defined", primaryContainerName)
 	}
 
+	if primaryContainer.SecurityContext == nil && config.GetK8sPluginConfig().DefaultSecurityContext != nil {
+		primaryContainer.SecurityContext = config.GetK8sPluginConfig().DefaultSecurityContext.DeepCopy()
+	}
+
 	// add copilot configuration to primaryContainer and PodSpec (if necessary)
 	var dataLoadingConfig *core.DataLoadingConfig
 	if container := taskTemplate.GetContainer(); container != nil {
@@ -915,9 +919,6 @@ func ApplyFlytePodConfiguration(ctx context.Context, tCtx pluginsCore.TaskExecut
 
 	// update primaryContainer and PodSpec with k8s plugin configuration, etc
 	UpdatePod(tCtx.TaskExecutionMetadata(), resourceRequests, podSpec)
-	if primaryContainer.SecurityContext == nil && config.GetK8sPluginConfig().DefaultSecurityContext != nil {
-		primaryContainer.SecurityContext = config.GetK8sPluginConfig().DefaultSecurityContext.DeepCopy()
-	}
 
 	// Apply device-class-specific PodTemplate (if applicable)
 	// This provides device-specific defaults while allowing task configs to override
@@ -931,6 +932,9 @@ func ApplyFlytePodConfiguration(ctx context.Context, tCtx pluginsCore.TaskExecut
 	if err != nil {
 		return nil, nil, err
 	}
+
+	inheritCoPilotSecurityContext(podSpec, primaryContainerName, config.GetK8sPluginConfig().CoPilot,
+		taskTemplate.GetInterface(), dataLoadingConfig)
 
 	// GPU accelerator
 	if IsAppleSilicon(extendedResources.GetGpuAccelerator()) {
@@ -1314,6 +1318,7 @@ func MergeBasePodSpecOntoTemplate(templatePodSpec *v1.PodSpec, basePodSpec *v1.P
 
 	mergedPodSpec.InitContainers = mergedInitContainers
 
+	dedupeVolumes(mergedPodSpec)
 	return mergedPodSpec, nil
 }
 
@@ -1367,6 +1372,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 
 	mergedPodSpec.InitContainers = mergedInitContainers
 
+	dedupeVolumes(mergedPodSpec)
 	return mergedPodSpec, nil
 }
 
@@ -1692,7 +1698,7 @@ func DemystifySuccess(status v1.PodStatus, info pluginsCore.TaskInfo) (pluginsCo
 	for _, status := range append(
 		append(status.InitContainerStatuses, status.ContainerStatuses...), status.EphemeralContainerStatuses...) {
 		if status.State.Terminated != nil && strings.Contains(status.State.Terminated.Reason, OOMKilled) {
-			return pluginsCore.PhaseInfoRetryableFailure(OOMKilled,
+			return pluginsCore.PhaseInfoResourceRetryableFailure(OOMKilled,
 				"Pod reported success despite being OOMKilled", &info), nil
 		}
 	}
@@ -1719,8 +1725,9 @@ func DeterminePrimaryContainerPhase(ctx context.Context, primaryContainerName st
 				var phaseInfo pluginsCore.PhaseInfo
 				switch {
 				case strings.Contains(s.State.Terminated.Reason, OOMKilled):
-					// OOMKilled typically results in a SIGKILL signal, but we classify it as a user error
-					phaseInfo = pluginsCore.PhaseInfoRetryableFailure(
+					// OOMKilled typically results in a SIGKILL signal, but the workload ran out of the
+					// memory it asked for: a resource failure, attributed to the user.
+					phaseInfo = pluginsCore.PhaseInfoResourceRetryableFailure(
 						s.State.Terminated.Reason, message, info)
 				case isTerminatedWithSigKill(s.State):
 					// If the primary container exited with SIGKILL, we treat it as a system-level error
@@ -1806,6 +1813,26 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		isSystemError = true
 	}
 
+	// The kubelet says why it evicted a pod, and its containers were SIGKILLed whatever the
+	// reason was. The eviction is the code; the exit codes below are only detail, and must not
+	// turn it into an interruption. A pod that used more than its limit, or more than it requested
+	// on a node that then ran short, did not fit its resources. A pod that kept within its request
+	// and was shed anyway, or that the node refused before it started, did nothing: on a node
+	// shared between tenants the pressure may not even be its owner's.
+	var isResourceError, isEviction bool
+	if terminationTarget == nil {
+		switch classifyEviction(status) {
+		case evictedOverLimit:
+			code, isEviction, isResourceError = EphemeralStorageLimitExceeded, true, true
+		case evictedOverRequest:
+			code, isEviction, isResourceError = NodePressureEviction, true, true
+		case evictedAsBystander:
+			code, isEviction, isSystemError = NodePressureEviction, true, true
+		case rejectedForNodePressure:
+			code, isEviction, isSystemError = NodePressureRejected, true, true
+		}
+	}
+
 	//
 	// Handle known container statuses
 	//
@@ -1819,10 +1846,11 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		}
 		if containerState.Terminated != nil {
 			switch {
-			case terminationTarget != nil:
-				// The controller's reason stands; the exit code below is only detail.
+			case terminationTarget != nil, isEviction:
+				// The controller's or the kubelet's reason stands; the exit code below is only detail.
 			case strings.Contains(containerState.Terminated.Reason, OOMKilled):
 				code = OOMKilled
+				isResourceError = true
 			case isTerminatedWithSigKill(containerState):
 				// in some setups, node termination sends SIGKILL to all the containers running on that node. Capturing and
 				// tagging that correctly.
@@ -1883,6 +1911,11 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		// that information exists by the time the failure reaches them. The SIGKILL and
 		// vanished-node branches above set 'Interrupted' on purpose and still report it.
 		return pluginsCore.PhaseInfoSystemRetryableFailure(code, message, &info), nil
+	}
+
+	if isResourceError {
+		logger.Warnf(ctx, "Pod failed with a resource error. Code: %s, Message: %s", code, message)
+		return pluginsCore.PhaseInfoResourceRetryableFailure(code, message, &info), nil
 	}
 
 	logger.Warnf(ctx, "Pod failed with a user error. Code: %s, Message: %s", code, message)
@@ -2050,4 +2083,40 @@ func BuildPodLogContext(pod *v1.Pod) *core.PodLogContext {
 
 func isTerminatedWithSigKill(state v1.ContainerState) bool {
 	return state.Terminated != nil && (state.Terminated.ExitCode == SIGKILL || state.Terminated.ExitCode == unsignedSIGKILL)
+}
+
+// dedupeVolumes keeps one pod volume per name, and one volume mount per mount
+// path in each container, after a merge that appends slices (mergo's
+// WithAppendSlice): a volume or mount present in both specs would otherwise be
+// listed twice, which the API server rejects. The later entry, from the spec
+// merged on top, wins, as it does for every other field the merge overrides.
+// Specs without duplicates are returned unchanged.
+func dedupeVolumes(spec *v1.PodSpec) {
+	spec.Volumes = keepLast(spec.Volumes, func(v v1.Volume) string { return v.Name })
+	for i := range spec.Containers {
+		spec.Containers[i].VolumeMounts = keepLast(spec.Containers[i].VolumeMounts, func(m v1.VolumeMount) string { return m.MountPath })
+	}
+	for i := range spec.InitContainers {
+		spec.InitContainers[i].VolumeMounts = keepLast(spec.InitContainers[i].VolumeMounts, func(m v1.VolumeMount) string { return m.MountPath })
+	}
+}
+
+// keepLast drops every element whose key appears again later in items,
+// keeping the remaining elements in order. It returns items itself when no
+// key repeats.
+func keepLast[T any](items []T, key func(T) string) []T {
+	last := make(map[string]int, len(items))
+	for i, item := range items {
+		last[key(item)] = i
+	}
+	if len(last) == len(items) {
+		return items
+	}
+	out := make([]T, 0, len(last))
+	for i, item := range items {
+		if last[key(item)] == i {
+			out = append(out, item)
+		}
+	}
+	return out
 }

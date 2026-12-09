@@ -96,7 +96,7 @@ func upsertTrigger(ctx context.Context, tx *sqlx.Tx, trigger *models.Trigger, ex
 	).StructScan(trigger)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("optimistic lock failure: trigger was modified concurrently, please fetch latest and retry")
+		return interfaces.ErrTriggerRevisionConflict
 	}
 	if err != nil {
 		return fmt.Errorf("failed to upsert trigger: %w", err)

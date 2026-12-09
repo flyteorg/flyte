@@ -6860,6 +6860,11 @@ spec:
                 description: Interruptible is the run-scoped interruptibility override
                   projected from RunSpec.
                 type: boolean
+              overwriteCache:
+                description: |-
+                  OverwriteCache is the run-scoped cache overwrite flag projected from RunSpec. A cacheable
+                  task then skips the cache lookup and reservation, runs, and replaces the cached entry.
+                type: boolean
               parentActionName:
                 description: ParentActionName is the optional name of the parent action
                 maxLength: 30
@@ -6881,6 +6886,60 @@ spec:
                   RawDataPrefix is the run-scoped raw data base projected from RunSpec.RawDataStorage.
                   Empty writes raw data under RunOutputBase.
                 type: string
+              runStartTime:
+                description: RunStartTime is the run-scoped start time in RFC3339 UTC, inherited by child tasks.
+                type: string
+              recoveredFrom:
+                description: |-
+                  RecoveredFrom marks this action as recovered from a prior run's result. It is carried on
+                  the spec rather than the status because status is a subresource that Create drops, and a
+                  single Create is what keeps the reconciler from starting the task before it is marked.
+                properties:
+                  attempts:
+                    description: Attempts the source action took.
+                    format: int32
+                    type: integer
+                  cacheStatus:
+                    description: CacheStatus is the core.CatalogCacheStatus the source
+                      action reported.
+                    format: int32
+                    type: integer
+                  output:
+                    description: |-
+                      Output is the proto-serialized core.Literal a recovered condition settled on. Conditions
+                      have no outputs file, so OutputUri is empty for them and this carries the result instead;
+                      tasks and traces leave it unset.
+                    format: byte
+                    type: string
+                  outputUri:
+                    description: |-
+                      OutputUri is where the source action's outputs live. Consumed as-is; never recomputed
+                      from this run's output base.
+                    type: string
+                  sourceRunName:
+                    description: SourceRunName is the run the result came from.
+                    maxLength: 30
+                    minLength: 1
+                    type: string
+                required:
+                - sourceRunName
+                type: object
+              recoveryContext:
+                description: |-
+                  RecoveryContext is the run-scoped input to the recovery decision, stamped on the root
+                  from RunSpec and inherited by every descendant.
+                properties:
+                  forceRerunActions:
+                    description: ForceRerunActions mirrors RunSpec.recover.force_rerun_actions.
+                    items:
+                      type: string
+                    type: array
+                  relation:
+                    description: Relation is the proto-serialized common.Relation
+                      naming the run being recovered.
+                    format: byte
+                    type: string
+                type: object
               runName:
                 description: RunName is the name of the run this action belongs to
                 maxLength: 30
@@ -6890,6 +6949,12 @@ spec:
                 description: |-
                   RunOutputBase is the base path where this action should write its output.
                   Empty for conditions; the reconciler validates presence for tasks.
+                type: string
+              serviceAccount:
+                description: |-
+                  ServiceAccount is the run-scoped Kubernetes service account projected from
+                  RunSpec.SecurityContext. Stamped onto tasks that do not set one themselves.
+                maxLength: 253
                 type: string
               shortName:
                 description: ShortName is the human-readable display name for this
@@ -6967,6 +7032,21 @@ spec:
                       precedence when set.
                     type: string
                 type: object
+              attemptInitializedAt:
+                description: |-
+                  AttemptInitializedAt is when the current user attempt was first seen initializing,
+                  unless the plugin showed that it left the queue after its deadline. It is persisted
+                  independently from ActionEvent publication so a resource that left the queue in time
+                  is not expired by a later controller or event-service outage.
+                format: date-time
+                type: string
+              attemptQueuedAt:
+                description: |-
+                  AttemptQueuedAt is when the current user attempt first entered the queued
+                  or waiting-for-resources phase. It is persisted so queued-timeout
+                  enforcement survives controller and event-service outages.
+                format: date-time
+                type: string
               attemptStartedAt:
                 description: |-
                   AttemptStartedAt is when the current user attempt first entered the Running phase.
@@ -7159,8 +7239,9 @@ spec:
                 type: integer
               timeoutAt:
                 description: |-
-                  TimeoutAt is the expired deadline that ended the current attempt: the earlier
-                  of the attempt's max runtime and the action's deadline across all attempts.
+                  TimeoutAt is the expired deadline that ended the current attempt: its queued
+                  timeout or max runtime, or the action's deadline across all attempts once that
+                  has passed.
                   While set on a non-terminal action, timeout cleanup is pending and the
                   plugin resource must not be handled or recreated.
                 format: date-time
