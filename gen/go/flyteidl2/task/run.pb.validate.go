@@ -1472,6 +1472,8 @@ func (m *TaskResourceDefaults) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for MirrorLimitsRequest
+
 	if len(errors) > 0 {
 		return TaskResourceDefaultsMultiError(errors)
 	}
