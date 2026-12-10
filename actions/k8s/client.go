@@ -3,6 +3,7 @@ package k8s
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"go.opentelemetry.io/otel/propagation"
+	rpccode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
@@ -29,6 +32,7 @@ import (
 	k8sutil "github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -74,7 +78,8 @@ type ActionsClient struct {
 	bufferSize      int
 	runClient       workflowconnect.InternalRunServiceClient
 	// recordedFilter deduplicates RecordAction calls across watch reconnects.
-	recordedFilter fastcheck.Filter
+	recordedFilter  fastcheck.Filter
+	recoveryMetrics *recoveryMetrics
 
 	// Watch management
 	mu sync.RWMutex
@@ -135,22 +140,8 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 	switch action.GetSpec().(type) {
 	case *actions.Action_Task:
 		taskAction := c.newTaskActionCR(actionID, executorv1.ActionTypeTask, isRoot)
-		// Set OwnerReference to parent so K8s cascades deletion to children.
-		if !isRoot {
-			parentTaskAction, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName)
-			if err != nil {
-				return err
-			}
-			// For child actions, inherit parent's run context
-			inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
-		} else {
-			if err := c.placeRootAction(ctx, taskAction, actionID); err != nil {
-				return err
-			}
-			// For root action, apply the RunSpec to TaskAction
-			if err := applyRunSpecToTaskAction(taskAction, runSpec); err != nil {
-				return err
-			}
+		if err := c.applyRunContext(ctx, taskAction, action, runSpec, isRoot); err != nil {
+			return err
 		}
 
 		// Build and set the ActionSpec for the executor.
@@ -159,12 +150,14 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			return fmt.Errorf("failed to set action spec: %w", err)
 		}
 		taskAction.Spec.CacheKey = extractTaskCacheKey(action)
+		taskAction.Spec.RecoveredFrom = c.resolveRecoveredFrom(ctx, taskAction, action, isRoot)
 
 		// Embed the inline TaskTemplate if present.
 		if err := embedTaskTemplate(action, taskAction); err != nil {
 			return fmt.Errorf("failed to embed task template: %w", err)
 		}
 
+		injectTraceAnnotations(ctx, taskAction)
 		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			// Surface AlreadyExists so callers can treat a re-enqueue (e.g. from
 			// a restarted parent) as already launched.
@@ -188,9 +181,11 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		}
 		taskAction := c.newTaskActionCR(actionID, executorv1.ActionTypeCondition, isRoot)
 		if !isRoot {
-			if _, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName); err != nil {
+			parentTaskAction, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName)
+			if err != nil {
 				return err
 			}
+			taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
 		} else if err := c.placeRootAction(ctx, taskAction, actionID); err != nil {
 			return err
 		}
@@ -200,6 +195,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			return fmt.Errorf("failed to set action spec: %w", err)
 		}
 		taskAction.Spec.ActionType = executorv1.ActionTypeCondition
+		taskAction.Spec.RecoveredFrom = c.resolveRecoveredFrom(ctx, taskAction, action, isRoot)
 		condBytes, err := proto.Marshal(cond)
 		if err != nil {
 			return fmt.Errorf("failed to marshal condition spec: %w", err)
@@ -209,6 +205,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		// carries the ConditionSpec and stays pending until an external signal
 		// resolves it. So no TaskTemplate or CacheKey is needed here.
 
+		injectTraceAnnotations(ctx, taskAction)
 		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				return connect.NewError(connect.CodeAlreadyExists,
@@ -233,9 +230,9 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 				Trace: action.GetTrace(),
 			},
 		}
-		_, err := c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))
-		if err != nil {
-			return err
+		if err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))); err != nil {
+			logger.Warnf(ctx, "Failed to record trace action in run service for %s: %v", actionID.GetName(), err)
+			return connect.NewError(connect.CodeOf(err), errors.New("failed to record trace action"))
 		}
 
 		// Notify SDK runtime informer
@@ -830,6 +827,22 @@ func (c *ActionsClient) notifySubscribers(ctx context.Context, update *ActionUpd
 	}
 }
 
+// checkRecordAction returns an error unless the run service accepted the action. The run
+// service reports a rejection in the response body with no transport error, so a nil error
+// alone does not mean the action was recorded.
+func checkRecordAction(resp *connect.Response[workflow.RecordActionResponse], err error) error {
+	if err != nil {
+		return err
+	}
+	if resp == nil || resp.Msg.GetStatus() == nil {
+		return connect.NewError(connect.CodeInternal, errors.New("run service returned no RecordAction status"))
+	}
+	if status := resp.Msg.GetStatus(); status.GetCode() != int32(rpccode.Code_OK) {
+		return connect.NewError(connect.Code(status.GetCode()), errors.New(status.GetMessage()))
+	}
+	return nil
+}
+
 // notifyRunService forwards a watch event to the internal run service.
 // On ADDED events it calls RecordAction to create the DB record.
 // On all events it calls UpdateActionStatus (when phase is meaningful) to update the actions table.
@@ -880,9 +893,11 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 				Task: ta,
 			}
 		}
-		if _, err := c.runClient.RecordAction(ctx, connect.NewRequest(recordReq)); err != nil {
+		err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq)))
+		if err != nil {
 			logger.Warnf(ctx, "Failed to record action in run service for %s: %v", update.ActionID.Name, err)
-		} else {
+		}
+		if err == nil || connect.CodeOf(err) == connect.CodeInvalidArgument {
 			c.recordedFilter.Add(ctx, actionKey)
 		}
 	}
@@ -906,7 +921,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 		}
 		// On terminal SUCCEEDED of a signalled condition, ship the resolved
 		// value and actor to the run-service DB.
-		if update.Phase == common.ActionPhase_ACTION_PHASE_SUCCEEDED && update.SignalValue != nil {
+		if isConditionResultPhase(update.Phase) && update.SignalValue != nil {
 			statusReq.Output = update.SignalValue
 			if taskAction.Status.SignalledBy != "" {
 				statusReq.Principal = &common.EnrichedIdentity{
@@ -948,6 +963,9 @@ func GetPhaseFromConditions(taskAction *executorv1.TaskAction) common.ActionPhas
 		switch cond.Type {
 		case string(executorv1.ConditionTypeSucceeded):
 			if cond.Status == "True" {
+				if cond.Reason == string(executorv1.ConditionReasonRecovered) {
+					return common.ActionPhase_ACTION_PHASE_RECOVERED
+				}
 				return common.ActionPhase_ACTION_PHASE_SUCCEEDED
 			}
 		case string(executorv1.ConditionTypeFailed):
@@ -1002,6 +1020,22 @@ func (c *ActionsClient) markTerminalStatusRecorded(ctx context.Context, taskActi
 		return err
 	}
 	return nil
+}
+
+// injectTraceAnnotations replaces inherited trace data with the enqueue context.
+func injectTraceAnnotations(ctx context.Context, taskAction *executorv1.TaskAction) {
+	propagator := otelutils.RPCPropagator()
+	for _, key := range propagator.Fields() {
+		delete(taskAction.Annotations, key)
+	}
+	carrier := propagation.MapCarrier{}
+	propagator.Inject(ctx, carrier)
+	if len(carrier) > 0 && taskAction.Annotations == nil {
+		taskAction.Annotations = make(map[string]string, len(carrier))
+	}
+	for key, value := range carrier {
+		taskAction.Annotations[key] = value
+	}
 }
 
 // newTaskActionCR builds the CR skeleton (name, labels) shared by all action
@@ -1269,6 +1303,11 @@ func buildTaskActionName(actionID *common.ActionIdentifier) string {
 // It uses the same path structure as the executor's ComputeActionOutputPath so that
 // the SDK can find outputs written by the executor.
 func BuildOutputUri(ctx context.Context, ta *executorv1.TaskAction) string {
+	// A recovered action wrote nothing under this run's base; its result is the source run's.
+	// RecoveredFrom carries the outputs file, this returns the directory the SDK joins onto.
+	if ta.Spec.RecoveredFrom != nil {
+		return plugin.OutputPrefixOf(ta.Spec.RecoveredFrom.OutputUri)
+	}
 	if ta.Spec.RunOutputBase == "" {
 		return ""
 	}
@@ -1311,6 +1350,46 @@ func buildActionSpec(action *actions.Action, runSpec *task.RunSpec) *workflow.Ac
 	return actionSpec
 }
 
+// applyRunContext sets the OwnerReference on the parent and applies the run context reaching
+// this action: from the RunSpec for the root, from the parent CR for everything else.
+func (c *ActionsClient) applyRunContext(
+	ctx context.Context,
+	taskAction *executorv1.TaskAction,
+	action *actions.Action,
+	runSpec *task.RunSpec,
+	isRoot bool,
+) error {
+	if isRoot {
+		if err := c.placeRootAction(ctx, taskAction, action.ActionId); err != nil {
+			return err
+		}
+		return applyRunSpecToTaskAction(taskAction, runSpec)
+	}
+	parentTaskAction, err := c.setParentOwnership(ctx, taskAction, action.ActionId.Run, *action.ParentActionName)
+	if err != nil {
+		return err
+	}
+	// child actions inherit run context from parent
+	inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
+	return nil
+}
+
+// recoveryContextFromRunSpec returns nil for any run that is not a recovery.
+func recoveryContextFromRunSpec(runSpec *task.RunSpec) (*executorv1.RecoveryContext, error) {
+	relation := runSpec.GetRelation()
+	if relation.GetRelationType() != common.RelationType_RELATION_TYPE_RECOVER {
+		return nil, nil
+	}
+	relationBytes, err := proto.Marshal(relation)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal recovery relation: %w", err)
+	}
+	return &executorv1.RecoveryContext{
+		Relation:          relationBytes,
+		ForceRerunActions: runSpec.GetRecover().GetForceRerunActions(),
+	}, nil
+}
+
 func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
@@ -1321,8 +1400,15 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.RunStartTime = ""
 		taskAction.Spec.TaskResourceDefaults = nil
 		taskAction.Spec.OverwriteCache = false
+		taskAction.Spec.RecoveryContext = nil
 		return nil
 	}
+
+	recoveryContext, err := recoveryContextFromRunSpec(runSpec)
+	if err != nil {
+		return err
+	}
+	taskAction.Spec.RecoveryContext = recoveryContext
 
 	runDefaultSettings := runSpec.GetDefaultSettings()
 	taskAction.Spec.RunStartTime = ""
@@ -1369,6 +1455,7 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	if taskAction == nil || parentTaskAction == nil {
 		return
 	}
+	taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
 	taskAction.Spec.EnvVars = cloneStringMap(parentTaskAction.Spec.EnvVars)
 	taskAction.Spec.PodTemplateName = parentTaskAction.Spec.PodTemplateName
 	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount

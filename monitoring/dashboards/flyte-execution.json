@@ -2046,6 +2046,80 @@
           "refId": "C"
         }
       ]
+    },
+    {
+      "id": 39,
+      "type": "timeseries",
+      "title": "WatchForUpdates subscriptions",
+      "description": "Open WatchForUpdates streams, watched (run, parent action) keys, and the most streams on a single key. Streams and keys are summed across actions-service replicas.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 105,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(actions_watch_subscriptions{service_name=\"actions-service\"})",
+          "legendFormat": "Open streams",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(actions_watch_parents{service_name=\"actions-service\"})",
+          "legendFormat": "Watched parents",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(actions_watch_max_subscriptions_per_parent{service_name=\"actions-service\"})",
+          "legendFormat": "Max streams on one parent",
+          "refId": "C"
+        }
+      ]
     }
   ]
 }

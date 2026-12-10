@@ -716,7 +716,7 @@ configuration:
     scheme: https
     ingressAppsPort: 0
     defaultRequestTimeout: 300s
-    maxRequestTimeout: 3600s
+    maxRequestTimeout: 600s
     namespacedNameSuffixTemplate: '{{ project }}-{{ domain }}'
     watchBufferSize: 100
     defaultServiceAccount: ""
