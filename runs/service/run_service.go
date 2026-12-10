@@ -2169,8 +2169,9 @@ func (s *RunService) convertActionToEnrichedProto(action *models.Action) *workfl
 	}
 
 	metadata := &workflow.ActionMetadata{
-		Parent: CoalesceNullString(action.ParentActionName),
-		Group:  CoalesceNullString(action.ActionGroup),
+		Parent:       CoalesceNullString(action.ParentActionName),
+		Group:        CoalesceNullString(action.ActionGroup),
+		FunctionName: action.FunctionName,
 	}
 
 	return &workflow.EnrichedAction{

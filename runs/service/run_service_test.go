@@ -986,6 +986,30 @@ func TestListRuns_Annotations(t *testing.T) {
 	assert.Equal(t, map[string]string{"example.com/branch": "feat/x"}, got.Msg.Runs[0].GetAnnotations())
 }
 
+// TestListActions_FunctionName verifies ListActions returns the function name.
+func TestListActions_FunctionName(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	actionRepo.On("ListActions", mock.Anything, mock.Anything).Return([]*models.Action{{
+		Project:      "p",
+		Domain:       "d",
+		RunName:      "run-1",
+		Name:         "a1",
+		FunctionName: "my_func",
+	}}, nil).Once()
+
+	got, err := svc.ListActions(context.Background(), connect.NewRequest(&workflow.ListActionsRequest{
+		ScopeBy: &workflow.ListActionsRequest_RunId{RunId: &common.RunIdentifier{
+			Org: "o", Project: "p", Domain: "d", Name: "run-1",
+		}},
+		Request: &common.ListRequest{Limit: 10},
+	}))
+	require.NoError(t, err)
+
+	require.Len(t, got.Msg.Actions, 1)
+	assert.Equal(t, "my_func", got.Msg.Actions[0].GetMetadata().GetFunctionName())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in
