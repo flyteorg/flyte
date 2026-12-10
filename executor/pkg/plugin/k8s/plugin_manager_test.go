@@ -164,7 +164,7 @@ func TestGetResource_DoesNotReadTaskTemplate(t *testing.T) {
 	tCtx := &pluginsCoreMock.TaskExecutionContext{}
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-	pm := NewPluginManager("test", plugin, nil)
+	pm := NewPluginManager("test", plugin, nil, nil)
 
 	o, err := pm.getResource(context.Background(), tCtx)
 	assert.NoError(t, err)
@@ -1136,7 +1136,7 @@ func TestAddObjectMetadata_ManagedLabel(t *testing.T) {
 func TestAddObjectMetadata_TaskMetadata(t *testing.T) {
 	mockPlugin := k8sMocks.NewPlugin(t)
 	mockPlugin.EXPECT().GetProperties().Return(k8s.PluginProperties{})
-	pm := NewPluginManager("test-plugin", mockPlugin, nil)
+	pm := NewPluginManager("test-plugin", mockPlugin, nil, nil)
 
 	tID := &pluginsCoreMock.TaskExecutionID{}
 	tID.EXPECT().GetGeneratedName().Return("name")
