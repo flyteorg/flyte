@@ -1828,6 +1828,7 @@ func (r *TaskActionReconciler) buildActionEvent(
 	if info != nil {
 		event.LogInfo = info.Logs
 		event.LogContext = info.LogContext
+		event.CacheMetadata = info.CacheMetadata
 	}
 	event.CacheStatus = observedCacheStatus(info)
 
