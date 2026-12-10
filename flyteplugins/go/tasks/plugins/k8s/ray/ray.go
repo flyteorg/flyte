@@ -219,10 +219,12 @@ func buildGroupPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCon
 	return podSpec, objectMeta, primaryContainerIdx, gpuAccelerator, nil
 }
 
-func buildAutoscalerOptions(options *plugins.AutoscalerOptions) *rayv1.AutoscalerOptions {
-	var autoScalerOptions *rayv1.AutoscalerOptions
+func buildAutoscalerOptions(options *plugins.AutoscalerOptions, securityContext *v1.SecurityContext) *rayv1.AutoscalerOptions {
+	if options == nil && securityContext == nil {
+		return nil
+	}
+	autoScalerOptions := &rayv1.AutoscalerOptions{SecurityContext: securityContext.DeepCopy()}
 	if options != nil {
-		autoScalerOptions = &rayv1.AutoscalerOptions{}
 		if idleTimeoutTime := options.GetIdleTimeoutSeconds(); idleTimeoutTime > 0 {
 			autoScalerOptions.IdleTimeoutSeconds = &idleTimeoutTime
 		}
@@ -270,6 +272,25 @@ func constructRayJob(ctx context.Context, taskCtx pluginsCore.TaskExecutionConte
 		return nil, err
 	}
 
+	headPrimaryContainer, found := lo.Find(headPodTemplate.Spec.Containers, func(container v1.Container) bool {
+		return container.Name == RayHeadContainerName
+	})
+	if !found {
+		return nil, flyteerr.Errorf(flyteerr.BadTaskSpecification, "Unable to get primary container from the Ray head pod")
+	}
+	if cfg.LogsSidecar != nil {
+		for i := range headPodTemplate.Spec.Containers {
+			container := &headPodTemplate.Spec.Containers[i]
+			if container.Name == cfg.LogsSidecar.Name && container.SecurityContext == nil {
+				container.SecurityContext = headPrimaryContainer.SecurityContext.DeepCopy()
+			}
+		}
+	}
+	var autoscalerSecurityContext *v1.SecurityContext
+	if rayJob.RayCluster.EnableAutoscaling {
+		autoscalerSecurityContext = headPrimaryContainer.SecurityContext
+	}
+
 	rayClusterSpec := rayv1.RayClusterSpec{
 		HeadGroupSpec: rayv1.HeadGroupSpec{
 			Template:       headPodTemplate,
@@ -279,7 +300,7 @@ func constructRayJob(ctx context.Context, taskCtx pluginsCore.TaskExecutionConte
 		},
 		WorkerGroupSpecs:        []rayv1.WorkerGroupSpec{},
 		EnableInTreeAutoscaling: &rayJob.RayCluster.EnableAutoscaling,
-		AutoscalerOptions:       buildAutoscalerOptions(rayJob.GetRayCluster().GetAutoscalerOptions()),
+		AutoscalerOptions:       buildAutoscalerOptions(rayJob.GetRayCluster().GetAutoscalerOptions(), autoscalerSecurityContext),
 	}
 
 	for _, spec := range rayJob.RayCluster.WorkerGroupSpec {
@@ -859,7 +880,7 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		enableVscode = flytek8s.IsVscodeEnabled(ctx, rayJob.Spec.RayClusterSpec.HeadGroupSpec.Template.Spec.Containers[0].Env)
 	}
 	input := tasklog.Input{
-		PodName:           fmt.Sprintf("%s-head", rayJob.Status.RayClusterName),
+		PodName:           rayJob.Status.RayClusterStatus.Head.PodName,
 		Namespace:         rayJob.Namespace,
 		TaskExecutionID:   taskExecID,
 		ExtraTemplateVars: []tasklog.TemplateVar{},
@@ -884,8 +905,6 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		)
 	}
 
-	// TODO: Retrieve the name of head pod from rayJob.status, and add it to task logs
-	// RayJob CRD does not include the name of the worker or head pod for now
 	logOutput, err := logPlugin.GetTaskLogs(input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate task logs. Error: %w", err)
@@ -897,8 +916,9 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 	if dashboardURLTemplate != nil &&
 		rayJob.Status.DashboardURL != "" &&
 		rayJob.Status.JobStatus == rayv1.JobStatusRunning {
-		dashboardURLTemplate.LinkType = core.TaskLog_DASHBOARD.String()
-		dashboardURLOutput, err := dashboardURLTemplate.GetTaskLogs(input)
+		dashboardTemplate := *dashboardURLTemplate
+		dashboardTemplate.LinkType = core.TaskLog_DASHBOARD.String()
+		dashboardURLOutput, err := dashboardTemplate.GetTaskLogs(input)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate Ray dashboard link. Error: %w", err)
 		}
@@ -996,7 +1016,7 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 		return pluginsCore.PhaseInfoQueuedWithTaskInfo(time.Now(), pluginsCore.DefaultPhaseVersion, "Scheduling", info), nil
 	}
 
-	podName := fmt.Sprintf("%s-head", rayJob.Status.RayClusterName)
+	podName := rayJob.Status.RayClusterStatus.Head.PodName
 	phaseInfo, err := flytek8s.DemystifyFailedOrPendingPod(ctx, pluginContext, *info, rayJob.Namespace, podName, RayHeadContainerName)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to demystify pod status for ray head node. Error: %v", err)

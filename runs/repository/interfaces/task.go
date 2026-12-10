@@ -2,9 +2,12 @@ package interfaces
 
 import (
 	"context"
+	"errors"
 
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
+
+var ErrTaskNotFound = errors.New("task not found")
 
 type TaskRepo interface {
 	// CreateTask upserts a task and its associated triggers in one transaction.

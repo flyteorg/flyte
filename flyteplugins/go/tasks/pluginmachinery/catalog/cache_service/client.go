@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -92,12 +93,9 @@ func (c *Client) Get(ctx context.Context, key catalog.Key) (catalog.Entry, error
 	if output == nil || output.GetOutput() == nil || output.GetMetadata() == nil {
 		return catalog.Entry{}, grpcstatus.Error(codes.Internal, "received malformed response from cache service")
 	}
-	if c.maxCacheAge > 0 {
+	if maxCacheAge := c.maxCacheAgeFor(key); maxCacheAge > 0 {
 		lastUpdatedAt := output.GetMetadata().GetLastUpdatedAt()
-		if lastUpdatedAt == nil {
-			return catalog.Entry{}, grpcstatus.Error(codes.Internal, "received cache metadata without last_updated_at")
-		}
-		if time.Since(lastUpdatedAt.AsTime()) > c.maxCacheAge {
+		if lastUpdatedAt == nil || time.Since(lastUpdatedAt.AsTime()) > maxCacheAge {
 			return catalog.Entry{}, grpcstatus.Error(codes.NotFound, "artifact over age limit")
 		}
 	}
@@ -200,10 +198,10 @@ func (c *Client) put(ctx context.Context, key catalog.Key, reader io.OutputReade
 	}
 
 	overwriteOutput := &cacheservicepb.OverwriteOutput{Overwrite: overwrite}
-	if c.maxCacheAge > 0 {
+	if maxCacheAge := c.maxCacheAgeFor(key); maxCacheAge > 0 {
 		// Without max_age the cache service rejects a Put over an existing entry even when that
 		// entry is older than maxCacheAge, so an expired entry would never be replaced.
-		overwriteOutput.MaxAge = durationpb.New(c.maxCacheAge)
+		overwriteOutput.MaxAge = durationpb.New(maxCacheAge)
 	}
 
 	_, err = c.service.Put(ctx, connect.NewRequest(&cacheservicev2.PutCacheRequest{
@@ -222,6 +220,13 @@ func (c *Client) put(ctx context.Context, key catalog.Key, reader io.OutputReade
 	}
 
 	return catalog.NewStatus(corepb.CatalogCacheStatus_CACHE_POPULATED, newCatalogMetadata(newCacheMetadata(key, metadata), metadata.TaskExecutionIdentifier)), nil
+}
+
+func (c *Client) maxCacheAgeFor(key catalog.Key) time.Duration {
+	if key.MaxCacheAge != nil {
+		return *key.MaxCacheAge
+	}
+	return c.maxCacheAge
 }
 
 func buildCacheKey(ctx context.Context, key catalog.Key) (string, error) {
@@ -348,6 +353,11 @@ func getSourceFromMetadata(metadata *cacheservicepb.Metadata) (*corepb.TaskExecu
 	}
 
 	keyMap := metadata.GetKeyMap().GetValues()
+	// Older entries can have usable outputs without identifying a producing attempt.
+	retry, err := strconv.ParseUint(keyMap[ExecTaskAttemptKey], 10, 32)
+	if err != nil || keyMap[ExecNameKey] == "" || keyMap[ExecNodeIDKey] == "" {
+		return nil, nil
+	}
 	return &corepb.TaskExecutionIdentifier{
 		TaskId: &corepb.Identifier{
 			ResourceType: metadata.GetSourceIdentifier().GetResourceType(),
@@ -357,13 +367,13 @@ func getSourceFromMetadata(metadata *cacheservicepb.Metadata) (*corepb.TaskExecu
 			Version:      getMetadataValue(keyMap, TaskVersionKey, "unknown"),
 			Org:          metadata.GetSourceIdentifier().GetOrg(),
 		},
-		RetryAttempt: parseAttempt(getMetadataValue(keyMap, ExecTaskAttemptKey, "0")),
+		RetryAttempt: uint32(retry),
 		NodeExecutionId: &corepb.NodeExecutionIdentifier{
-			NodeId: getMetadataValue(keyMap, ExecNodeIDKey, "unknown"),
+			NodeId: keyMap[ExecNodeIDKey],
 			ExecutionId: &corepb.WorkflowExecutionIdentifier{
 				Project: getMetadataValue(keyMap, ExecProjectKey, metadata.GetSourceIdentifier().GetProject()),
 				Domain:  getMetadataValue(keyMap, ExecDomainKey, metadata.GetSourceIdentifier().GetDomain()),
-				Name:    getMetadataValue(keyMap, ExecNameKey, "unknown"),
+				Name:    keyMap[ExecNameKey],
 				Org:     getMetadataValue(keyMap, ExecOrgKey, metadata.GetSourceIdentifier().GetOrg()),
 			},
 		},
@@ -375,20 +385,11 @@ func newCatalogMetadata(metadata *cacheservicepb.Metadata, source *corepb.TaskEx
 		return nil
 	}
 
-	return &corepb.CatalogMetadata{
-		DatasetId: metadata.GetSourceIdentifier(),
-		SourceExecution: &corepb.CatalogMetadata_SourceTaskExecution{
-			SourceTaskExecution: source,
-		},
+	result := &corepb.CatalogMetadata{DatasetId: metadata.GetSourceIdentifier()}
+	if source != nil {
+		result.SourceExecution = &corepb.CatalogMetadata_SourceTaskExecution{SourceTaskExecution: source}
 	}
-}
-
-func parseAttempt(value string) uint32 {
-	var attempt uint32
-	if _, err := fmt.Sscanf(value, "%d", &attempt); err != nil {
-		return 0
-	}
-	return attempt
+	return result
 }
 
 func generateInterfaceSignatureHash(ctx context.Context, resourceInterface *corepb.TypedInterface) (string, error) {

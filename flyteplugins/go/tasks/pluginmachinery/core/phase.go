@@ -6,6 +6,7 @@ import (
 
 	structpb "github.com/golang/protobuf/ptypes/struct"
 
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -121,6 +122,8 @@ type K8sEventMetadata struct {
 }
 
 type TaskInfo struct {
+	// Source of the outputs reused by a cache-hit task.
+	CacheMetadata *common.CacheMetadata
 	// log information for the task execution
 	Logs []*core.TaskLog
 	// Contains metadata required to identify logs related to this task execution
@@ -331,6 +334,20 @@ func PhaseInfoRetryableFailure(code, reason string, info *TaskInfo) PhaseInfo {
 
 func PhaseInfoRetryableFailureWithCleanup(code, reason string, info *TaskInfo) PhaseInfo {
 	return phaseInfoFailed(PhaseRetryableFailure, &core.ExecutionError{Code: code, Message: reason, Kind: core.ExecutionError_USER}, info, true)
+}
+
+// PhaseInfoResourceRetryableFailure is a retryable failure of a workload that did not fit its
+// resources: it was OOM killed, exceeded its ephemeral storage limit, or was evicted because its
+// node ran low on a resource. It is attributed to the user, so it is retried under the task's user
+// retries, and marked as a resource failure so that consumers can tell it from a failure in the
+// task's code.
+func PhaseInfoResourceRetryableFailure(code, reason string, info *TaskInfo) PhaseInfo {
+	return phaseInfoFailed(PhaseRetryableFailure, &core.ExecutionError{
+		Code:     code,
+		Message:  reason,
+		Kind:     core.ExecutionError_USER,
+		Category: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
+	}, info, false)
 }
 
 func PhaseInfoSystemRetryableFailure(code, reason string, info *TaskInfo) PhaseInfo {
