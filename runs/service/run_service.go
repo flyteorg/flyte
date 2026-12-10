@@ -1021,6 +1021,7 @@ func mergeEvents(attempt uint32, events []*workflow.ActionEvent) *workflow.Actio
 		LogContext:       logContext,
 		LogInfo:          sortedLogs,
 		CacheStatus:      lastEvent.GetCacheStatus(),
+		CacheMetadata:    lastEvent.GetCacheMetadata(),
 		ClusterEvents:    clusterEvents,
 		Cluster:          lastEvent.GetCluster(),
 		PhaseTransitions: phaseTransitions,

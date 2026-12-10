@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -352,6 +353,11 @@ func getSourceFromMetadata(metadata *cacheservicepb.Metadata) (*corepb.TaskExecu
 	}
 
 	keyMap := metadata.GetKeyMap().GetValues()
+	// Older entries can have usable outputs without identifying a producing attempt.
+	retry, err := strconv.ParseUint(keyMap[ExecTaskAttemptKey], 10, 32)
+	if err != nil || keyMap[ExecNameKey] == "" || keyMap[ExecNodeIDKey] == "" {
+		return nil, nil
+	}
 	return &corepb.TaskExecutionIdentifier{
 		TaskId: &corepb.Identifier{
 			ResourceType: metadata.GetSourceIdentifier().GetResourceType(),
@@ -361,13 +367,13 @@ func getSourceFromMetadata(metadata *cacheservicepb.Metadata) (*corepb.TaskExecu
 			Version:      getMetadataValue(keyMap, TaskVersionKey, "unknown"),
 			Org:          metadata.GetSourceIdentifier().GetOrg(),
 		},
-		RetryAttempt: parseAttempt(getMetadataValue(keyMap, ExecTaskAttemptKey, "0")),
+		RetryAttempt: uint32(retry),
 		NodeExecutionId: &corepb.NodeExecutionIdentifier{
-			NodeId: getMetadataValue(keyMap, ExecNodeIDKey, "unknown"),
+			NodeId: keyMap[ExecNodeIDKey],
 			ExecutionId: &corepb.WorkflowExecutionIdentifier{
 				Project: getMetadataValue(keyMap, ExecProjectKey, metadata.GetSourceIdentifier().GetProject()),
 				Domain:  getMetadataValue(keyMap, ExecDomainKey, metadata.GetSourceIdentifier().GetDomain()),
-				Name:    getMetadataValue(keyMap, ExecNameKey, "unknown"),
+				Name:    keyMap[ExecNameKey],
 				Org:     getMetadataValue(keyMap, ExecOrgKey, metadata.GetSourceIdentifier().GetOrg()),
 			},
 		},
@@ -379,20 +385,11 @@ func newCatalogMetadata(metadata *cacheservicepb.Metadata, source *corepb.TaskEx
 		return nil
 	}
 
-	return &corepb.CatalogMetadata{
-		DatasetId: metadata.GetSourceIdentifier(),
-		SourceExecution: &corepb.CatalogMetadata_SourceTaskExecution{
-			SourceTaskExecution: source,
-		},
+	result := &corepb.CatalogMetadata{DatasetId: metadata.GetSourceIdentifier()}
+	if source != nil {
+		result.SourceExecution = &corepb.CatalogMetadata_SourceTaskExecution{SourceTaskExecution: source}
 	}
-}
-
-func parseAttempt(value string) uint32 {
-	var attempt uint32
-	if _, err := fmt.Sscanf(value, "%d", &attempt); err != nil {
-		return 0
-	}
-	return attempt
+	return result
 }
 
 func generateInterfaceSignatureHash(ctx context.Context, resourceInterface *corepb.TypedInterface) (string, error) {

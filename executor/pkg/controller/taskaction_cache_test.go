@@ -134,11 +134,21 @@ func TestHandleCacheBeforeExecutionHit(t *testing.T) {
 		},
 	}
 
+	source := &corepb.CatalogMetadata{SourceExecution: &corepb.CatalogMetadata_SourceTaskExecution{
+		SourceTaskExecution: &corepb.TaskExecutionIdentifier{
+			NodeExecutionId: &corepb.NodeExecutionIdentifier{
+				ExecutionId: &corepb.WorkflowExecutionIdentifier{Org: "org", Project: "project", Domain: "domain", Name: "earlier-run"},
+				NodeId:      "producer",
+			},
+			RetryAttempt: 2,
+		},
+	}}
+
 	r := &TaskActionReconciler{
 		DataStore: dataStore,
 		Catalog: &stubCatalogClient{
 			getFunc: func(context.Context, catalog.Key) (catalog.Entry, error) {
-				return catalog.NewCatalogEntry(ioutils.NewInMemoryOutputReader(expected, nil, nil), catalog.NewStatus(corepb.CatalogCacheStatus_CACHE_HIT, nil)), nil
+				return catalog.NewCatalogEntry(ioutils.NewInMemoryOutputReader(expected, nil, nil), catalog.NewStatus(corepb.CatalogCacheStatus_CACHE_HIT, source)), nil
 			},
 		},
 	}
@@ -148,6 +158,17 @@ func TestHandleCacheBeforeExecutionHit(t *testing.T) {
 	require.True(t, handled)
 	assert.Equal(t, pluginsCore.PhaseSuccess, transition.Info().Phase())
 	assert.Equal(t, corepb.CatalogCacheStatus_CACHE_HIT, transition.Info().Info().ExternalResources[0].CacheStatus)
+
+	event := r.buildActionEvent(ctx, taskAction, transition.Info())
+	got := event.GetCacheMetadata().GetSourceActionAttempt()
+	require.NotNil(t, got)
+	assert.Equal(t, uint32(3), got.GetAttempt())
+	assert.Equal(t, "producer", got.GetActionId().GetName())
+	run := got.GetActionId().GetRun()
+	assert.Equal(t, "earlier-run", run.GetName())
+	assert.Equal(t, "project", run.GetProject())
+	assert.Equal(t, "domain", run.GetDomain())
+	assert.Equal(t, "org", run.GetOrg())
 
 	actual := &corepb.LiteralMap{}
 	require.NoError(t, dataStore.ReadProtobuf(ctx, tCtx.OutputWriter().GetOutputPath(), actual))
