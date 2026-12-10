@@ -482,7 +482,8 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 	}
 
 	defaults := &task.TaskResourceDefaults{
-		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		MirrorLimitsRequest: true,
 	}
 	err := applyRunSpecToTaskAction(taskAction, &task.RunSpec{
 		Envs: &task.Envs{
