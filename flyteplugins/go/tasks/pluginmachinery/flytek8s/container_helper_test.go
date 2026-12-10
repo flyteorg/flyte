@@ -24,49 +24,49 @@ func TestAssignResource(t *testing.T) {
 	t.Run("Leave valid requests and limits unchanged", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			resource.MustParse("1"), resource.MustParse("2"),
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.True(t, res.Request.Equal(resource.MustParse("1")))
 		assert.True(t, res.Limit.Equal(resource.MustParse("2")))
 	})
 	t.Run("Assign unset Request from Limit", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			zeroQuantity, resource.MustParse("2"),
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.True(t, res.Request.Equal(resource.MustParse("2")))
 		assert.True(t, res.Limit.Equal(resource.MustParse("2")))
 	})
 	t.Run("Assign unset Limit from Request", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			resource.MustParse("2"), zeroQuantity,
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.Equal(t, resource.MustParse("2"), res.Request)
 		assert.Equal(t, resource.MustParse("2"), res.Limit)
 	})
 	t.Run("Assign from platform defaults", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			zeroQuantity, zeroQuantity,
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.Equal(t, resource.MustParse("10"), res.Request)
 		assert.Equal(t, resource.MustParse("10"), res.Limit)
 	})
 	t.Run("Adjust Limit when Request > Limit", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			resource.MustParse("10"), resource.MustParse("2"),
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.Equal(t, resource.MustParse("2"), res.Request)
 		assert.Equal(t, resource.MustParse("2"), res.Limit)
 	})
 	t.Run("Adjust Limit > platformLimit", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			resource.MustParse("1"), resource.MustParse("40"),
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.True(t, res.Request.Equal(resource.MustParse("1")))
 		assert.True(t, res.Limit.Equal(resource.MustParse("20")))
 	})
 	t.Run("Adjust Request, Limit > platformLimit", func(t *testing.T) {
 		res := AdjustOrDefaultResource(
 			resource.MustParse("40"), resource.MustParse("50"),
-			resource.MustParse("10"), resource.MustParse("20"))
+			resource.MustParse("10"), resource.MustParse("20"), true)
 		assert.True(t, res.Request.Equal(resource.MustParse("20")))
 		assert.True(t, res.Limit.Equal(resource.MustParse("20")))
 	})
@@ -110,7 +110,7 @@ func TestApplyResourceOverrides_OverrideCpu(t *testing.T) {
 		Requests: v1.ResourceList{
 			v1.ResourceCPU: cpuRequest,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, cpuRequest, overrides.Requests[v1.ResourceCPU])
 	assert.EqualValues(t, cpuRequest, overrides.Limits[v1.ResourceCPU])
 
@@ -122,7 +122,7 @@ func TestApplyResourceOverrides_OverrideCpu(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceCPU: cpuLimit,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, cpuRequest, overrides.Requests[v1.ResourceCPU])
 	assert.EqualValues(t, cpuLimit, overrides.Limits[v1.ResourceCPU])
 
@@ -131,7 +131,7 @@ func TestApplyResourceOverrides_OverrideCpu(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceCPU: cpuLimit,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, cpuLimit, overrides.Requests[v1.ResourceCPU])
 	assert.EqualValues(t, cpuLimit, overrides.Limits[v1.ResourceCPU])
 }
@@ -150,7 +150,7 @@ func TestApplyResourceOverrides_OverrideMemory(t *testing.T) {
 		Requests: v1.ResourceList{
 			v1.ResourceMemory: memoryRequest,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, memoryRequest, overrides.Requests[v1.ResourceMemory])
 	assert.EqualValues(t, memoryRequest, overrides.Limits[v1.ResourceMemory])
 
@@ -162,7 +162,7 @@ func TestApplyResourceOverrides_OverrideMemory(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceMemory: memoryLimit,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, memoryRequest, overrides.Requests[v1.ResourceMemory])
 	assert.EqualValues(t, memoryLimit, overrides.Limits[v1.ResourceMemory])
 
@@ -171,7 +171,7 @@ func TestApplyResourceOverrides_OverrideMemory(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceMemory: memoryLimit,
 		},
-	}, platformRequirements, assignIfUnset)
+	}, platformRequirements, assignIfUnset, true)
 	assert.EqualValues(t, memoryLimit, overrides.Requests[v1.ResourceMemory])
 	assert.EqualValues(t, memoryLimit, overrides.Limits[v1.ResourceMemory])
 }
@@ -182,7 +182,7 @@ func TestApplyResourceOverrides_OverrideEphemeralStorage(t *testing.T) {
 		Requests: v1.ResourceList{
 			v1.ResourceEphemeralStorage: ephemeralStorageRequest,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, ephemeralStorageRequest, overrides.Requests[v1.ResourceEphemeralStorage])
 	assert.EqualValues(t, ephemeralStorageRequest, overrides.Limits[v1.ResourceEphemeralStorage])
 
@@ -194,7 +194,7 @@ func TestApplyResourceOverrides_OverrideEphemeralStorage(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceEphemeralStorage: ephemeralStorageLimit,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, ephemeralStorageRequest, overrides.Requests[v1.ResourceEphemeralStorage])
 	assert.EqualValues(t, ephemeralStorageLimit, overrides.Limits[v1.ResourceEphemeralStorage])
 
@@ -203,7 +203,7 @@ func TestApplyResourceOverrides_OverrideEphemeralStorage(t *testing.T) {
 		Limits: v1.ResourceList{
 			v1.ResourceEphemeralStorage: ephemeralStorageLimit,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, ephemeralStorageLimit, overrides.Requests[v1.ResourceEphemeralStorage])
 }
 
@@ -214,12 +214,12 @@ func TestApplyResourceOverrides_PlatformEphemeralStorageDefault(t *testing.T) {
 	}
 
 	// assignIfUnset (true): the container of a container task and the primary container of a pod task take the default.
-	got := ApplyResourceOverrides(v1.ResourceRequirements{}, platformResources, assignIfUnset)
+	got := ApplyResourceOverrides(v1.ResourceRequirements{}, platformResources, assignIfUnset, true)
 	assert.EqualValues(t, got.Requests[v1.ResourceEphemeralStorage], platformRequest)
 	assert.EqualValues(t, got.Limits[v1.ResourceEphemeralStorage], platformRequest)
 
 	// !assignIfUnset (false): sidecars and init containers of a pod task are only kept in range and do not take the default.
-	got = ApplyResourceOverrides(v1.ResourceRequirements{}, platformResources, !assignIfUnset)
+	got = ApplyResourceOverrides(v1.ResourceRequirements{}, platformResources, !assignIfUnset, true)
 	assert.NotContains(t, got.Requests, v1.ResourceEphemeralStorage)
 	assert.NotContains(t, got.Limits, v1.ResourceEphemeralStorage)
 }
@@ -236,7 +236,7 @@ func TestApplyResourceOverrides_RemoveStorage(t *testing.T) {
 			v1.ResourceMemory:           requestedResourceQuantity,
 			v1.ResourceEphemeralStorage: requestedResourceQuantity,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, v1.ResourceList{
 		v1.ResourceMemory:           requestedResourceQuantity,
 		v1.ResourceCPU:              requestedResourceQuantity,
@@ -256,15 +256,106 @@ func TestApplyResourceOverrides_OverrideGpu(t *testing.T) {
 		Requests: v1.ResourceList{
 			ResourceNvidiaGPU: gpuRequest,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, gpuRequest, overrides.Requests[ResourceNvidiaGPU])
 
 	overrides = ApplyResourceOverrides(v1.ResourceRequirements{
 		Limits: v1.ResourceList{
 			ResourceNvidiaGPU: gpuRequest,
 		},
-	}, v1.ResourceRequirements{}, assignIfUnset)
+	}, v1.ResourceRequirements{}, assignIfUnset, true)
 	assert.EqualValues(t, gpuRequest, overrides.Limits[ResourceNvidiaGPU])
+}
+
+// TestApplyResourceOverrides_MirrorLimitsRequest covers how an unset CPU limit is filled for each combination of task
+// request, task limit, platform request (min) and platform limit (max). The plugin default CPU request is 1.
+func TestApplyResourceOverrides_MirrorLimitsRequest(t *testing.T) {
+	cpu := func(q string) v1.ResourceList {
+		if q == "" {
+			return nil
+		}
+		return v1.ResourceList{v1.ResourceCPU: resource.MustParse(q)}
+	}
+
+	tests := []struct {
+		name              string
+		request           string
+		limit             string
+		platformRequest   string
+		platformLimit     string
+		wantRequest       string
+		wantLimit         string
+		wantMirroredLimit string
+	}{
+		{
+			name:        "nothing set",
+			wantRequest: "1", wantLimit: "1", wantMirroredLimit: "1",
+		},
+		{
+			name: "platform request only", platformRequest: "500m",
+			wantRequest: "500m", wantLimit: "500m", wantMirroredLimit: "500m",
+		},
+		{
+			name: "request only", request: "2", platformRequest: "500m",
+			wantRequest: "2", wantLimit: "2", wantMirroredLimit: "2",
+		},
+		{
+			name: "limit only", limit: "4", platformRequest: "500m",
+			wantRequest: "4", wantLimit: "4", wantMirroredLimit: "4",
+		},
+		{
+			name: "request and limit", request: "2", limit: "4", platformRequest: "500m",
+			wantRequest: "2", wantLimit: "4", wantMirroredLimit: "4",
+		},
+		{
+			name: "request with platform limit", request: "2", platformRequest: "500m", platformLimit: "4",
+			wantRequest: "2", wantLimit: "4", wantMirroredLimit: "2",
+		},
+		{
+			name: "platform limit only", platformLimit: "4",
+			wantRequest: "1", wantLimit: "4", wantMirroredLimit: "1",
+		},
+		{
+			name: "platform request and limit", platformRequest: "500m", platformLimit: "4",
+			wantRequest: "500m", wantLimit: "4", wantMirroredLimit: "500m",
+		},
+		{
+			name: "limit within platform limit", request: "2", limit: "3", platformRequest: "500m", platformLimit: "4",
+			wantRequest: "2", wantLimit: "3", wantMirroredLimit: "3",
+		},
+		{
+			name: "limit above platform limit", request: "2", limit: "8", platformRequest: "500m", platformLimit: "4",
+			wantRequest: "2", wantLimit: "4", wantMirroredLimit: "4",
+		},
+		{
+			name: "request above platform limit", request: "8", platformRequest: "500m", platformLimit: "4",
+			wantRequest: "4", wantLimit: "4", wantMirroredLimit: "4",
+		},
+		{
+			name: "request and limit above platform limit", request: "4", limit: "8", platformRequest: "500m",
+			platformLimit: "2", wantRequest: "2", wantLimit: "2", wantMirroredLimit: "2",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, mirror := range []bool{false, true} {
+				got := ApplyResourceOverrides(
+					v1.ResourceRequirements{Requests: cpu(tc.request), Limits: cpu(tc.limit)},
+					v1.ResourceRequirements{Requests: cpu(tc.platformRequest), Limits: cpu(tc.platformLimit)},
+					assignIfUnset, mirror)
+
+				wantLimit := tc.wantLimit
+				if mirror {
+					wantLimit = tc.wantMirroredLimit
+				}
+				assert.True(t, got.Requests.Cpu().Equal(resource.MustParse(tc.wantRequest)),
+					"mirror %v: request %v", mirror, got.Requests.Cpu())
+				assert.True(t, got.Limits.Cpu().Equal(resource.MustParse(wantLimit)),
+					"mirror %v: limit %v", mirror, got.Limits.Cpu())
+			}
+		})
+	}
 }
 
 func TestSanitizeGPUResourceRequirements(t *testing.T) {
@@ -547,6 +638,7 @@ func TestToK8sContainer(t *testing.T) {
 	mockTaskExecutionID.EXPECT().GetGeneratedName().Return("gen_name")
 	mockTaskExecMetadata.EXPECT().GetTaskExecutionID().Return(&mockTaskExecutionID)
 	mockTaskExecMetadata.EXPECT().GetPlatformResources().Return(&v1.ResourceRequirements{})
+	mockTaskExecMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	mockTaskExecMetadata.EXPECT().GetEnvironmentVariables().Return(map[string]string{
 		"foo": "bar",
 	})
@@ -624,6 +716,7 @@ func getTemplateParametersForTest(resourceRequirements, platformResources *v1.Re
 	mockOverrides.EXPECT().GetResources().Return(resourceRequirements)
 	mockTaskExecMetadata.EXPECT().GetOverrides().Return(&mockOverrides)
 	mockTaskExecMetadata.EXPECT().GetPlatformResources().Return(platformResources)
+	mockTaskExecMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	mockTaskExecMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	mockTaskExecMetadata.EXPECT().GetNamespace().Return("my-namespace")
 	mockTaskExecMetadata.EXPECT().GetConsoleURL().Return(consoleURL)
@@ -711,7 +804,7 @@ func TestAddFlyteCustomizationsToContainer_Resources(t *testing.T) {
 		assert.True(t, container.Resources.Requests.Cpu().Equal(resource.MustParse("1")))
 		assert.True(t, container.Resources.Limits.Cpu().Equal(resource.MustParse("10")))
 		assert.True(t, container.Resources.Requests.Memory().Equal(resource.MustParse("2")))
-		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("2")))
+		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("20")))
 	})
 	t.Run("enforce merge requests/limits for pod tasks - values from task overrides", func(t *testing.T) {
 		templateParameters := getTemplateParametersForTest(&v1.ResourceRequirements{
@@ -769,7 +862,7 @@ func TestAddFlyteCustomizationsToContainer_Resources(t *testing.T) {
 		assert.True(t, container.Resources.Requests.Cpu().Equal(resource.MustParse("10")))
 		assert.True(t, container.Resources.Limits.Cpu().Equal(resource.MustParse("10")))
 		assert.True(t, container.Resources.Requests.Memory().Equal(resource.MustParse("2")))
-		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("2")))
+		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("20")))
 	})
 	t.Run("ensure gpu resource overriding works for tasks with pod templates", func(t *testing.T) {
 		container := &v1.Container{
@@ -1129,7 +1222,7 @@ func TestApplyResourceOverridesMIGPartitionResource(t *testing.T) {
 			Limits:   v1.ResourceList{migResource: resource.MustParse("4")},
 		}, v1.ResourceRequirements{
 			Limits: v1.ResourceList{ResourceNvidiaGPU: resource.MustParse("2")},
-		}, assignIfUnset)
+		}, assignIfUnset, true)
 		assert.Equal(t, resource.MustParse("2"), out.Requests[migResource])
 		assert.Equal(t, resource.MustParse("2"), out.Limits[migResource])
 		assert.NotContains(t, out.Limits, v1.ResourceName(ResourceNvidiaGPU))
@@ -1138,7 +1231,7 @@ func TestApplyResourceOverridesMIGPartitionResource(t *testing.T) {
 	t.Run("limit only is mirrored to the request", func(t *testing.T) {
 		out := ApplyResourceOverrides(v1.ResourceRequirements{
 			Limits: v1.ResourceList{migResource: resource.MustParse("1")},
-		}, v1.ResourceRequirements{}, assignIfUnset)
+		}, v1.ResourceRequirements{}, assignIfUnset, true)
 		assert.Equal(t, resource.MustParse("1"), out.Requests[migResource])
 	})
 
@@ -1150,7 +1243,7 @@ func TestApplyResourceOverridesMIGPartitionResource(t *testing.T) {
 				ResourceNvidiaGPU: resource.MustParse("2"),
 				migResource:       resource.MustParse("3"),
 			},
-		}, assignIfUnset)
+		}, assignIfUnset, true)
 		assert.Equal(t, resource.MustParse("3"), out.Limits[migResource])
 	})
 
@@ -1160,7 +1253,7 @@ func TestApplyResourceOverridesMIGPartitionResource(t *testing.T) {
 		}, v1.ResourceRequirements{
 			Requests: v1.ResourceList{migResource: resource.MustParse("1")},
 			Limits:   v1.ResourceList{ResourceNvidiaGPU: resource.MustParse("2")},
-		}, assignIfUnset)
+		}, assignIfUnset, true)
 		assert.Equal(t, resource.MustParse("2"), out.Limits[migResource])
 	})
 
@@ -1169,7 +1262,7 @@ func TestApplyResourceOverridesMIGPartitionResource(t *testing.T) {
 			Limits: v1.ResourceList{ResourceNvidiaGPU: resource.MustParse("4")},
 		}, v1.ResourceRequirements{
 			Limits: v1.ResourceList{ResourceNvidiaGPU: resource.MustParse("2")},
-		}, assignIfUnset)
+		}, assignIfUnset, true)
 		assert.Equal(t, resource.MustParse("2"), out.Limits[ResourceNvidiaGPU])
 	})
 }

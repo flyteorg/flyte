@@ -176,6 +176,7 @@ func dummyRayTaskContextWithLabels(taskTemplate *core.TaskTemplate, resources *c
 	taskExecutionMetadata.EXPECT().GetOverrides().Return(overrides)
 	taskExecutionMetadata.EXPECT().GetK8sServiceAccount().Return(serviceAccount)
 	taskExecutionMetadata.EXPECT().GetPlatformResources().Return(&corev1.ResourceRequirements{})
+	taskExecutionMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	taskExecutionMetadata.EXPECT().GetSecurityContext().Return(&core.SecurityContext{
 		RunAs: &core.Identity{K8SServiceAccount: serviceAccount},
 	})

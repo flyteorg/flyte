@@ -215,6 +215,7 @@ func dummyDaskTaskContext(taskTemplate *core.TaskTemplate, resources *v1.Resourc
 	taskExecutionMetadata.EXPECT().GetAnnotations().Return(testAnnotations)
 	taskExecutionMetadata.EXPECT().GetLabels().Return(testLabels)
 	taskExecutionMetadata.EXPECT().GetPlatformResources().Return(&testPlatformResources)
+	taskExecutionMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	taskExecutionMetadata.EXPECT().GetMaxAttempts().Return(uint32(1))
 	taskExecutionMetadata.EXPECT().IsInterruptible().Return(isInterruptible)
 	taskExecutionMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
@@ -282,6 +283,7 @@ func dummyDaskPluginContextWithPods(taskTemplate *core.TaskTemplate, resources *
 	taskExecutionMetadata.EXPECT().GetAnnotations().Return(testAnnotations)
 	taskExecutionMetadata.EXPECT().GetLabels().Return(testLabels)
 	taskExecutionMetadata.EXPECT().GetPlatformResources().Return(&testPlatformResources)
+	taskExecutionMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	taskExecutionMetadata.EXPECT().GetMaxAttempts().Return(uint32(1))
 	taskExecutionMetadata.EXPECT().IsInterruptible().Return(false)
 	taskExecutionMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
@@ -502,7 +504,7 @@ func TestBuildResourceDaskAdjustResoureRequirements(t *testing.T) {
 		},
 		Limits: v1.ResourceList{
 			v1.ResourceCPU: resource.MustParse("16"), // Higher than platform limits
-			// Unset memory should be defaulted to from the request
+			// Unset memory should be defaulted to the platform limit
 		},
 	}
 
@@ -522,7 +524,7 @@ func TestBuildResourceDaskAdjustResoureRequirements(t *testing.T) {
 		},
 		Limits: v1.ResourceList{
 			v1.ResourceCPU:    testPlatformResources.Limits[v1.ResourceCPU],
-			v1.ResourceMemory: flyteWorkflowResources.Requests[v1.ResourceMemory],
+			v1.ResourceMemory: testPlatformResources.Limits[v1.ResourceMemory],
 		},
 	}
 
@@ -540,7 +542,7 @@ func TestBuildResourceDaskAdjustResoureRequirements(t *testing.T) {
 	assert.Contains(t, workerSpec.Containers[0].Args, "--nthreads")
 	assert.Contains(t, workerSpec.Containers[0].Args, "10") // from the adjusted, platform limits
 	assert.Contains(t, workerSpec.Containers[0].Args, "--memory-limit")
-	assert.Contains(t, workerSpec.Containers[0].Args, "2G")
+	assert.Contains(t, workerSpec.Containers[0].Args, "24G")
 }
 
 func TestBuildResourcesDaskCustomResoureRequirements(t *testing.T) {

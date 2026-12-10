@@ -60,6 +60,7 @@ func dummyTaskExecutionMetadata(resources *v1.ResourceRequirements, extendedReso
 	taskExecutionMetadata.EXPECT().GetOverrides().Return(to)
 	taskExecutionMetadata.EXPECT().IsInterruptible().Return(true)
 	taskExecutionMetadata.EXPECT().GetPlatformResources().Return(&v1.ResourceRequirements{})
+	taskExecutionMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 	taskExecutionMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	taskExecutionMetadata.EXPECT().GetConsoleURL().Return("")
 	return taskExecutionMetadata

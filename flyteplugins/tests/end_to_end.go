@@ -180,6 +180,7 @@ func RunPluginEndToEndTest(t *testing.T, executor pluginCore.Plugin, template *i
 		Name:      execID,
 	})
 	tMeta.EXPECT().GetPlatformResources().Return(&v1.ResourceRequirements{})
+	tMeta.EXPECT().GetMirrorLimitsRequest().Return(false)
 	tMeta.EXPECT().GetInterruptibleFailureThreshold().Return(2)
 	tMeta.EXPECT().GetEnvironmentVariables().Return(nil)
 	tMeta.EXPECT().GetExternalResourceAttributes().Return(pluginCore.ExternalResourceAttributes{Connections: connections})

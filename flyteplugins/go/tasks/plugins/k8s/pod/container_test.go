@@ -111,6 +111,7 @@ func dummyContainerTaskMetadata(resources *v1.ResourceRequirements, extendedReso
 		Name:      "test-owner-name",
 	})
 	taskMetadata.EXPECT().GetPlatformResources().Return(&v1.ResourceRequirements{})
+	taskMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
 
 	tID := &pluginsCoreMock.TaskExecutionID{}
 	tID.EXPECT().GetID().Return(&core.TaskExecutionIdentifier{

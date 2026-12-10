@@ -471,7 +471,7 @@ func TestNewTaskExecutionMetadata_TaskResourceDefaults(t *testing.T) {
 			}})
 			require.NoError(t, err)
 
-			got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true)
+			got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true, true)
 			require.Equal(t, len(tt.want.Requests), len(got.Requests), "requests: %v", got.Requests)
 			require.Equal(t, len(tt.want.Limits), len(got.Limits), "limits: %v", got.Limits)
 			for name, want := range tt.want.Requests {
