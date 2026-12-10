@@ -20,6 +20,33 @@ updates:
     cooldown:
       default-days: 5
     target-branch: "main"
+    # Modules in these families release together, so bump them in one PR
+    # instead of one per module. Keeps go.mod churn (and conflicts) down.
+    groups:
+      aws-sdk:
+        patterns:
+          - "github.com/aws/aws-sdk-go-v2*"
+          - "github.com/aws/smithy-go"
+        update-types: ["minor", "patch"]
+      google-cloud:
+        patterns:
+          - "cloud.google.com/go*"
+          - "google.golang.org/api"
+          - "github.com/googleapis/gax-go*"
+        update-types: ["minor", "patch"]
+      opentelemetry:
+        patterns:
+          - "go.opentelemetry.io/*"
+        update-types: ["minor", "patch"]
+      golang-x:
+        patterns:
+          - "golang.org/x/*"
+        update-types: ["minor", "patch"]
+      k8s:
+        patterns:
+          - "k8s.io/*"
+          - "sigs.k8s.io/controller-runtime"
+        update-types: ["minor", "patch"]
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
