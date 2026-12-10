@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/metric/noop"
+	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
@@ -57,6 +58,20 @@ func newTestActionUpdate(actionName string) (*executorv1.TaskAction, *ActionUpda
 	return ta, update
 }
 
+func acceptedRecordActionResponse(taskAction *executorv1.TaskAction) *connect.Response[workflow.RecordActionResponse] {
+	return connect.NewResponse(&workflow.RecordActionResponse{
+		ActionId: &common.ActionIdentifier{
+			Run: &common.RunIdentifier{
+				Project: taskAction.Spec.Project,
+				Domain:  taskAction.Spec.Domain,
+				Name:    taskAction.Spec.RunName,
+			},
+			Name: taskAction.Spec.ActionName,
+		},
+		Status: &status.Status{Code: int32(code.Code_OK)},
+	})
+}
+
 func TestNotifyRunService_DeduplicateRecordAction(t *testing.T) {
 	ctx := context.Background()
 
@@ -68,14 +83,14 @@ func TestNotifyRunService_DeduplicateRecordAction(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-1")
 
 	// Expect RecordAction called exactly once
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 
 	// First Added event — should call RecordAction
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -97,7 +112,7 @@ func TestNotifyRunService_FailedRecordAllowsRetry(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-2")
@@ -107,7 +122,7 @@ func TestNotifyRunService_FailedRecordAllowsRetry(t *testing.T) {
 		Return((*connect.Response[workflow.RecordActionResponse])(nil), fmt.Errorf("transient error")).Once()
 	// Second call succeeds
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 
 	// First event — RecordAction fails, should NOT add to filter
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -122,6 +137,137 @@ func TestNotifyRunService_FailedRecordAllowsRetry(t *testing.T) {
 	mockClient.AssertNumberOfCalls(t, "RecordAction", 2)
 }
 
+func TestNotifyRunService_MissingResponseAllowsRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		response *connect.Response[workflow.RecordActionResponse]
+	}{
+		{name: "nil response"},
+		{name: "nil message", response: &connect.Response[workflow.RecordActionResponse]{}},
+		{name: "nil status", response: connect.NewResponse(&workflow.RecordActionResponse{})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			mockClient := runmocks.NewInternalRunServiceClient(t)
+			filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
+			assert.NoError(t, err)
+			c := &ActionsClient{
+				runClient:      mockClient,
+				recordedFilter: filter,
+				subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+			}
+			ta, update := newTestActionUpdate("action-missing-response")
+			mockClient.On("RecordAction", mock.Anything, mock.Anything).
+				Return(tc.response, nil).Twice()
+
+			c.notifyRunService(ctx, ta, update, watch.Added)
+			c.notifyRunService(ctx, ta, update, watch.Added)
+
+			mockClient.AssertNumberOfCalls(t, "RecordAction", 2)
+		})
+	}
+}
+
+func TestNotifyRunService_InternalFailureAllowsRetry(t *testing.T) {
+	ctx := context.Background()
+
+	mockClient := runmocks.NewInternalRunServiceClient(t)
+
+	filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
+	assert.NoError(t, err)
+
+	c := &ActionsClient{
+		runClient:      mockClient,
+		recordedFilter: filter,
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+	}
+
+	ta, update := newTestActionUpdate("action-internal-failure")
+
+	// The run service reports repository failures in the response body with a nil
+	// transport error, so the first two calls look like successes to connect.
+	failed := connect.NewResponse(&workflow.RecordActionResponse{
+		ActionId: update.ActionID,
+		Status: &status.Status{
+			Code:    int32(code.Code_INTERNAL),
+			Message: "failed to create action: transient database error",
+		},
+	})
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(failed, nil).Twice()
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.RecordActionResponse{
+			ActionId: update.ActionID,
+			Status:   &status.Status{Code: int32(code.Code_OK)},
+		}), nil).Once()
+
+	// First event fails, so the action must stay retryable.
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 1)
+
+	// Second event — still not recorded, so it is sent again.
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 2)
+
+	// Third event — accepted this time.
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 3)
+
+	// Fourth event — now recorded, so it is deduplicated.
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 3)
+}
+
+func TestNotifyRunService_InvalidArgumentIsNotRetried(t *testing.T) {
+	ctx := context.Background()
+	mockClient := runmocks.NewInternalRunServiceClient(t)
+	filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
+	assert.NoError(t, err)
+	c := &ActionsClient{
+		runClient:      mockClient,
+		recordedFilter: filter,
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+	}
+	ta, update := newTestActionUpdate("action-invalid")
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.RecordActionResponse{
+			Status: &status.Status{Code: int32(code.Code_INVALID_ARGUMENT), Message: "unsupported action spec type"},
+		}), nil).Once()
+
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	c.notifyRunService(ctx, ta, update, watch.Added)
+
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 1)
+}
+
+func TestNotifyRunService_AcceptedRecordDeduplicates(t *testing.T) {
+	ctx := context.Background()
+
+	mockClient := runmocks.NewInternalRunServiceClient(t)
+
+	filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
+	assert.NoError(t, err)
+
+	c := &ActionsClient{
+		runClient:      mockClient,
+		recordedFilter: filter,
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+	}
+
+	ta, update := newTestActionUpdate("action-accepted")
+
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.RecordActionResponse{
+			ActionId: update.ActionID,
+			Status:   &status.Status{Code: int32(code.Code_OK)},
+		}), nil).Once()
+
+	c.notifyRunService(ctx, ta, update, watch.Added)
+	c.notifyRunService(ctx, ta, update, watch.Added)
+
+	mockClient.AssertNumberOfCalls(t, "RecordAction", 1)
+}
+
 func TestNotifyRunService_UpdateActionStatusIncludesAttemptsAndCacheStatus(t *testing.T) {
 	ctx := context.Background()
 
@@ -129,7 +275,7 @@ func TestNotifyRunService_UpdateActionStatusIncludesAttemptsAndCacheStatus(t *te
 	c := &ActionsClient{
 		recordedFilter: testFilter(),
 		runClient:      mockClient,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-4")
@@ -145,7 +291,7 @@ func TestNotifyRunService_UpdateActionStatusIncludesAttemptsAndCacheStatus(t *te
 	})).Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Once()
 	// First-sight MODIFIED now also records (deduped via the mandatory filter).
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Maybe()
+		Return(acceptedRecordActionResponse(ta), nil).Maybe()
 
 	c.notifyRunService(ctx, ta, update, watch.Modified)
 
@@ -177,7 +323,7 @@ func TestNotifyRunService_RejectedStatusUpdateSkipsTerminalLabel(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: testFilter(),
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 		k8sClient: fake.NewClientBuilder().
 			WithScheme(scheme).
 			WithObjects(ta.DeepCopy()).
@@ -408,6 +554,41 @@ func TestApplyRunSpecToTaskAction_RawDataPrefix(t *testing.T) {
 		applyRunSpecToTaskAction(ta, nil)
 		assert.Empty(t, ta.Spec.RawDataPrefix)
 	})
+}
+
+func TestApplyRunSpecToTaskAction_OverwriteCache(t *testing.T) {
+	t.Run("run spec flag", func(t *testing.T) {
+		ta := &executorv1.TaskAction{}
+		applyRunSpecToTaskAction(ta, &task.RunSpec{OverwriteCache: true})
+		assert.True(t, ta.Spec.OverwriteCache)
+	})
+
+	t.Run("cache config flag", func(t *testing.T) {
+		ta := &executorv1.TaskAction{}
+		applyRunSpecToTaskAction(ta, &task.RunSpec{CacheConfig: &task.CacheConfig{OverwriteCache: true}})
+		assert.True(t, ta.Spec.OverwriteCache)
+	})
+
+	t.Run("unset stays off", func(t *testing.T) {
+		ta := &executorv1.TaskAction{}
+		applyRunSpecToTaskAction(ta, &task.RunSpec{})
+		assert.False(t, ta.Spec.OverwriteCache)
+	})
+
+	t.Run("nil run spec clears a stale flag", func(t *testing.T) {
+		ta := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{OverwriteCache: true}}
+		applyRunSpecToTaskAction(ta, nil)
+		assert.False(t, ta.Spec.OverwriteCache)
+	})
+}
+
+func TestInheritRunContextFromParentTaskAction_OverwriteCache(t *testing.T) {
+	parent := &executorv1.TaskAction{Spec: executorv1.TaskActionSpec{OverwriteCache: true}}
+	child := &executorv1.TaskAction{}
+
+	inheritRunContextFromParentTaskAction(child, parent)
+
+	assert.True(t, child.Spec.OverwriteCache)
 }
 
 func TestInheritRunContextFromParentTaskAction(t *testing.T) {
@@ -667,7 +848,7 @@ func TestNotifyRunService_SkipsTerminalAddedEventsOnlyWhenInBloomFilter(t *testi
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Create a terminal TaskAction CRD (SUCCEEDED)
@@ -694,7 +875,7 @@ func TestNotifyRunService_SkipsTerminalAddedEventsOnlyWhenInBloomFilter(t *testi
 
 	// First ADDED event (cold start, not in bloom filter): should process normally
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
 		Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil)
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -722,7 +903,7 @@ func TestNotifyRunService_ProcessesNonTerminalAddedEvents(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Create a non-terminal TaskAction CRD (QUEUED)
@@ -749,7 +930,7 @@ func TestNotifyRunService_ProcessesNonTerminalAddedEvents(t *testing.T) {
 
 	// Non-terminal ADDED events should be processed normally
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
 		Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Once()
 
@@ -769,7 +950,7 @@ func TestNotifyRunService_DuplicateAddedSkipsRecordAction(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-dup")
@@ -777,7 +958,7 @@ func TestNotifyRunService_DuplicateAddedSkipsRecordAction(t *testing.T) {
 
 	// First call — should process normally
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
 		Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil)
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -799,7 +980,7 @@ func TestNotifyRunService_TerminalDuplicateRepairsTimestamps(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	ta, update := newTestActionUpdate("action-terminal-dup")
@@ -807,7 +988,7 @@ func TestNotifyRunService_TerminalDuplicateRepairsTimestamps(t *testing.T) {
 
 	// First call — should process normally (RecordAction + UpdateActionStatus)
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
 		Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Times(2)
 	c.notifyRunService(ctx, ta, update, watch.Added)
@@ -827,14 +1008,14 @@ func TestNotifyRunService_RootActionAddedDoesNotPromoteParent(t *testing.T) {
 	c := &ActionsClient{
 		recordedFilter: testFilter(),
 		runClient:      mockClient,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 
 	// Root action has no parent
 	ta, update := newTestActionUpdate("action-root")
 
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(ta), nil).Once()
 
 	c.notifyRunService(ctx, ta, update, watch.Added)
 
@@ -956,7 +1137,7 @@ func TestHandleWatchEvent_CoalescedReadsLatestPhase(t *testing.T) {
 	c := &ActionsClient{
 		runClient:         mockClient,
 		recordedFilter:    filter,
-		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:       make(map[string]map[chan *ActionUpdate]*subscription),
 		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "a3"}.String(): {}}, // an event for a3 is already dispatched
 	}
 	// The executor advanced the CRD to SUCCEEDED before the worker ran.
@@ -965,7 +1146,7 @@ func TestHandleWatchEvent_CoalescedReadsLatestPhase(t *testing.T) {
 	}
 
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(succeededTaskAction("a3")), nil).Once()
 	// Accept exactly one status update, and ONLY if it is SUCCEEDED. A RUNNING update
 	// would be an unexpected call and fail the test.
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.MatchedBy(func(req *connect.Request[workflow.UpdateActionStatusRequest]) bool {
@@ -993,7 +1174,7 @@ func TestHandleWatchEvent_CreateThenDeleteStillRecords(t *testing.T) {
 	c := &ActionsClient{
 		runClient:         mockClient,
 		recordedFilter:    filter,
-		subscribers:       make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:       make(map[string]map[chan *ActionUpdate]*subscription),
 		dispatchedActions: map[string]struct{}{client.ObjectKey{Name: "d1"}.String(): {}},
 	}
 	// The CR was deleted before the worker reached the coalesced ADDED, so the cache
@@ -1010,7 +1191,7 @@ func TestHandleWatchEvent_CreateThenDeleteStillRecords(t *testing.T) {
 
 	// Step 2: the DELETE tombstone (still carries Spec) must create the row, then abort it.
 	mockClient.On("RecordAction", mock.Anything, mock.Anything).
-		Return(&connect.Response[workflow.RecordActionResponse]{}, nil).Once()
+		Return(acceptedRecordActionResponse(runningTaskAction("d1")), nil).Once()
 	mockClient.On("UpdateActionStatus", mock.Anything, mock.MatchedBy(func(req *connect.Request[workflow.UpdateActionStatusRequest]) bool {
 		return req.Msg.GetStatus().GetPhase() == common.ActionPhase_ACTION_PHASE_ABORTED
 	})).Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Once()
@@ -1034,7 +1215,7 @@ func TestHandleWatchEvent_DeleteAfterRecordDoesNotDoubleRecord(t *testing.T) {
 	c := &ActionsClient{
 		runClient:      mockClient,
 		recordedFilter: filter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	// Pre-mark the action as already recorded (normal ADDED/MODIFIED lifecycle).
 	c.recordedFilter.Add(ctx, recordedFilterKey(runningTaskAction("d2")))
@@ -1064,7 +1245,7 @@ func TestHandleWatchEvent_LabelledDeleteOnlyRemovesFilterEntry(t *testing.T) {
 		runClient:      mockClient,
 		recordedFilter: filter,
 		bufferSize:     10,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	ch := c.Subscribe(&common.RunIdentifier{Project: "p", Domain: "d", Name: "run1"}, parent)
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Deleted, Object: ta})
@@ -1085,7 +1266,7 @@ func TestHandleWatchEvent_LabelledLatestStillNotifiesSubscribers(t *testing.T) {
 		runClient:      mockClient,
 		recordedFilter: testFilter(),
 		bufferSize:     10,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 	}
 	parent := "a0"
 	c.getLatest = func(_ context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
@@ -1098,12 +1279,8 @@ func TestHandleWatchEvent_LabelledLatestStillNotifiesSubscribers(t *testing.T) {
 
 	c.handleWatchEvent(ctx, watch.Event{Type: watch.Modified, Object: runningTaskAction("c1")})
 
-	select {
-	case got := <-ch:
-		assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, got.Phase)
-	default:
-		t.Fatal("subscriber did not receive the labelled terminal update")
-	}
+	got := receive(t, ch)
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, got.Phase)
 	mockClient.AssertNotCalled(t, "RecordAction")
 	mockClient.AssertNotCalled(t, "UpdateActionStatus")
 }

@@ -1589,6 +1589,21 @@
       },
       "description": "A customizable interface to convey resources requested for a container. This can be interpreted differently for different\ncontainer engines."
     },
+    "coreRetryPolicy": {
+      "type": "object",
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Number of retries. 0 means a failure of this class is never retried."
+        },
+        "backoff": {
+          "$ref": "#/definitions/coreBackoff",
+          "description": "Optional backoff policy applied between the retries. If unset, the\nplatform's own backoff applies."
+        }
+      },
+      "description": "How many times to retry one class of failure, and how to pace the retries.\nSee RetryStrategy.on_system_error."
+    },
     "coreRetryStrategy": {
       "type": "object",
       "properties": {
@@ -1599,7 +1614,11 @@
         },
         "backoff": {
           "$ref": "#/definitions/coreBackoff",
-          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nsystem retries are governed by platform recovery policy."
+          "description": "Optional backoff policy applied between user retries. If unset, retries\nfire immediately back-to-back. Backoff applies only to user retries;\nsystem retries are paced by on_system_error."
+        },
+        "on_system_error": {
+          "$ref": "#/definitions/coreRetryPolicy",
+          "description": "Policy for system failures, the ones the platform attributes to itself\nrather than to the job: a node that shut down or was preempted, a lost\nworker, an infrastructure error. `retries` is an upper bound on the\nplatform's own limit, so it can lower the number of system retries, down\nto 0 for none, but cannot raise it.\nIf unset, system retries are governed by platform recovery policy."
         }
       },
       "description": "Retry strategy associated with an executable unit."

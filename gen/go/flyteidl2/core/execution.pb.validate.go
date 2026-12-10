@@ -429,6 +429,8 @@ func (m *ExecutionError) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for Category
+
 	if len(errors) > 0 {
 		return ExecutionErrorMultiError(errors)
 	}

@@ -13,7 +13,7 @@ internalApps:
   scheme: "http"
   ingressAppsPort: 30081
   defaultRequestTimeout: 300s
-  maxRequestTimeout: 3600s
+  maxRequestTimeout: 600s
   defaultEnvVars:
     - FLYTE_AWS_ENDPOINT: "http://rustfs-svc.flyte.svc.cluster.local:9000"
     - FLYTE_AWS_ACCESS_KEY_ID: "rustfs"

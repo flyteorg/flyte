@@ -303,6 +303,9 @@ func (s *RunService) CreateRun(
 		}
 		triggerKickoffArg = triggerDetails.GetAutomationSpec().GetSchedule().GetKickoffTimeInputArg()
 	}
+	if taskSpec == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("task is required: set task_id, task_spec or trigger_name"))
+	}
 
 	if runSpec == nil {
 		runSpec = &task.RunSpec{}
@@ -325,6 +328,16 @@ func (s *RunService) CreateRun(
 	}
 	if err := impl.ValidateLabels(runSpec.GetLabels().GetValues()); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+
+	// Check if this is a recovery run and validate it if yes
+	if runSpec.GetRelation().GetRelationType() == common.RelationType_RELATION_TYPE_RECOVER {
+		if err := s.validateRecovery(ctx, runId, runSpec); err != nil {
+			return nil, err
+		}
+	} else if runSpec.GetRecover() != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument,
+			fmt.Errorf("run_spec.recover is only valid with relation_type RELATION_TYPE_RECOVER"))
 	}
 
 	// Stamp the run start time, but only for SDKs that understand it (>= 2.3.6) — older task
@@ -2443,6 +2456,9 @@ func extractShortName(name string) string {
 
 func fetchTaskSpecByID(ctx context.Context, taskRepo interfaces.TaskRepo, taskID *task.TaskIdentifier) (*task.TaskSpec, error) {
 	taskModel, err := taskRepo.GetTask(ctx, transformers.ToTaskKey(taskID))
+	if errors.Is(err, interfaces.ErrTaskNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, err)
+	}
 	if err != nil {
 		return nil, err
 	}
