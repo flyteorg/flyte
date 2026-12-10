@@ -5,6 +5,6 @@ type: application
 version: 0.1.0 # VERSION
 dependencies:
   - name: flyteconnector
-    version: v2.0.0
+    version: v2.0.0  # VERSION
     repository: file://../flyteconnector
     condition: flyteconnector.enabled

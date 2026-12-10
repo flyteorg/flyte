@@ -880,7 +880,7 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		enableVscode = flytek8s.IsVscodeEnabled(ctx, rayJob.Spec.RayClusterSpec.HeadGroupSpec.Template.Spec.Containers[0].Env)
 	}
 	input := tasklog.Input{
-		PodName:           fmt.Sprintf("%s-head", rayJob.Status.RayClusterName),
+		PodName:           rayJob.Status.RayClusterStatus.Head.PodName,
 		Namespace:         rayJob.Namespace,
 		TaskExecutionID:   taskExecID,
 		ExtraTemplateVars: []tasklog.TemplateVar{},
@@ -905,8 +905,6 @@ func getEventInfoForRayJob(ctx context.Context, logConfig logs.LogConfig, plugin
 		)
 	}
 
-	// TODO: Retrieve the name of head pod from rayJob.status, and add it to task logs
-	// RayJob CRD does not include the name of the worker or head pod for now
 	logOutput, err := logPlugin.GetTaskLogs(input)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate task logs. Error: %w", err)
@@ -1018,7 +1016,7 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 		return pluginsCore.PhaseInfoQueuedWithTaskInfo(time.Now(), pluginsCore.DefaultPhaseVersion, "Scheduling", info), nil
 	}
 
-	podName := fmt.Sprintf("%s-head", rayJob.Status.RayClusterName)
+	podName := rayJob.Status.RayClusterStatus.Head.PodName
 	phaseInfo, err := flytek8s.DemystifyFailedOrPendingPod(ctx, pluginContext, *info, rayJob.Namespace, podName, RayHeadContainerName)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to demystify pod status for ray head node. Error: %v", err)

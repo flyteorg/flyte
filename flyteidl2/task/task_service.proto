@@ -42,6 +42,11 @@ message DeployTaskRequest {
 
   // Optional, set of triggers for a given task. Replaces previous set of triggers entirely if any.
   repeated TaskTrigger triggers = 3;
+
+  // Optional queue the task's code bundle and image were uploaded for; empty means
+  // the project/domain default queue. The server records the queue's cluster pool
+  // in spec.cluster_pool.
+  string queue = 4;
 }
 
 // Response message for deploying a task.

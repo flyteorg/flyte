@@ -56,6 +56,9 @@ func (s *triggerService) DeployTrigger(
 	saved, err := s.db.TriggerRepo().SaveTrigger(ctx, triggerModel, request.GetRevision())
 	if err != nil {
 		logger.Errorf(ctx, "DeployTrigger failed: %v", err)
+		if errors.Is(err, interfaces.ErrTriggerRevisionConflict) {
+			return nil, connect.NewError(connect.CodeAborted, err)
+		}
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 

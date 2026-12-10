@@ -3,6 +3,7 @@ package k8s
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"strings"
@@ -10,8 +11,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"go.opentelemetry.io/otel/propagation"
+	rpccode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,6 +31,8 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	k8sutil "github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -63,19 +69,23 @@ const (
 type ActionsClient struct {
 	k8sClient   client.WithWatch
 	sharedCache ctrlcache.Cache
-	// namespace is the single Kubernetes namespace used for all Flyte resources.
-	namespace  string
-	bufferSize int
-	runClient  workflowconnect.InternalRunServiceClient
+	// namespace holds unmapped runs, and runs started before namespaceTemplate was set.
+	namespace                 string
+	namespaceTemplate         string
+	requireExistingNamespaces bool
+	// knownNamespaces caches namespaces seen to exist, saving an API call per enqueue.
+	knownNamespaces sync.Map
+	bufferSize      int
+	runClient       workflowconnect.InternalRunServiceClient
 	// recordedFilter deduplicates RecordAction calls across watch reconnects.
-	recordedFilter fastcheck.Filter
+	recordedFilter  fastcheck.Filter
+	recoveryMetrics *recoveryMetrics
 
 	// Watch management
 	mu sync.RWMutex
-	// Map parent action name to subscriber channels.
+	// Map parent action name to subscriptions, keyed by the channel Subscribe returned.
 	// Multiple callers may watch the same parent action concurrently.
-	// TODO: add a prometheus counter for dropped updates when metrics are wired up
-	subscribers map[string]map[chan *ActionUpdate]struct{}
+	subscribers map[string]map[chan *ActionUpdate]*subscription
 	stopCh      chan struct{}
 	watching    bool
 
@@ -92,12 +102,12 @@ type ActionsClient struct {
 	dispatchedActionsMu sync.Mutex
 
 	// getLatest reads the current TaskAction from the shared cache. Overridable in tests.
-	getLatest func(ctx context.Context, name string) (*executorv1.TaskAction, bool, error)
+	getLatest func(ctx context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error)
 }
 
 // NewActionsClient creates a new Kubernetes-based actions client. recordedFilter
 // is required to deduplicate RecordAction calls across watch reconnects.
-func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, namespace string, bufferSize int, numWorkers int, runClient workflowconnect.InternalRunServiceClient, recordedFilter fastcheck.Filter) (*ActionsClient, error) {
+func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, namespace string, bufferSize int, numWorkers int, runClient workflowconnect.InternalRunServiceClient, recordedFilter fastcheck.Filter, namespaceTemplate string, createNamespaces bool) (*ActionsClient, error) {
 	if numWorkers <= 0 {
 		numWorkers = 1
 	}
@@ -105,14 +115,16 @@ func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, n
 		return nil, fmt.Errorf("actions: RecordAction dedup filter is required")
 	}
 	return &ActionsClient{
-		k8sClient:      k8sClient,
-		sharedCache:    sharedCache,
-		namespace:      namespace,
-		bufferSize:     bufferSize,
-		numWorkers:     numWorkers,
-		runClient:      runClient,
-		recordedFilter: recordedFilter,
-		subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+		k8sClient:                 k8sClient,
+		sharedCache:               sharedCache,
+		namespace:                 namespace,
+		namespaceTemplate:         namespaceTemplate,
+		requireExistingNamespaces: !createNamespaces,
+		bufferSize:                bufferSize,
+		numWorkers:                numWorkers,
+		runClient:                 runClient,
+		recordedFilter:            recordedFilter,
+		subscribers:               make(map[string]map[chan *ActionUpdate]*subscription),
 	}, nil
 }
 
@@ -127,23 +139,9 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 
 	switch action.GetSpec().(type) {
 	case *actions.Action_Task:
-		if err := k8sutil.EnsureNamespaceExists(ctx, c.k8sClient, c.namespace); err != nil {
-			return fmt.Errorf("failed to ensure namespace %s: %w", c.namespace, err)
-		}
 		taskAction := c.newTaskActionCR(actionID, executorv1.ActionTypeTask, isRoot)
-		// Set OwnerReference to parent so K8s cascades deletion to children.
-		if !isRoot {
-			parentTaskAction, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName)
-			if err != nil {
-				return err
-			}
-			// For child actions, inherit parent's run context
-			inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
-		} else {
-			// For root action, apply the RunSpec to TaskAction
-			if err := applyRunSpecToTaskAction(taskAction, runSpec); err != nil {
-				return err
-			}
+		if err := c.applyRunContext(ctx, taskAction, action, runSpec, isRoot); err != nil {
+			return err
 		}
 
 		// Build and set the ActionSpec for the executor.
@@ -152,18 +150,23 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			return fmt.Errorf("failed to set action spec: %w", err)
 		}
 		taskAction.Spec.CacheKey = extractTaskCacheKey(action)
+		taskAction.Spec.RecoveredFrom = c.resolveRecoveredFrom(ctx, taskAction, action, isRoot)
 
 		// Embed the inline TaskTemplate if present.
 		if err := embedTaskTemplate(action, taskAction); err != nil {
 			return fmt.Errorf("failed to embed task template: %w", err)
 		}
 
-		if err := c.k8sClient.Create(ctx, taskAction); err != nil {
+		injectTraceAnnotations(ctx, taskAction)
+		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			// Surface AlreadyExists so callers can treat a re-enqueue (e.g. from
 			// a restarted parent) as already launched.
 			if apierrors.IsAlreadyExists(err) {
 				return connect.NewError(connect.CodeAlreadyExists,
 					fmt.Errorf("TaskAction CR %s already exists: %w", taskAction.Name, err))
+			}
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return err
 			}
 			return fmt.Errorf("failed to create TaskAction CR %s: %w", taskAction.Name, err)
 		}
@@ -176,14 +179,15 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		if err := validateConditionDeclaredType(cond); err != nil {
 			return connect.NewError(connect.CodeInvalidArgument, err)
 		}
-		if err := k8sutil.EnsureNamespaceExists(ctx, c.k8sClient, c.namespace); err != nil {
-			return fmt.Errorf("failed to ensure namespace %s: %w", c.namespace, err)
-		}
 		taskAction := c.newTaskActionCR(actionID, executorv1.ActionTypeCondition, isRoot)
 		if !isRoot {
-			if _, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName); err != nil {
+			parentTaskAction, err := c.setParentOwnership(ctx, taskAction, actionID.Run, *action.ParentActionName)
+			if err != nil {
 				return err
 			}
+			taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
+		} else if err := c.placeRootAction(ctx, taskAction, actionID); err != nil {
+			return err
 		}
 
 		actionSpec := buildActionSpec(action, runSpec)
@@ -191,6 +195,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			return fmt.Errorf("failed to set action spec: %w", err)
 		}
 		taskAction.Spec.ActionType = executorv1.ActionTypeCondition
+		taskAction.Spec.RecoveredFrom = c.resolveRecoveredFrom(ctx, taskAction, action, isRoot)
 		condBytes, err := proto.Marshal(cond)
 		if err != nil {
 			return fmt.Errorf("failed to marshal condition spec: %w", err)
@@ -200,10 +205,14 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		// carries the ConditionSpec and stays pending until an external signal
 		// resolves it. So no TaskTemplate or CacheKey is needed here.
 
-		if err := c.k8sClient.Create(ctx, taskAction); err != nil {
+		injectTraceAnnotations(ctx, taskAction)
+		if err := c.createTaskAction(ctx, taskAction, isRoot); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				return connect.NewError(connect.CodeAlreadyExists,
 					fmt.Errorf("condition TaskAction CR %s already exists: %w", taskAction.Name, err))
+			}
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return err
 			}
 			return fmt.Errorf("failed to create condition TaskAction CR %s: %w", taskAction.Name, err)
 		}
@@ -221,9 +230,9 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 				Trace: action.GetTrace(),
 			},
 		}
-		_, err := c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))
-		if err != nil {
-			return err
+		if err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq))); err != nil {
+			logger.Warnf(ctx, "Failed to record trace action in run service for %s: %v", actionID.GetName(), err)
+			return connect.NewError(connect.CodeOf(err), errors.New("failed to record trace action"))
 		}
 
 		// Notify SDK runtime informer
@@ -246,7 +255,7 @@ func (c *ActionsClient) AbortAction(ctx context.Context, actionID *common.Action
 	logger.Infof(ctx, "Aborting action %s (reason: %v)", taskActionName, reason)
 
 	taskAction := &executorv1.TaskAction{}
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: taskActionName, Namespace: c.namespace}, taskAction); err != nil {
+	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -270,10 +279,7 @@ func (c *ActionsClient) PutStatus(ctx context.Context, actionID *common.ActionId
 
 	// Get current TaskAction
 	taskAction := &executorv1.TaskAction{}
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{
-		Name:      taskActionName,
-		Namespace: c.namespace,
-	}, taskAction); err != nil {
+	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -328,7 +334,7 @@ func (c *ActionsClient) Signal(ctx context.Context, actionID *common.ActionIdent
 
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		taskAction := &executorv1.TaskAction{}
-		if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: taskActionName, Namespace: c.namespace}, taskAction); err != nil {
+		if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
 			if apierrors.IsNotFound(err) {
 				return connect.NewError(connect.CodeNotFound, fmt.Errorf("condition action %s not found", taskActionName))
 			}
@@ -390,23 +396,14 @@ func literalPrimitiveKind(value *core.Literal) (core.SimpleType, bool) {
 
 // ListRunActions lists all TaskActions belonging to a run.
 func (c *ActionsClient) ListRunActions(ctx context.Context, runID *common.RunIdentifier) ([]*executorv1.TaskAction, error) {
-	taskActionList := &executorv1.TaskActionList{}
-	listOpts := []client.ListOption{
-		client.InNamespace(c.namespace),
-		client.MatchingLabels{
-			"flyte.org/project": runID.Project,
-			"flyte.org/domain":  runID.Domain,
-			"flyte.org/run":     runID.Name,
-		},
-	}
-
-	if err := c.k8sClient.List(ctx, taskActionList, listOpts...); err != nil {
+	items, err := c.listRunTaskActions(ctx, runID)
+	if err != nil {
 		return nil, fmt.Errorf("failed to list TaskActions for run: %w", err)
 	}
 
-	result := make([]*executorv1.TaskAction, len(taskActionList.Items))
-	for i := range taskActionList.Items {
-		result[i] = &taskActionList.Items[i]
+	result := make([]*executorv1.TaskAction, len(items))
+	for i := range items {
+		result[i] = &items[i]
 	}
 	return result, nil
 }
@@ -414,27 +411,30 @@ func (c *ActionsClient) ListRunActions(ctx context.Context, runID *common.RunIde
 // ListChildActions lists the parent and its direct children from the shared
 // informer cache. Cache reads wait for initial sync but may lag subsequent writes.
 func (c *ActionsClient) ListChildActions(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*executorv1.TaskAction, error) {
-	items := &executorv1.TaskActionList{}
 	key := parentActionIndexKey(parentActionID.Run.Project, parentActionID.Run.Domain,
 		parentActionID.Run.Name, parentActionID.Name)
-	if err := c.sharedCache.List(ctx, items, client.InNamespace(c.namespace),
-		client.MatchingFields{parentActionIndex: key}); err != nil {
-		return nil, fmt.Errorf("failed to list cached child TaskActions: %w", err)
-	}
+	parentName := buildTaskActionName(parentActionID)
 
 	var result []*executorv1.TaskAction
-	parent := &executorv1.TaskAction{}
-	parentName := buildTaskActionName(parentActionID)
-	err := c.sharedCache.Get(ctx, client.ObjectKey{Namespace: c.namespace, Name: parentName}, parent)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("failed to get cached parent TaskAction: %w", err)
-	}
-	if err == nil {
-		result = append(result, parent)
-	}
-	for i := range items.Items {
-		if items.Items[i].Name != parentName {
-			result = append(result, &items.Items[i])
+	for _, namespace := range c.lookupNamespaces(parentActionID.Run) {
+		items := &executorv1.TaskActionList{}
+		if err := c.sharedCache.List(ctx, items, client.InNamespace(namespace),
+			client.MatchingFields{parentActionIndex: key}); err != nil {
+			return nil, fmt.Errorf("failed to list cached child TaskActions: %w", err)
+		}
+
+		parent := &executorv1.TaskAction{}
+		err := c.sharedCache.Get(ctx, client.ObjectKey{Namespace: namespace, Name: parentName}, parent)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("failed to get cached parent TaskAction: %w", err)
+		}
+		if err == nil && (!c.sharedNamespace(namespace) || belongsToRun(parent, parentActionID.Run)) {
+			result = append(result, parent)
+		}
+		for j := range items.Items {
+			if items.Items[j].Name != parentName {
+				result = append(result, &items.Items[j])
+			}
 		}
 	}
 	return result, nil
@@ -445,10 +445,7 @@ func (c *ActionsClient) GetTaskAction(ctx context.Context, actionID *common.Acti
 	taskActionName := buildTaskActionName(actionID)
 
 	taskAction := &executorv1.TaskAction{}
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{
-		Name:      taskActionName,
-		Namespace: c.namespace,
-	}, taskAction); err != nil {
+	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
 		return nil, fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -461,32 +458,36 @@ func (c *ActionsClient) GetTaskAction(ctx context.Context, actionID *common.Acti
 // action is named "a0" -- so keying on it alone broadcasts each run's child
 // updates to every other run's watch stream. Same-named children then collide
 // in the SDK informer cache and clobber each other's phase, wedging the parent.
-func subscriberKey(runName, parentActionName string) string {
-	return runName + "/" + parentActionName
+// Run names are only unique within a project and domain, so those are part of the key too.
+func subscriberKey(runID *common.RunIdentifier, parentActionName string) string {
+	return runID.GetProject() + "/" + runID.GetDomain() + "/" + runID.GetName() + "/" + parentActionName
 }
 
-func (c *ActionsClient) Subscribe(runName, parentActionName string) chan *ActionUpdate {
+func (c *ActionsClient) Subscribe(runID *common.RunIdentifier, parentActionName string) chan *ActionUpdate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	key := subscriberKey(runName, parentActionName)
-	ch := make(chan *ActionUpdate, c.bufferSize)
+	key := subscriberKey(runID, parentActionName)
+	sub := newSubscription(c.bufferSize)
 	if c.subscribers[key] == nil {
-		c.subscribers[key] = make(map[chan *ActionUpdate]struct{})
+		c.subscribers[key] = make(map[chan *ActionUpdate]*subscription)
 	}
-	c.subscribers[key][ch] = struct{}{}
-	return ch
+	c.subscribers[key][sub.out] = sub
+	return sub.out
 }
 
-// Unsubscribe removes the given channel from the subscription list for the (run, parent action)
-func (c *ActionsClient) Unsubscribe(runName, parentActionName string, ch chan *ActionUpdate) {
+// Unsubscribe removes the given channel from the subscription list for the (run, parent action).
+// The channel is closed by the subscription's pump once it stops.
+func (c *ActionsClient) Unsubscribe(runID *common.RunIdentifier, parentActionName string, ch chan *ActionUpdate) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	key := subscriberKey(runName, parentActionName)
+	key := subscriberKey(runID, parentActionName)
 	if channels, ok := c.subscribers[key]; ok {
-		delete(channels, ch)
-		close(ch)
+		if sub, ok := channels[ch]; ok {
+			delete(channels, ch)
+			sub.close()
+		}
 		if len(channels) == 0 {
 			delete(c.subscribers, key)
 		}
@@ -515,7 +516,7 @@ func (c *ActionsClient) StartWatching(ctx context.Context) error {
 	}
 	c.mu.Unlock()
 
-	logger.Infof(ctx, "Starting TaskAction watcher for namespace: %s (workers: %d)", c.namespace, c.numWorkers)
+	logger.Infof(ctx, "Starting TaskAction watcher (workers: %d)", c.numWorkers)
 
 	return c.setupInformer(ctx)
 }
@@ -603,14 +604,16 @@ func (c *ActionsClient) worker(ctx context.Context, ch <-chan watch.Event, stopC
 }
 
 // dispatchEvent routes an informer event to the worker responsible for the
-// TaskAction, using FNV-32a hashing for consistent sharding.
+// TaskAction, using FNV-32a hashing for consistent sharding. TaskActions are keyed
+// by namespace and name, since the same name can exist in two namespaces.
 func (c *ActionsClient) dispatchEvent(taskAction *executorv1.TaskAction, eventType watch.EventType) {
-	if taskAction == nil {
+	if taskAction == nil || !c.ownsTaskAction(taskAction) {
 		return
 	}
 
+	key := client.ObjectKeyFromObject(taskAction).String()
 	h := fnv.New32a()
-	_, _ = h.Write([]byte(taskAction.Name)) // FNV Write never returns an error
+	_, _ = h.Write([]byte(key)) // FNV Write never returns an error
 	shard := h.Sum32() % uint32(c.numWorkers)
 
 	if eventType == watch.Deleted {
@@ -619,11 +622,11 @@ func (c *ActionsClient) dispatchEvent(taskAction *executorv1.TaskAction, eventTy
 	}
 
 	c.dispatchedActionsMu.Lock()
-	if _, already := c.dispatchedActions[taskAction.Name]; already {
+	if _, already := c.dispatchedActions[key]; already {
 		c.dispatchedActionsMu.Unlock()
 		return
 	}
-	c.dispatchedActions[taskAction.Name] = struct{}{}
+	c.dispatchedActions[key] = struct{}{}
 	c.dispatchedActionsMu.Unlock()
 
 	c.workerChs[shard] <- watch.Event{Type: eventType, Object: taskAction.DeepCopy()}
@@ -636,20 +639,22 @@ func (c *ActionsClient) handleWatchEvent(ctx context.Context, event watch.Event)
 		return
 	}
 
+	key := client.ObjectKeyFromObject(taskAction)
+
 	// Deletes carry the tombstone (the object is gone from the cache); process it directly.
 	if event.Type == watch.Deleted {
 		c.dispatchedActionsMu.Lock()
-		delete(c.dispatchedActions, taskAction.Name)
+		delete(c.dispatchedActions, key.String())
 		c.dispatchedActionsMu.Unlock()
 		c.handleTaskActionEvent(ctx, taskAction, watch.Deleted)
 		return
 	}
 
 	c.dispatchedActionsMu.Lock()
-	delete(c.dispatchedActions, taskAction.Name)
+	delete(c.dispatchedActions, key.String())
 	c.dispatchedActionsMu.Unlock()
 
-	latest, found, err := c.getLatest(ctx, taskAction.Name)
+	latest, found, err := c.getLatest(ctx, key)
 	if err != nil {
 		logger.Warnf(ctx, "coalesced watch: failed to read latest TaskAction %s: %v", taskAction.Name, err)
 		return
@@ -661,9 +666,9 @@ func (c *ActionsClient) handleWatchEvent(ctx context.Context, event watch.Event)
 }
 
 // getLatestFromCache reads the current TaskAction from the shared informer cache.
-func (c *ActionsClient) getLatestFromCache(ctx context.Context, name string) (*executorv1.TaskAction, bool, error) {
+func (c *ActionsClient) getLatestFromCache(ctx context.Context, key client.ObjectKey) (*executorv1.TaskAction, bool, error) {
 	ta := &executorv1.TaskAction{}
-	if err := c.sharedCache.Get(ctx, client.ObjectKey{Name: name, Namespace: c.namespace}, ta); err != nil {
+	if err := c.sharedCache.Get(ctx, key, ta); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, false, nil
 		}
@@ -680,7 +685,7 @@ func (c *ActionsClient) handleTaskActionEvent(ctx context.Context, taskAction *e
 	if eventType == watch.Deleted {
 		// Preserve deduplication through the final update, then forget the action,
 		// including when its terminal status has already been recorded.
-		defer c.recordedFilter.Remove(ctx, []byte(buildTaskActionName(update.ActionID)))
+		defer c.recordedFilter.Remove(ctx, recordedFilterKey(taskAction))
 		// Already-recorded deletions only need filter cleanup, not notifications.
 		if c.shouldSkipTaskAction(taskAction) {
 			return
@@ -811,19 +816,31 @@ func (c *ActionsClient) shouldSkipTaskAction(taskAction *executorv1.TaskAction) 
 	return taskAction.GetLabels()[labelTerminalStatusRecorded] == "true"
 }
 
-// notifySubscribers sends an update to all subscribers
+// notifySubscribers sends an update to all subscribers without blocking or dropping it.
 func (c *ActionsClient) notifySubscribers(ctx context.Context, update *ActionUpdate) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	key := subscriberKey(update.ActionID.GetRun().GetName(), update.ParentActionName)
-	for ch := range c.subscribers[key] {
-		select {
-		case ch <- update:
-		default:
-			logger.Warnf(ctx, "subscriber channel full, dropping update for parent action: %s", update.ParentActionName)
-		}
+	key := subscriberKey(update.ActionID.GetRun(), update.ParentActionName)
+	for _, sub := range c.subscribers[key] {
+		sub.notify(update)
 	}
+}
+
+// checkRecordAction returns an error unless the run service accepted the action. The run
+// service reports a rejection in the response body with no transport error, so a nil error
+// alone does not mean the action was recorded.
+func checkRecordAction(resp *connect.Response[workflow.RecordActionResponse], err error) error {
+	if err != nil {
+		return err
+	}
+	if resp == nil || resp.Msg.GetStatus() == nil {
+		return connect.NewError(connect.CodeInternal, errors.New("run service returned no RecordAction status"))
+	}
+	if status := resp.Msg.GetStatus(); status.GetCode() != int32(rpccode.Code_OK) {
+		return connect.NewError(connect.Code(status.GetCode()), errors.New(status.GetMessage()))
+	}
+	return nil
 }
 
 // notifyRunService forwards a watch event to the internal run service.
@@ -833,7 +850,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 	if c.runClient == nil {
 		return
 	}
-	actionKey := []byte(buildTaskActionName(update.ActionID))
+	actionKey := recordedFilterKey(taskAction)
 	isDuplicate := c.recordedFilter.Contains(ctx, actionKey)
 	if isDuplicate {
 		logger.Debugf(ctx, "Skipping duplicate RecordAction for %s", update.ActionID.Name)
@@ -876,9 +893,11 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 				Task: ta,
 			}
 		}
-		if _, err := c.runClient.RecordAction(ctx, connect.NewRequest(recordReq)); err != nil {
+		err := checkRecordAction(c.runClient.RecordAction(ctx, connect.NewRequest(recordReq)))
+		if err != nil {
 			logger.Warnf(ctx, "Failed to record action in run service for %s: %v", update.ActionID.Name, err)
-		} else {
+		}
+		if err == nil || connect.CodeOf(err) == connect.CodeInvalidArgument {
 			c.recordedFilter.Add(ctx, actionKey)
 		}
 	}
@@ -902,7 +921,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 		}
 		// On terminal SUCCEEDED of a signalled condition, ship the resolved
 		// value and actor to the run-service DB.
-		if update.Phase == common.ActionPhase_ACTION_PHASE_SUCCEEDED && update.SignalValue != nil {
+		if isConditionResultPhase(update.Phase) && update.SignalValue != nil {
 			statusReq.Output = update.SignalValue
 			if taskAction.Status.SignalledBy != "" {
 				statusReq.Principal = &common.EnrichedIdentity{
@@ -944,6 +963,9 @@ func GetPhaseFromConditions(taskAction *executorv1.TaskAction) common.ActionPhas
 		switch cond.Type {
 		case string(executorv1.ConditionTypeSucceeded):
 			if cond.Status == "True" {
+				if cond.Reason == string(executorv1.ConditionReasonRecovered) {
+					return common.ActionPhase_ACTION_PHASE_RECOVERED
+				}
 				return common.ActionPhase_ACTION_PHASE_SUCCEEDED
 			}
 		case string(executorv1.ConditionTypeFailed):
@@ -1000,13 +1022,28 @@ func (c *ActionsClient) markTerminalStatusRecorded(ctx context.Context, taskActi
 	return nil
 }
 
-// newTaskActionCR builds the CR skeleton (name, namespace, labels) shared by
-// all action types.
+// injectTraceAnnotations replaces inherited trace data with the enqueue context.
+func injectTraceAnnotations(ctx context.Context, taskAction *executorv1.TaskAction) {
+	propagator := otelutils.RPCPropagator()
+	for _, key := range propagator.Fields() {
+		delete(taskAction.Annotations, key)
+	}
+	carrier := propagation.MapCarrier{}
+	propagator.Inject(ctx, carrier)
+	if len(carrier) > 0 && taskAction.Annotations == nil {
+		taskAction.Annotations = make(map[string]string, len(carrier))
+	}
+	for key, value := range carrier {
+		taskAction.Annotations[key] = value
+	}
+}
+
+// newTaskActionCR builds the CR skeleton (name, labels) shared by all action
+// types. Its namespace is set by placeRootAction or setParentOwnership.
 func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actionType string, isRoot bool) *executorv1.TaskAction {
-	return &executorv1.TaskAction{
+	taskAction := &executorv1.TaskAction{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      buildTaskActionName(actionID),
-			Namespace: c.namespace,
+			Name: buildTaskActionName(actionID),
 			Labels: map[string]string{
 				"flyte.org/project":     actionID.Run.Project,
 				"flyte.org/domain":      actionID.Run.Domain,
@@ -1018,10 +1055,16 @@ func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actio
 		},
 		Spec: executorv1.TaskActionSpec{},
 	}
+	// Only set when known, so a child without an org inherits its parent's label.
+	if org := actionID.Run.GetOrg(); org != "" {
+		taskAction.Labels["flyte.org/org"] = org
+	}
+	return taskAction
 }
 
 // setParentOwnership resolves the parent TaskAction and wires an OwnerReference
-// on the child so K8s cascades deletion. Returns the parent CR.
+// on the child so K8s cascades deletion. The child is created in its parent's
+// namespace, since an OwnerReference cannot cross namespaces. Returns the parent CR.
 func (c *ActionsClient) setParentOwnership(ctx context.Context, child *executorv1.TaskAction, runID *common.RunIdentifier, parentActionName string) (*executorv1.TaskAction, error) {
 	parentID := &common.ActionIdentifier{
 		Run:  runID,
@@ -1030,10 +1073,11 @@ func (c *ActionsClient) setParentOwnership(ctx context.Context, child *executorv
 	parentName := buildTaskActionName(parentID)
 
 	parent := &executorv1.TaskAction{}
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: parentName, Namespace: c.namespace}, parent); err != nil {
+	if err := c.getTaskAction(ctx, parentID, parent); err != nil {
 		return nil, fmt.Errorf("failed to get parent TaskAction %s: %w", parentName, err)
 	}
 
+	child.Namespace = parent.Namespace
 	blockOwnerDeletion := true
 	child.OwnerReferences = []metav1.OwnerReference{
 		{
@@ -1045,6 +1089,191 @@ func (c *ActionsClient) setParentOwnership(ctx context.Context, child *executorv
 		},
 	}
 	return parent, nil
+}
+
+// recordedFilterKey includes the namespace, since the same run and action names can exist in two.
+func recordedFilterKey(taskAction *executorv1.TaskAction) []byte {
+	return []byte(client.ObjectKeyFromObject(taskAction).String())
+}
+
+func (c *ActionsClient) placeRootAction(ctx context.Context, taskAction *executorv1.TaskAction, actionID *common.ActionIdentifier) error {
+	runID := actionID.GetRun()
+	namespace, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace, runID.GetOrg(), runID.GetProject(), runID.GetDomain())
+	if err != nil {
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	// A run is resubmitted by name (the scheduler fires a run again), so a run
+	// started before the template was set may already have its root in the
+	// default namespace. Report it as launched rather than start a second root.
+	if namespace != c.namespace {
+		err := c.getTaskActionIn(ctx, c.sharedCache, c.namespace, actionID, &executorv1.TaskAction{})
+		if err == nil {
+			return connect.NewError(connect.CodeAlreadyExists,
+				fmt.Errorf("TaskAction CR %s already exists in namespace %s", taskAction.Name, c.namespace))
+		}
+		if !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to check for TaskAction CR %s in namespace %s: %w", taskAction.Name, c.namespace, err)
+		}
+	}
+	if err := c.ensureNamespace(ctx, namespace); err != nil {
+		return err
+	}
+	taskAction.Namespace = namespace
+	return nil
+}
+
+// ensureNamespace checks a namespace once and remembers it. A namespace being deleted
+// is reported as FailedPrecondition: Kubernetes refuses new objects in it, and it may
+// take minutes to go away.
+func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) error {
+	if _, ok := c.knownNamespaces.Load(namespace); ok {
+		return nil
+	}
+	ns := &corev1.Namespace{}
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Name: namespace}, ns)
+	switch {
+	case err == nil && ns.Status.Phase == corev1.NamespaceTerminating:
+		return connect.NewError(connect.CodeFailedPrecondition,
+			fmt.Errorf("namespace %q is being deleted; retry once it is gone", namespace))
+	case err == nil:
+	case !apierrors.IsNotFound(err):
+		return fmt.Errorf("failed to check namespace %s: %w", namespace, err)
+	case c.requireExistingNamespaces:
+		return connect.NewError(connect.CodeFailedPrecondition,
+			fmt.Errorf("namespace %q does not exist; create it before running in this project and domain", namespace))
+	default:
+		if err := k8sutil.EnsureNamespaceExists(ctx, c.k8sClient, namespace); err != nil {
+			return fmt.Errorf("failed to ensure namespace %s: %w", namespace, err)
+		}
+	}
+	c.knownNamespaces.Store(namespace, struct{}{})
+	return nil
+}
+
+// createTaskAction creates the CR. When its namespace was deleted after it was
+// remembered, the namespace is forgotten; a root action in a namespace Flyte manages
+// is then created again in a fresh namespace, otherwise the error is FailedPrecondition
+// so CreateRun fails the run instead of leaving it queued.
+func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *executorv1.TaskAction, isRoot bool) error {
+	err := c.k8sClient.Create(ctx, taskAction)
+	if err == nil || !namespaceGone(err) {
+		return err
+	}
+	namespaceMissing := false
+	if apierrors.IsNotFound(err) {
+		// NotFound can also mean the TaskAction resource itself is not served, so confirm.
+		ns := &corev1.Namespace{}
+		nsErr := c.k8sClient.Get(ctx, client.ObjectKey{Name: taskAction.Namespace}, ns)
+		switch {
+		case nsErr == nil && ns.Status.Phase != corev1.NamespaceTerminating:
+			return err
+		case nsErr != nil && !apierrors.IsNotFound(nsErr):
+			return fmt.Errorf("failed to check namespace %s: %w", taskAction.Namespace, nsErr)
+		}
+		namespaceMissing = nsErr != nil
+	}
+	c.knownNamespaces.Delete(taskAction.Namespace)
+	if isRoot && !c.requireExistingNamespaces && namespaceMissing {
+		if err := c.ensureNamespace(ctx, taskAction.Namespace); err != nil {
+			return err
+		}
+		if err = c.k8sClient.Create(ctx, taskAction); err == nil || !namespaceGone(err) {
+			return err
+		}
+	}
+	return connect.NewError(connect.CodeFailedPrecondition,
+		fmt.Errorf("failed to create TaskAction CR %s: %w", taskAction.Name, err))
+}
+
+// namespaceGone reports a Create refused because the object's namespace does not exist
+// or is being deleted.
+func namespaceGone(err error) bool {
+	return apierrors.IsNotFound(err) || apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause)
+}
+
+// ownsTaskAction reports whether taskAction is in a namespace this client places actions
+// in: the default one, or the one the template renders for its project and domain. The
+// informer is cluster-wide, so TaskActions of another Flyte install are skipped.
+func (c *ActionsClient) ownsTaskAction(taskAction *executorv1.TaskAction) bool {
+	if taskAction.Namespace == c.namespace {
+		return true
+	}
+	namespace, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace,
+		taskAction.GetLabels()["flyte.org/org"], taskAction.Spec.Project, taskAction.Spec.Domain)
+	return err == nil && namespace == taskAction.Namespace
+}
+
+// lookupNamespaces also returns the client's namespace, which holds runs started before
+// the template was set.
+func (c *ActionsClient) lookupNamespaces(runID *common.RunIdentifier) []string {
+	namespace, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace, runID.GetOrg(), runID.GetProject(), runID.GetDomain())
+	if err != nil || namespace == c.namespace {
+		return []string{c.namespace}
+	}
+	return []string{namespace, c.namespace}
+}
+
+// getTaskAction reads the action from its mapped namespace, falling back to the client's
+// namespace for runs started before the template was set.
+func (c *ActionsClient) getTaskAction(ctx context.Context, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
+	var err error
+	for _, namespace := range c.lookupNamespaces(actionID.GetRun()) {
+		if err = c.getTaskActionIn(ctx, c.k8sClient, namespace, actionID, taskAction); !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return err
+}
+
+// getTaskActionIn reads the action from namespace. Another run's same-named action in a
+// shared namespace is NotFound.
+func (c *ActionsClient) getTaskActionIn(ctx context.Context, reader client.Reader, namespace string, actionID *common.ActionIdentifier, taskAction *executorv1.TaskAction) error {
+	name := buildTaskActionName(actionID)
+	if err := reader.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, taskAction); err != nil {
+		return err
+	}
+	if c.sharedNamespace(namespace) && !belongsToRun(taskAction, actionID.GetRun()) {
+		return apierrors.NewNotFound(executorv1.GroupVersion.WithResource("taskactions").GroupResource(), name)
+	}
+	return nil
+}
+
+// sharedNamespace reports whether namespace can hold runs of several project-domains while
+// a template is set: the fallback namespace always can, a mapped one when the template
+// leaves out the project or the domain. A TaskAction name holds only the run name, so
+// lookups there must check the run's labels. Without a template every run shares the
+// default namespace, as before mapping existed, and nothing is checked.
+func (c *ActionsClient) sharedNamespace(namespace string) bool {
+	if c.namespaceTemplate == "" {
+		return false
+	}
+	return namespace == c.namespace ||
+		!strings.Contains(c.namespaceTemplate, "{{ project }}") ||
+		!strings.Contains(c.namespaceTemplate, "{{ domain }}")
+}
+
+func belongsToRun(taskAction *executorv1.TaskAction, runID *common.RunIdentifier) bool {
+	labels := taskAction.GetLabels()
+	return labels["flyte.org/project"] == runID.GetProject() && labels["flyte.org/domain"] == runID.GetDomain()
+}
+
+func (c *ActionsClient) listRunTaskActions(ctx context.Context, runID *common.RunIdentifier) ([]executorv1.TaskAction, error) {
+	var items []executorv1.TaskAction
+	for _, namespace := range c.lookupNamespaces(runID) {
+		taskActionList := &executorv1.TaskActionList{}
+		if err := c.k8sClient.List(ctx, taskActionList,
+			client.InNamespace(namespace),
+			client.MatchingLabels{
+				"flyte.org/project": runID.Project,
+				"flyte.org/domain":  runID.Domain,
+				"flyte.org/run":     runID.Name,
+			},
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, taskActionList.Items...)
+	}
+	return items, nil
 }
 
 // validateConditionDeclaredType enforces that a condition's declared type is a
@@ -1074,6 +1303,11 @@ func buildTaskActionName(actionID *common.ActionIdentifier) string {
 // It uses the same path structure as the executor's ComputeActionOutputPath so that
 // the SDK can find outputs written by the executor.
 func BuildOutputUri(ctx context.Context, ta *executorv1.TaskAction) string {
+	// A recovered action wrote nothing under this run's base; its result is the source run's.
+	// RecoveredFrom carries the outputs file, this returns the directory the SDK joins onto.
+	if ta.Spec.RecoveredFrom != nil {
+		return plugin.OutputPrefixOf(ta.Spec.RecoveredFrom.OutputUri)
+	}
 	if ta.Spec.RunOutputBase == "" {
 		return ""
 	}
@@ -1116,6 +1350,46 @@ func buildActionSpec(action *actions.Action, runSpec *task.RunSpec) *workflow.Ac
 	return actionSpec
 }
 
+// applyRunContext sets the OwnerReference on the parent and applies the run context reaching
+// this action: from the RunSpec for the root, from the parent CR for everything else.
+func (c *ActionsClient) applyRunContext(
+	ctx context.Context,
+	taskAction *executorv1.TaskAction,
+	action *actions.Action,
+	runSpec *task.RunSpec,
+	isRoot bool,
+) error {
+	if isRoot {
+		if err := c.placeRootAction(ctx, taskAction, action.ActionId); err != nil {
+			return err
+		}
+		return applyRunSpecToTaskAction(taskAction, runSpec)
+	}
+	parentTaskAction, err := c.setParentOwnership(ctx, taskAction, action.ActionId.Run, *action.ParentActionName)
+	if err != nil {
+		return err
+	}
+	// child actions inherit run context from parent
+	inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
+	return nil
+}
+
+// recoveryContextFromRunSpec returns nil for any run that is not a recovery.
+func recoveryContextFromRunSpec(runSpec *task.RunSpec) (*executorv1.RecoveryContext, error) {
+	relation := runSpec.GetRelation()
+	if relation.GetRelationType() != common.RelationType_RELATION_TYPE_RECOVER {
+		return nil, nil
+	}
+	relationBytes, err := proto.Marshal(relation)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal recovery relation: %w", err)
+	}
+	return &executorv1.RecoveryContext{
+		Relation:          relationBytes,
+		ForceRerunActions: runSpec.GetRecover().GetForceRerunActions(),
+	}, nil
+}
+
 func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
@@ -1125,8 +1399,16 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.RawDataPrefix = ""
 		taskAction.Spec.RunStartTime = ""
 		taskAction.Spec.TaskResourceDefaults = nil
+		taskAction.Spec.OverwriteCache = false
+		taskAction.Spec.RecoveryContext = nil
 		return nil
 	}
+
+	recoveryContext, err := recoveryContextFromRunSpec(runSpec)
+	if err != nil {
+		return err
+	}
+	taskAction.Spec.RecoveryContext = recoveryContext
 
 	runDefaultSettings := runSpec.GetDefaultSettings()
 	taskAction.Spec.RunStartTime = ""
@@ -1144,6 +1426,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		}
 		taskAction.Spec.TaskResourceDefaults = data
 	}
+	taskAction.Spec.OverwriteCache = runSpec.GetOverwriteCache() || runSpec.GetCacheConfig().GetOverwriteCache()
 	if runSpec.GetInterruptible() != nil {
 		value := runSpec.GetInterruptible().GetValue()
 		taskAction.Spec.Interruptible = &value
@@ -1172,12 +1455,14 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	if taskAction == nil || parentTaskAction == nil {
 		return
 	}
+	taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
 	taskAction.Spec.EnvVars = cloneStringMap(parentTaskAction.Spec.EnvVars)
 	taskAction.Spec.PodTemplateName = parentTaskAction.Spec.PodTemplateName
 	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix
 	taskAction.Spec.RunStartTime = parentTaskAction.Spec.RunStartTime
 	taskAction.Spec.TaskResourceDefaults = bytes.Clone(parentTaskAction.Spec.TaskResourceDefaults)
+	taskAction.Spec.OverwriteCache = parentTaskAction.Spec.OverwriteCache
 	if len(parentTaskAction.Annotations) > 0 {
 		if taskAction.Annotations == nil {
 			taskAction.Annotations = map[string]string{}

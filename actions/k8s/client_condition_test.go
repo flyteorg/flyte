@@ -227,7 +227,7 @@ func TestNotifyRunService_Condition(t *testing.T) {
 		return mockClient, &ActionsClient{
 			recordedFilter: testFilter(),
 			runClient:      mockClient,
-			subscribers:    make(map[string]map[chan *ActionUpdate]struct{}),
+			subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
 		}
 	}
 
@@ -242,7 +242,7 @@ func TestNotifyRunService_Condition(t *testing.T) {
 
 		mockClient.EXPECT().RecordAction(mock.Anything, mock.MatchedBy(func(r *connect.Request[workflow.RecordActionRequest]) bool {
 			return r.Msg.GetCondition().GetName() == "approve"
-		})).Return(&connect.Response[workflow.RecordActionResponse]{}, nil)
+		})).Return(acceptedRecordActionResponse(ta), nil)
 
 		c.notifyRunService(ctx, ta, update, watch.Added)
 	})
@@ -262,7 +262,7 @@ func TestNotifyRunService_Condition(t *testing.T) {
 		filter, err := fastcheck.NewOppoBloomFilter(128, "test", noop.NewMeterProvider())
 		require.NoError(t, err)
 		c.recordedFilter = filter
-		c.recordedFilter.Add(ctx, []byte(buildTaskActionName(update.ActionID)))
+		c.recordedFilter.Add(ctx, recordedFilterKey(ta))
 
 		mockClient.EXPECT().UpdateActionStatus(mock.Anything, mock.MatchedBy(func(r *connect.Request[workflow.UpdateActionStatusRequest]) bool {
 			return proto.Equal(r.Msg.GetOutput(), boolLiteral(true)) &&

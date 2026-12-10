@@ -122,7 +122,7 @@ func (r *tasksRepo) GetTask(ctx context.Context, key models.TaskKey) (*models.Ta
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("task not found: %v", key)
+			return nil, fmt.Errorf("%w: %v", interfaces.ErrTaskNotFound, key)
 		}
 		logger.Errorf(ctx, "failed to get task %v: %v", key, err)
 		return nil, fmt.Errorf("failed to get task %v: %w", key, err)

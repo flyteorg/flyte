@@ -630,9 +630,15 @@ func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, err
 	// Inject cluster-level default env vars (e.g. _U_EP_OVERRIDE) before user vars
 	// so they can be overridden by app-specific env vars if needed.
 	if len(c.cfg.DefaultEnvVars) > 0 && len(podSpec.Containers) > 0 {
+		set := make(map[string]bool, len(podSpec.Containers[0].Env))
+		for _, e := range podSpec.Containers[0].Env {
+			set[e.Name] = true
+		}
 		defaults := make([]corev1.EnvVar, 0, len(c.cfg.DefaultEnvVars))
 		for k, v := range c.cfg.DefaultEnvVars {
-			defaults = append(defaults, corev1.EnvVar{Name: k, Value: v})
+			if !set[k] {
+				defaults = append(defaults, corev1.EnvVar{Name: k, Value: v})
+			}
 		}
 		podSpec.Containers[0].Env = append(defaults, podSpec.Containers[0].Env...)
 	}
