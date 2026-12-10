@@ -929,6 +929,35 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(fake.finalizeCalls).To(Equal(1))
 		})
 
+		It("ends quota admission waiting at the task's queued timeout", func() {
+			nn := createTaskAction("quota-admission-queued-timeout", buildTaskTemplateBytesWithQueuedTimeoutAndRetries(0))
+			base := getTaskAction(nn).CreationTimestamp.Time
+			fakeClock := testingclock.NewFakeClock(base)
+			fake := &fakePlugin{
+				id: "quota-plugin",
+				transitions: []pluginsCore.Transition{
+					pluginsCore.DoTransition(pluginsCore.PhaseInfoWaitingForResources(
+						base, pluginsCore.DefaultPhaseVersion, "exceeded quota: tasks")),
+				},
+			}
+			reconciler := newReconciler(fake, fakeClock, &recordingEventsClient{}, nil)
+			request := reconcile.Request{NamespacedName: nn}
+
+			_, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			persisted := getTaskAction(nn)
+			Expect(isTerminal(persisted)).To(BeFalse())
+			Expect(persisted.Status.PluginPhase).To(Equal(pluginsCore.PhaseWaitingForResources.String()))
+
+			fakeClock.Step(3 * time.Second)
+			_, err = reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			persisted = getTaskAction(nn)
+			Expect(isTerminal(persisted)).To(BeTrue())
+			Expect(persisted.Status.ErrorState.Message).To(Equal("task attempt 1 exceeded its queued timeout of 2s"))
+			Expect(persisted.Status.Attempts).To(Equal(uint32(1)))
+		})
+
 		It("leaves tasks with no max runtime unlimited", func() {
 			startedAt := time.Date(2026, time.August, 25, 0, 0, 0, 0, time.UTC)
 			fakeClock := testingclock.NewFakeClock(startedAt)

@@ -25,16 +25,9 @@ by default). Neither path consumes user/system retries, and admission waiting
 does not start the execution-timeout clock. Kubernetes diagnostics are preserved;
 other Forbidden responses retain their existing handling.
 
-Quota waiting defaults to one hour and survives executor restarts. Continued
-rejection after the deadline fails permanently with `QuotaWaitTimeout`.
-Configure the timeout below, or set it to zero or negative to wait indefinitely.
-For Helm deployments, place it under `configuration.inline`:
-
-```yaml
-plugins:
-    k8s:
-        quota-wait-timeout: 1h
-```
+Waiting is bounded by the task's queued timeout (`TaskMetadata.timeouts.queued_timeout`),
+which persists across executor restarts. Without one, the task waits until quota is
+available or it is aborted.
 
 Only quantities reported by admission are compared; missing or malformed values
 fall back to waiting. Requests equal to a hard limit can also wait. This does not
@@ -51,8 +44,8 @@ go test ./executor/pkg/plugin/... ./flyteplugins/go/tasks/pluginmachinery/flytek
 KUBEBUILDER_ASSETS=/path/to/envtest go test ./executor/pkg/controller -run '^TestControllers$' -ginkgo.focus='quota admission' -count=1
 ```
 
-Coverage includes hard-cap failures, temporary contention, parsing, persisted
-waiting, timeout, recovery and cancellation. Scheduling cases are synthetic;
+Coverage includes hard-cap failures, temporary contention, parsing, queued
+timeout, recovery and cancellation. Scheduling cases are synthetic;
 no shared cluster or quota changes are required.
 
 ## Getting Started

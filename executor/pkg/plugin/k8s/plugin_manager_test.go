@@ -178,7 +178,7 @@ func TestLaunchResource_InvalidCreateFastFails(t *testing.T) {
 
 	pm := NewPluginManager("test", plugin, kubeClient, nil)
 
-	transition, err := pm.launchResource(context.Background(), tCtx, &time.Time{})
+	transition, err := pm.launchResource(context.Background(), tCtx)
 	assert.NoError(t, err)
 	assert.Equal(t, pluginsCore.PhasePermanentFailure, transition.Info().Phase())
 	assert.Equal(t, "InvalidResource", transition.Info().Err().GetCode())
@@ -323,8 +323,7 @@ func TestLaunchResourceErrors(t *testing.T) {
 
 			pm := NewPluginManager("test", plugin, kubeClient, nil)
 
-			var waitStartedAt time.Time
-			transition, err := pm.launchResource(context.Background(), tCtx, &waitStartedAt)
+			transition, err := pm.launchResource(context.Background(), tCtx)
 			if tt.wantErr {
 				assert.Error(t, err)
 				assert.Equal(t, pluginsCore.UnknownTransition, transition)
@@ -340,10 +339,7 @@ func TestLaunchResourceErrors(t *testing.T) {
 				assert.Nil(t, transition.Info().Err())
 			}
 			if tt.wantPhase == pluginsCore.PhaseWaitingForResources {
-				assert.False(t, waitStartedAt.IsZero())
 				assert.Contains(t, transition.Info().Reason(), tt.createErr.Error())
-			} else {
-				assert.True(t, waitStartedAt.IsZero())
 			}
 		})
 	}
@@ -444,7 +440,7 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 
 			pm := NewPluginManager("test", plugin, kubeClient, nil)
 
-			transition, err := pm.launchResource(context.Background(), tCtx, &time.Time{})
+			transition, err := pm.launchResource(context.Background(), tCtx)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
 			assert.Equal(t, tt.wantCode, transition.Info().Err().GetCode())
@@ -519,7 +515,7 @@ func TestHandle_WaitsForPreviousResourceToDrain(t *testing.T) {
 	assert.Equal(t, pluginsCore.PhaseWaitingForResources, written.K8sPluginState.Phase)
 }
 
-func TestHandle_QuotaWaitSurvivesRestartAndAdmits(t *testing.T) {
+func TestHandle_QuotaWaitAdmitsOnLaterRound(t *testing.T) {
 	quotaErr := k8serrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "name",
 		fmt.Errorf("exceeded quota: tasks, requested: requests.memory=3Gi, used: requests.memory=14Gi, limited: requests.memory=16Gi"))
 	createCalls := 0
@@ -561,9 +557,8 @@ func TestHandle_QuotaWaitSurvivesRestartAndAdmits(t *testing.T) {
 	tCtx.EXPECT().PluginStateWriter().Return(stateWriter)
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-	var waitStartedAt time.Time
 	for round := 0; round < 3; round++ {
-		manager := NewPluginManager("test", plugin, kubeClient)
+		manager := NewPluginManager("test", plugin, kubeClient, nil)
 		transition, err := manager.Handle(context.Background(), tCtx)
 		require.NoError(t, err)
 		require.Nil(t, transition.Info().Err())
@@ -574,82 +569,15 @@ func TestHandle_QuotaWaitSurvivesRestartAndAdmits(t *testing.T) {
 			assert.Equal(t, PluginPhaseNotStarted, persisted.Phase)
 			assert.Equal(t, pluginsCore.PhaseWaitingForResources, persisted.K8sPluginState.Phase)
 			assert.Contains(t, persisted.K8sPluginState.Reason, "exceeded quota: tasks")
-			require.False(t, persisted.QuotaWaitStartedAt.IsZero())
-			if round == 0 {
-				waitStartedAt = persisted.QuotaWaitStartedAt
-			}
-			assert.True(t, waitStartedAt.Equal(persisted.QuotaWaitStartedAt))
 			err = fakeClient.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "name"}, &v1.Pod{})
 			assert.True(t, k8serrors.IsNotFound(err))
 		} else {
 			assert.Equal(t, pluginsCore.PhaseQueued, transition.Info().Phase())
 			assert.Equal(t, PluginPhaseStarted, persisted.Phase)
-			assert.True(t, persisted.QuotaWaitStartedAt.IsZero())
 			require.NoError(t, fakeClient.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "name"}, &v1.Pod{}))
 		}
 	}
 	assert.Equal(t, 3, createCalls)
-}
-
-func TestLaunchResource_QuotaWaitTimeout(t *testing.T) {
-	for _, test := range []struct {
-		name        string
-		timeout     time.Duration
-		waited      time.Duration
-		wantPhase   pluginsCore.Phase
-		quotaReason string
-		wantCode    string
-	}{
-		{name: "deadline expired", timeout: time.Hour, waited: 2 * time.Hour, wantPhase: pluginsCore.PhasePermanentFailure},
-		{name: "within deadline", timeout: time.Hour, waited: time.Minute, wantPhase: pluginsCore.PhaseWaitingForResources},
-		{name: "deadline disabled", waited: 2 * time.Hour, wantPhase: pluginsCore.PhaseWaitingForResources},
-		{name: "negative deadline disables bound", timeout: -time.Minute, waited: 2 * time.Hour, wantPhase: pluginsCore.PhaseWaitingForResources},
-		{name: "hard cap overrides expired wait", timeout: time.Hour, waited: 2 * time.Hour, wantPhase: pluginsCore.PhasePermanentFailure,
-			quotaReason: "exceeded quota: tasks, requested: requests.memory=20Gi, used: requests.memory=0, limited: requests.memory=16Gi", wantCode: "QuotaRequestExceedsHardLimit"},
-		{name: "hard cap fails with wait bound disabled", waited: time.Minute, wantPhase: pluginsCore.PhasePermanentFailure,
-			quotaReason: "exceeded quota: tasks, requested: requests.memory=20Gi, used: requests.memory=0, limited: requests.memory=16Gi", wantCode: "QuotaRequestExceedsHardLimit"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			original := *config.GetK8sPluginConfig()
-			cfg := original
-			cfg.QuotaWaitTimeout.Duration = test.timeout
-			require.NoError(t, config.SetK8sPluginConfig(&cfg))
-			t.Cleanup(func() { require.NoError(t, config.SetK8sPluginConfig(&original)) })
-			quotaReason := test.quotaReason
-			if quotaReason == "" {
-				quotaReason = "exceeded quota: tasks"
-			}
-			quotaErr := k8serrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "name", fmt.Errorf("%s", quotaReason))
-			fakeClient := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).
-				WithInterceptorFuncs(interceptor.Funcs{
-					Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error { return quotaErr },
-				}).Build()
-			kubeClient := pluginsCoreMock.NewKubeClient(t)
-			kubeClient.EXPECT().GetClient().Return(fakeClient)
-			plugin := k8sMocks.NewPlugin(t)
-			plugin.EXPECT().GetProperties().Return(k8s.PluginProperties{})
-			plugin.EXPECT().BuildResource(mock.Anything, mock.Anything).Return(&v1.Pod{}, nil)
-			tCtx := pluginsCoreMock.NewTaskExecutionContext(t)
-			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
-			quotaWaitStartedAt := time.Now().Add(-test.waited)
-			waitStartedAt := quotaWaitStartedAt
-
-			transition, err := NewPluginManager("test", plugin, kubeClient).launchResource(context.Background(), tCtx, &quotaWaitStartedAt)
-			require.NoError(t, err)
-			assert.Equal(t, test.wantPhase, transition.Info().Phase())
-			assert.True(t, waitStartedAt.Equal(quotaWaitStartedAt))
-			if test.wantPhase.IsFailure() {
-				wantCode := test.wantCode
-				if wantCode == "" {
-					wantCode = "QuotaWaitTimeout"
-				}
-				assert.Equal(t, wantCode, transition.Info().Err().GetCode())
-				assert.Contains(t, transition.Info().Err().GetMessage(), quotaErr.Error())
-			} else {
-				assert.Nil(t, transition.Info().Err())
-			}
-		})
-	}
 }
 
 func TestAbort_QuotaWaitWithoutPod(t *testing.T) {
@@ -669,30 +597,8 @@ func TestAbort_QuotaWaitWithoutPod(t *testing.T) {
 	tCtx := pluginsCoreMock.NewTaskExecutionContext(t)
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-	require.NoError(t, NewPluginManager("test", plugin, kubeClient).Abort(context.Background(), tCtx))
+	require.NoError(t, NewPluginManager("test", plugin, kubeClient, nil).Abort(context.Background(), tCtx))
 	require.Equal(t, 1, deleteCalls)
-}
-
-func TestPluginState_QuotaWaitBackwardCompatibility(t *testing.T) {
-	previous := struct {
-		Phase               PluginPhase
-		K8sPluginState      k8s.PluginState
-		LastEventUpdate     time.Time
-		LastEventRecordedAt time.Time
-	}{Phase: PluginPhaseStarted, K8sPluginState: k8s.PluginState{Phase: pluginsCore.PhaseRunning}}
-	var encoded bytes.Buffer
-	require.NoError(t, gob.NewEncoder(&encoded).Encode(previous))
-	var current PluginState
-	require.NoError(t, gob.NewDecoder(&encoded).Decode(&current))
-	require.Equal(t, PluginPhaseStarted, current.Phase)
-	require.Equal(t, pluginsCore.PhaseRunning, current.K8sPluginState.Phase)
-	require.True(t, current.QuotaWaitStartedAt.IsZero())
-
-	current.QuotaWaitStartedAt = time.Now()
-	require.NoError(t, gob.NewEncoder(&encoded).Encode(current))
-	require.NoError(t, gob.NewDecoder(&encoded).Decode(&previous))
-	require.Equal(t, PluginPhaseStarted, previous.Phase)
-	require.Equal(t, pluginsCore.PhaseRunning, previous.K8sPluginState.Phase)
 }
 
 func TestHandle_CorruptedPluginStateFailsPermanently(t *testing.T) {
