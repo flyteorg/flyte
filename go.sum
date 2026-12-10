@@ -597,8 +597,8 @@ knative.dev/networking v0.0.0-20261026130131-cfc431598730 h1:DAe+YRTg3fOoQreuVX+
 knative.dev/networking v0.0.0-20261026130131-cfc431598730/go.mod h1:lL79ILxQUqN1r5QDhgDeNre3Hxf9GM15v/NLQ7fZcwQ=
 knative.dev/pkg v0.0.0-20261128164806-08c708b0ca6b h1:bbKGmr9jw2weIscI6rjFlQhjOtARKA4yHn/hDcpwMlE=
 knative.dev/pkg v0.0.0-20261128164806-08c708b0ca6b/go.mod h1:eiP8n2b6BwWg1j2zxZcy0IgEQoa+u8ZN7xfhkhWskNE=
-knative.dev/serving v0.51.1 h1:QD2QKF0P73GBFWXUur1ooffpMqOadnUetoqW/hZNNz0=
-knative.dev/serving v0.51.1/go.mod h1:hqLaxC20qBUUedKF14Uo50RKuxtElAFlnVzsieQPLj4=
+knative.dev/serving v0.51.2 h1:r0TDS8B7CGqyhVtx+BLrxcU6XNJcbScEeBnkKTLyFvs=
+knative.dev/serving v0.51.2/go.mod h1:hqLaxC20qBUUedKF14Uo50RKuxtElAFlnVzsieQPLj4=
 sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.36.0 h1:/YpDJ4vReG7ZmzSpBGxduXgywWkJU9zHubgJG03MT+Y=
 sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.36.0/go.mod h1:tJo1aepTXyR+8Xs3sUsGBDk4Ub2AM5dPAPKJx0mpm5c=
 sigs.k8s.io/controller-runtime v0.25.3 h1:b4OcZSY/aKHY8JG+rBlQmQ1xLs574+ZBEjv1dtfLd80=
