@@ -77,6 +77,9 @@ type TaskExecutionMetadata interface {
 	GetSecurityContext() *core.SecurityContext
 	IsInterruptible() bool
 	GetPlatformResources() *v1.ResourceRequirements
+	// GetMirrorLimitsRequest reports whether an unset limit is filled with
+	// the request instead of the platform limit
+	GetMirrorLimitsRequest() bool
 	GetInterruptibleFailureThreshold() int32
 	GetEnvironmentVariables() map[string]string
 	GetExternalResourceAttributes() ExternalResourceAttributes

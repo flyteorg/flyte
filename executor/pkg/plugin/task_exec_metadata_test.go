@@ -541,3 +541,30 @@ func TestNewTaskExecutionMetadata_DefaultAccelerator(t *testing.T) {
 		})
 	}
 }
+
+func TestNewTaskExecutionMetadata_MirrorLimitsRequest(t *testing.T) {
+	newMeta := func(t *testing.T, defaults *task.TaskResourceDefaults) pluginsCore.TaskExecutionMetadata {
+		var data []byte
+		if defaults != nil {
+			var err error
+			data, err = proto.Marshal(defaults)
+			require.NoError(t, err)
+		}
+		meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{Spec: flyteorgv1.TaskActionSpec{
+			TaskResourceDefaults: data,
+		}})
+		require.NoError(t, err)
+		return meta
+	}
+
+	t.Run("defaults to false", func(t *testing.T) {
+		require.False(t, newMeta(t, nil).GetMirrorLimitsRequest())
+	})
+
+	t.Run("run defaults set it", func(t *testing.T) {
+		require.True(t, newMeta(t, &task.TaskResourceDefaults{MirrorLimitsRequest: true}).GetMirrorLimitsRequest())
+		require.False(t, newMeta(t, &task.TaskResourceDefaults{
+			Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		}).GetMirrorLimitsRequest())
+	})
+}
