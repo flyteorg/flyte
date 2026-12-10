@@ -1756,6 +1756,89 @@ func TestNodeExecutor_AbortHandler(t *testing.T) {
 	})
 }
 
+// ladderDAG builds levels of two succeeded nodes, each pointing at both nodes of the next level,
+// so the number of paths to the last level, in lastPhase, doubles with every level.
+// It returns the DAG, a lookup that counts status reads per node, and the start node.
+func ladderDAG(t *testing.T, levels int, lastPhase v1alpha1.NodePhase) (*mocks4.DAGStructure, *mocks4.NodeLookup, map[string]int, *mocks.ExecutableNode) {
+	dag := mocks4.NewDAGStructure(t)
+	nl := mocks4.NewNodeLookup(t)
+	statusReads := map[string]int{}
+	nodeID := func(level, i int) string { return fmt.Sprintf("n%d-%d", level, i) }
+
+	var start *mocks.ExecutableNode
+	for level := 0; level < levels; level++ {
+		for i := 0; i < 2; i++ {
+			id := nodeID(level, i)
+			n := &mocks.ExecutableNode{}
+			n.EXPECT().GetID().Return(id).Maybe()
+			n.EXPECT().GetKind().Return(v1alpha1.NodeKindTask).Maybe()
+			nl.EXPECT().GetNode(id).Return(n, true).Maybe()
+
+			ns := &mocks.ExecutableNodeStatus{}
+			phase := v1alpha1.NodePhaseSucceeded
+			if level == levels-1 {
+				phase = lastPhase
+			}
+			ns.EXPECT().GetPhase().Return(phase).Maybe()
+			nl.EXPECT().GetNodeExecutionStatus(mock.Anything, id).RunAndReturn(
+				func(context.Context, string) v1alpha1.ExecutableNodeStatus {
+					statusReads[id]++
+					return ns
+				}).Maybe()
+
+			if level < levels-1 {
+				dag.EXPECT().FromNode(id).Return([]string{nodeID(level+1, 0), nodeID(level+1, 1)}, nil).Maybe()
+			}
+			if start == nil {
+				start = n
+			}
+		}
+	}
+	return dag, nl, statusReads, start
+}
+
+func TestNodeExecutor_AbortHandler_VisitsEachNodeOnce(t *testing.T) {
+	dag, nl, statusReads, start := ladderDAG(t, 4, v1alpha1.NodePhaseNotYetStarted)
+	exec := recursiveNodeExecutor{}
+
+	err := exec.AbortHandler(context.Background(), nil, dag, nl, start, "aborting")
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]int{"n0-0": 1, "n1-0": 1, "n1-1": 1, "n2-0": 1, "n2-1": 1, "n3-0": 1, "n3-1": 1}, statusReads)
+}
+
+func TestNodeExecutor_AbortHandler_ReturnsDownstreamErrors(t *testing.T) {
+	dag, nl, _, start := ladderDAG(t, 3, v1alpha1.NodePhaseRunning)
+	hf := nodemocks.NewHandlerFactory(t)
+	hf.EXPECT().GetHandler(v1alpha1.NodeKindTask).Return(nil, fmt.Errorf("no handler")).Times(2)
+	exec := recursiveNodeExecutor{nodeHandlerFactory: hf}
+
+	err := exec.AbortHandler(context.Background(), nil, dag, nl, start, "aborting")
+
+	assert.ErrorContains(t, err, "no handler")
+}
+
+func TestNodeExecutor_FinalizeHandler_VisitsEachNodeOnce(t *testing.T) {
+	dag, nl, statusReads, start := ladderDAG(t, 4, v1alpha1.NodePhaseNotYetStarted)
+	exec := recursiveNodeExecutor{}
+
+	err := exec.FinalizeHandler(context.Background(), nil, dag, nl, start)
+
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]int{"n0-0": 1, "n1-0": 1, "n1-1": 1, "n2-0": 1, "n2-1": 1, "n3-0": 1, "n3-1": 1}, statusReads)
+}
+
+func TestNodeExecutor_FinalizeHandler_ReturnsDownstreamErrors(t *testing.T) {
+	dag, nl, _, start := ladderDAG(t, 3, v1alpha1.NodePhaseRunning)
+	hf := nodemocks.NewHandlerFactory(t)
+	hf.EXPECT().GetHandler(v1alpha1.NodeKindTask).Return(nil, fmt.Errorf("no handler")).Times(2)
+	exec := recursiveNodeExecutor{nodeHandlerFactory: hf}
+
+	err := exec.FinalizeHandler(context.Background(), nil, dag, nl, start)
+
+	assert.ErrorContains(t, err, "no handler")
+}
+
 func TestNodeExecutor_FinalizeHandler(t *testing.T) {
 	ctx := context.Background()
 	exec := recursiveNodeExecutor{}
