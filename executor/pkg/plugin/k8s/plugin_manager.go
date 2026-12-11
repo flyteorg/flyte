@@ -169,8 +169,9 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 						fmt.Sprintf("resource request exceeds a hard quota limit and cannot fit even without other usage: %v", err), nil)), nil
 				}
 				// The task's queued timeout bounds this wait.
+				logger.Infof(ctx, "Waiting for resource quota admission: %v", err)
 				return pluginsCore.DoTransition(pluginsCore.PhaseInfoWaitingForResources(
-					time.Now(), pluginsCore.DefaultPhaseVersion, err.Error())), nil
+					time.Now(), pluginsCore.DefaultPhaseVersion, quotaWaitReason(err))), nil
 			}
 			return pluginsCore.DoTransition(pluginsCore.PhaseInfoRetryableFailure("RuntimeFailure", err.Error(), nil)), nil
 		}
@@ -204,7 +205,36 @@ func isQuotaExceeded(err error) bool {
 		return false
 	}
 	_, reason, found := strings.Cut(status.Status().Message, " is forbidden: ")
-	return found && strings.HasPrefix(reason, "exceeded quota: ")
+	return found && strings.HasPrefix(reason, quotaWaitReasonPrefix)
+}
+
+const quotaWaitReasonPrefix = "exceeded quota: "
+
+// quotaWaitReason names the quota and the resources over it, leaving out usage so the
+// reason stays the same across rounds.
+func quotaWaitReason(err error) string {
+	var status k8serrors.APIStatus
+	if !stderrors.As(err, &status) {
+		return strings.TrimSuffix(quotaWaitReasonPrefix, ": ")
+	}
+	_, reason, _ := strings.Cut(status.Status().Message, " is forbidden: ")
+	reason = strings.TrimPrefix(reason, quotaWaitReasonPrefix)
+	name, details, _ := strings.Cut(reason, ", requested: ")
+	_, limited, found := strings.Cut(details, ", limited: ")
+	if !found {
+		return quotaWaitReasonPrefix + name
+	}
+	var resources []string
+	for _, entry := range strings.Split(limited, ",") {
+		if resourceName, _, ok := strings.Cut(strings.TrimSpace(entry), "="); ok && resourceName != "" {
+			resources = append(resources, resourceName)
+		}
+	}
+	if len(resources) == 0 {
+		return quotaWaitReasonPrefix + name
+	}
+	sort.Strings(resources)
+	return fmt.Sprintf("%s%s (%s)", quotaWaitReasonPrefix, name, strings.Join(resources, ","))
 }
 
 func quotaRequestExceedsHardLimit(err error) bool {

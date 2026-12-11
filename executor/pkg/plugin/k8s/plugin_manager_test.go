@@ -9,6 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,10 +340,47 @@ func TestLaunchResourceErrors(t *testing.T) {
 				assert.Nil(t, transition.Info().Err())
 			}
 			if tt.wantPhase == pluginsCore.PhaseWaitingForResources {
-				assert.Contains(t, transition.Info().Reason(), tt.createErr.Error())
+				assert.True(t, strings.HasPrefix(transition.Info().Reason(), quotaWaitReasonPrefix+"tasks"))
+				assert.NotContains(t, transition.Info().Reason(), "used:")
 			}
 		})
 	}
+}
+
+func TestQuotaWaitReason(t *testing.T) {
+	forbidden := func(msg string) error {
+		return k8serrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "name", fmt.Errorf("%s", msg))
+	}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "names quota and exceeded resources",
+			err:  forbidden("exceeded quota: tasks, requested: requests.memory=3Gi,requests.cpu=1, used: requests.memory=14Gi,requests.cpu=15, limited: requests.memory=16Gi,requests.cpu=16"),
+			want: "exceeded quota: tasks (requests.cpu,requests.memory)",
+		},
+		{
+			name: "missing limited keeps quota name",
+			err:  forbidden("exceeded quota: tasks, requested: requests.memory=3Gi"),
+			want: "exceeded quota: tasks",
+		},
+		{
+			name: "wrapped",
+			err:  fmt.Errorf("create: %w", forbidden("exceeded quota: tasks, requested: pods=1, used: pods=10, limited: pods=10")),
+			want: "exceeded quota: tasks (pods)",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.want, quotaWaitReason(test.err))
+		})
+	}
+
+	a := forbidden("exceeded quota: tasks, requested: requests.memory=3Gi, used: requests.memory=14Gi, limited: requests.memory=16Gi")
+	b := forbidden("exceeded quota: tasks, requested: requests.memory=3Gi, used: requests.memory=15Gi, limited: requests.memory=16Gi")
+	assert.Equal(t, quotaWaitReason(a), quotaWaitReason(b))
 }
 
 func TestQuotaRequestExceedsHardLimit(t *testing.T) {

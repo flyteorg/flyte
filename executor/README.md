@@ -21,9 +21,10 @@ When Kubernetes rejects resource creation with `Forbidden: exceeded quota`, the
 executor fails permanently with `QuotaRequestExceedsHardLimit` if a reported
 request or limit exceeds its hard quota. Otherwise, it reports
 `WAITING_FOR_RESOURCES` and retries admission on reconciliation (every 10 seconds
-by default). Neither path consumes user/system retries, and admission waiting
-does not start the execution-timeout clock. Kubernetes diagnostics are preserved;
-other Forbidden responses retain their existing handling.
+by default). Waiting does not consume user/system retries or start the
+execution-timeout clock. The full admission message is logged; the reported reason
+names only the quota and the resources over it. Other Forbidden responses retain
+their existing handling.
 
 Waiting is bounded by the task's queued timeout (`TaskMetadata.timeouts.queued_timeout`),
 which persists across executor restarts. Without one, the task waits until quota is
