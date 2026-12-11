@@ -17,7 +17,7 @@ import type { Relation } from "../common/run_pb.ts";
 import { file_flyteidl2_common_run } from "../common/run_pb.ts";
 import type { CatalogCacheStatus } from "../core/catalog_pb.ts";
 import { file_flyteidl2_core_catalog } from "../core/catalog_pb.ts";
-import type { GpuFault, LogContext, TaskLog } from "../core/execution_pb.ts";
+import type { ExecutionError_Category, GpuFault, LogContext, TaskLog } from "../core/execution_pb.ts";
 import { file_flyteidl2_core_execution } from "../core/execution_pb.ts";
 import type { Literal } from "../core/literals_pb.ts";
 import { file_flyteidl2_core_literals } from "../core/literals_pb.ts";
@@ -37,7 +37,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file flyteidl2/workflow/run_definition.proto.
  */
 export const file_flyteidl2_workflow_run_definition: GenFile = /*@__PURE__*/
-  fileDesc("CidmbHl0ZWlkbDIvd29ya2Zsb3cvcnVuX2RlZmluaXRpb24ucHJvdG8SEmZseXRlaWRsMi53b3JrZmxvdyKVAQoDUnVuEioKBmFjdGlvbhgBIAEoCzIaLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb24SMwoGbGFiZWxzGAIgAygLMiMuZmx5dGVpZGwyLndvcmtmbG93LlJ1bi5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBImoKClJ1bkRldGFpbHMSKQoIcnVuX3NwZWMYASABKAsyFy5mbHl0ZWlkbDIudGFzay5SdW5TcGVjEjEKBmFjdGlvbhgCIAEoCzIhLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb25EZXRhaWxzIrEBCgpUYXNrQWN0aW9uEioKAmlkGAEgASgLMh4uZmx5dGVpZGwyLnRhc2suVGFza0lkZW50aWZpZXISLgoEc3BlYxgCIAEoCzIYLmZseXRlaWRsMi50YXNrLlRhc2tTcGVjQga6SAPIAQESLwoJY2FjaGVfa2V5GAMgASgLMhwuZ29vZ2xlLnByb3RvYnVmLlN0cmluZ1ZhbHVlEg0KBXF1ZXVlGAQgASgJUgdjbHVzdGVyIqYCCgtUcmFjZUFjdGlvbhIVCgRuYW1lGAEgASgJQge6SARyAhABEiwKBXBoYXNlGAIgASgOMh0uZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25QaGFzZRIuCgpzdGFydF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIxCghlbmRfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBIAIgBARIxCgdvdXRwdXRzGAUgASgLMiAuZmx5dGVpZGwyLnRhc2suT3V0cHV0UmVmZXJlbmNlcxIvCgRzcGVjGAYgASgLMhkuZmx5dGVpZGwyLnRhc2suVHJhY2VTcGVjQga6SAPIAQFCCwoJX2VuZF90aW1lItoCCg9Db25kaXRpb25BY3Rpb24SFQoEbmFtZRgBIAEoCUIHukgEcgIQARIpCgR0eXBlGAYgASgLMhsuZmx5dGVpZGwyLmNvcmUuTGl0ZXJhbFR5cGUSGAoGcHJvbXB0GAcgASgJQgi6SAVyAxiAIBIdCgtkZXNjcmlwdGlvbhgIIAEoCUIIukgFcgMYgBASPAoLcHJvbXB0X3R5cGUYCSABKA4yJy5mbHl0ZWlkbDIud29ya2Zsb3cuQ29uZGl0aW9uUHJvbXB0VHlwZRIqCgd0aW1lb3V0GAogASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjUKB3dlYmhvb2sYCyABKAsyJC5mbHl0ZWlkbDIud29ya2Zsb3cuQ29uZGl0aW9uV2ViaG9va0oECAIQA0oECAMQBEoECAQQBVIGcnVuX2lkUglhY3Rpb25faWRSBmdsb2JhbCJJChBDb25kaXRpb25XZWJob29rEgsKA3VybBgBIAEoCRIoCgdwYXlsb2FkGAIgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCKFAQoSVGFza0FjdGlvbk1ldGFkYXRhEioKAmlkGAEgASgLMh4uZmx5dGVpZGwyLnRhc2suVGFza0lkZW50aWZpZXISEQoJdGFza190eXBlGAIgASgJEhIKCnNob3J0X25hbWUYAyABKAkSEgoFcXVldWUYBCABKAlIAIgBAUIICgZfcXVldWUiIwoTVHJhY2VBY3Rpb25NZXRhZGF0YRIMCgRuYW1lGAEgASgJIn8KF0NvbmRpdGlvbkFjdGlvbk1ldGFkYXRhEgwKBG5hbWUYASABKAkSKQoEdHlwZRgFIAEoCzIbLmZseXRlaWRsMi5jb3JlLkxpdGVyYWxUeXBlSgQIAhADSgQIAxAESgQIBBAFUgZydW5faWRSCWFjdGlvbl9pZFIGZ2xvYmFsIq4FCg5BY3Rpb25NZXRhZGF0YRIOCgZwYXJlbnQYAyABKAkSDQoFZ3JvdXAYBSABKAkSNwoLZXhlY3V0ZWRfYnkYBiABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkVucmljaGVkSWRlbnRpdHkSNgoEdGFzaxgHIAEoCzImLmZseXRlaWRsMi53b3JrZmxvdy5UYXNrQWN0aW9uTWV0YWRhdGFIABI4CgV0cmFjZRgIIAEoCzInLmZseXRlaWRsMi53b3JrZmxvdy5UcmFjZUFjdGlvbk1ldGFkYXRhSAASQAoJY29uZGl0aW9uGAkgASgLMisuZmx5dGVpZGwyLndvcmtmbG93LkNvbmRpdGlvbkFjdGlvbk1ldGFkYXRhSAASMwoLYWN0aW9uX3R5cGUYCiABKA4yHi5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uVHlwZRI3Cgp0cmlnZ2VyX2lkGAsgASgLMiMuZmx5dGVpZGwyLmNvbW1vbi5UcmlnZ2VySWRlbnRpZmllchIYChBlbnZpcm9ubWVudF9uYW1lGAwgASgJEhQKDGZ1bnRpb25fbmFtZRgNIAEoCRIUCgx0cmlnZ2VyX25hbWUYDiABKAkSOwoMdHJpZ2dlcl90eXBlGA8gASgLMiUuZmx5dGVpZGwyLnRhc2suVHJpZ2dlckF1dG9tYXRpb25TcGVjEi0KBnNvdXJjZRgQIAEoDjIdLmZseXRlaWRsMi53b3JrZmxvdy5SdW5Tb3VyY2USLAoIcmVsYXRpb24YESABKAsyGi5mbHl0ZWlkbDIuY29tbW9uLlJlbGF0aW9uEjoKDnJlY292ZXJlZF9mcm9tGBIgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25JZGVudGlmaWVyQgYKBHNwZWMikgMKDEFjdGlvblN0YXR1cxIsCgVwaGFzZRgBIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2USLgoKc3RhcnRfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoIZW5kX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESGQoIYXR0ZW1wdHMYBCABKA1CB7pIBCoCIAASOAoMY2FjaGVfc3RhdHVzGAUgASgOMiIuZmx5dGVpZGwyLmNvcmUuQ2F0YWxvZ0NhY2hlU3RhdHVzEhgKC2R1cmF0aW9uX21zGAYgASgESAGIAQESLQoJcXVldWVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI2ChJ3b3JrZXJfYXNzaWduZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgsKCV9lbmRfdGltZUIOCgxfZHVyYXRpb25fbXMioAEKBkFjdGlvbhIuCgJpZBgBIAEoCzIiLmZseXRlaWRsMi5jb21tb24uQWN0aW9uSWRlbnRpZmllchI0CghtZXRhZGF0YRgCIAEoCzIiLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb25NZXRhZGF0YRIwCgZzdGF0dXMYAyABKAsyIC5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uU3RhdHVzIuoBCg5FbnJpY2hlZEFjdGlvbhIqCgZhY3Rpb24YASABKAsyGi5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uEhQKDG1lZXRzX2ZpbHRlchgCIAEoCBJaChVjaGlsZHJlbl9waGFzZV9jb3VudHMYAyADKAsyOy5mbHl0ZWlkbDIud29ya2Zsb3cuRW5yaWNoZWRBY3Rpb24uQ2hpbGRyZW5QaGFzZUNvdW50c0VudHJ5GjoKGENoaWxkcmVuUGhhc2VDb3VudHNFbnRyeRILCgNrZXkYASABKAUSDQoFdmFsdWUYAiABKAU6AjgBIscBCglFcnJvckluZm8SDwoHbWVzc2FnZRgBIAEoCRIwCgRraW5kGAIgASgOMiIuZmx5dGVpZGwyLndvcmtmbG93LkVycm9ySW5mby5LaW5kEgwKBGNvZGUYAyABKAkSKwoJZ3B1X2ZhdWx0GAQgASgLMhguZmx5dGVpZGwyLmNvcmUuR3B1RmF1bHQiPAoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASDQoJS0lORF9VU0VSEAESDwoLS0lORF9TWVNURU0QAiJTCglBYm9ydEluZm8SDgoGcmVhc29uGAEgASgJEjYKCmFib3J0ZWRfYnkYAiABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkVucmljaGVkSWRlbnRpdHkibwoKU2lnbmFsSW5mbxI4CgxzaWduYWxsZWRfYnkYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkVucmljaGVkSWRlbnRpdHkSJwoGb3V0cHV0GAIgASgLMhcuZmx5dGVpZGwyLmNvcmUuTGl0ZXJhbCKfBAoNQWN0aW9uRGV0YWlscxIuCgJpZBgBIAEoCzIiLmZseXRlaWRsMi5jb21tb24uQWN0aW9uSWRlbnRpZmllchI0CghtZXRhZGF0YRgCIAEoCzIiLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb25NZXRhZGF0YRIwCgZzdGF0dXMYAyABKAsyIC5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uU3RhdHVzEjMKCmVycm9yX2luZm8YBCABKAsyHS5mbHl0ZWlkbDIud29ya2Zsb3cuRXJyb3JJbmZvSAASMwoKYWJvcnRfaW5mbxgFIAEoCzIdLmZseXRlaWRsMi53b3JrZmxvdy5BYm9ydEluZm9IABI1CgtzaWduYWxfaW5mbxgKIAEoCzIeLmZseXRlaWRsMi53b3JrZmxvdy5TaWduYWxJbmZvSAASKAoEdGFzaxgGIAEoCzIYLmZseXRlaWRsMi50YXNrLlRhc2tTcGVjSAESKgoFdHJhY2UYCCABKAsyGS5mbHl0ZWlkbDIudGFzay5UcmFjZVNwZWNIARI4Cgljb25kaXRpb24YCSABKAsyIy5mbHl0ZWlkbDIud29ya2Zsb3cuQ29uZGl0aW9uQWN0aW9uSAESMwoIYXR0ZW1wdHMYByADKAsyIS5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uQXR0ZW1wdEIICgZyZXN1bHRCBgoEc3BlYyKzBQoNQWN0aW9uQXR0ZW1wdBIsCgVwaGFzZRgBIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2USLgoKc3RhcnRfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoIZW5kX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESNgoKZXJyb3JfaW5mbxgEIAEoCzIdLmZseXRlaWRsMi53b3JrZmxvdy5FcnJvckluZm9IAYgBARIYCgdhdHRlbXB0GAUgASgNQge6SAQqAiAAEikKCGxvZ19pbmZvGAYgAygLMhcuZmx5dGVpZGwyLmNvcmUuVGFza0xvZxIxCgdvdXRwdXRzGAcgASgLMiAuZmx5dGVpZGwyLnRhc2suT3V0cHV0UmVmZXJlbmNlcxIWCg5sb2dzX2F2YWlsYWJsZRgIIAEoCBI4CgxjYWNoZV9zdGF0dXMYCSABKA4yIi5mbHl0ZWlkbDIuY29yZS5DYXRhbG9nQ2FjaGVTdGF0dXMSOAoOY2x1c3Rlcl9ldmVudHMYCiADKAsyIC5mbHl0ZWlkbDIud29ya2Zsb3cuQ2x1c3RlckV2ZW50Ej4KEXBoYXNlX3RyYW5zaXRpb25zGAsgAygLMiMuZmx5dGVpZGwyLndvcmtmbG93LlBoYXNlVHJhbnNpdGlvbhIPCgdjbHVzdGVyGAwgASgJEi8KC2xvZ19jb250ZXh0GA0gASgLMhouZmx5dGVpZGwyLmNvcmUuTG9nQ29udGV4dBI3Cg5jYWNoZV9tZXRhZGF0YRgOIAEoCzIfLmZseXRlaWRsMi5jb21tb24uQ2FjaGVNZXRhZGF0YUILCglfZW5kX3RpbWVCDQoLX2Vycm9yX2luZm8irAIKDENsdXN0ZXJFdmVudBIvCgtvY2N1cnJlZF9hdBgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHbWVzc2FnZRgCIAEoCRIzCgR0eXBlGAMgASgOMiUuZmx5dGVpZGwyLndvcmtmbG93LkNsdXN0ZXJFdmVudC5UeXBlEg4KBnJlYXNvbhgEIAEoCRIYChBzb3VyY2VfY29tcG9uZW50GAUgASgJEg0KBWNvdW50GAYgASgFEisKCWdwdV9mYXVsdBgHIAEoCzIYLmZseXRlaWRsMi5jb3JlLkdwdUZhdWx0Ij8KBFR5cGUSFAoQVFlQRV9VTlNQRUNJRklFRBAAEg8KC1RZUEVfTk9STUFMEAESEAoMVFlQRV9XQVJOSU5HEAIirwEKD1BoYXNlVHJhbnNpdGlvbhIsCgVwaGFzZRgBIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2USLgoKc3RhcnRfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoIZW5kX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQFCCwoJX2VuZF90aW1lIo8GCgtBY3Rpb25FdmVudBI2CgJpZBgBIAEoCzIiLmZseXRlaWRsMi5jb21tb24uQWN0aW9uSWRlbnRpZmllckIGukgDyAEBEhgKB2F0dGVtcHQYAiABKA1CB7pIBCoCIAASLAoFcGhhc2UYAyABKA4yHS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvblBoYXNlEg8KB3ZlcnNpb24YBCABKA0SMgoKc3RhcnRfdGltZRgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCAhgBEjAKDHVwZGF0ZWRfdGltZRgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNQoIZW5kX3RpbWUYByABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgIYAUgAiAEBEjYKCmVycm9yX2luZm8YCCABKAsyHS5mbHl0ZWlkbDIud29ya2Zsb3cuRXJyb3JJbmZvSAGIAQESKQoIbG9nX2luZm8YCSADKAsyFy5mbHl0ZWlkbDIuY29yZS5UYXNrTG9nEi8KC2xvZ19jb250ZXh0GAogASgLMhouZmx5dGVpZGwyLmNvcmUuTG9nQ29udGV4dBIPCgdjbHVzdGVyGAsgASgJEjEKB291dHB1dHMYDCABKAsyIC5mbHl0ZWlkbDIudGFzay5PdXRwdXRSZWZlcmVuY2VzEjgKDGNhY2hlX3N0YXR1cxgNIAEoDjIiLmZseXRlaWRsMi5jb3JlLkNhdGFsb2dDYWNoZVN0YXR1cxI4Cg5jbHVzdGVyX2V2ZW50cxgOIAMoCzIgLmZseXRlaWRsMi53b3JrZmxvdy5DbHVzdGVyRXZlbnQSMQoNcmVwb3J0ZWRfdGltZRgPIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoOY2FjaGVfbWV0YWRhdGEYECABKAsyHy5mbHl0ZWlkbDIuY29tbW9uLkNhY2hlTWV0YWRhdGFCCwoJX2VuZF90aW1lQg0KC19lcnJvcl9pbmZvIqYDCgpBY3Rpb25TcGVjEj0KCWFjdGlvbl9pZBgBIAEoCzIiLmZseXRlaWRsMi5jb21tb24uQWN0aW9uSWRlbnRpZmllckIGukgDyAEBEh8KEnBhcmVudF9hY3Rpb25fbmFtZRgCIAEoCUgBiAEBEikKCHJ1bl9zcGVjGAMgASgLMhcuZmx5dGVpZGwyLnRhc2suUnVuU3BlYxIaCglpbnB1dF91cmkYBCABKAlCB7pIBHICEAESIAoPcnVuX291dHB1dF9iYXNlGAUgASgJQge6SARyAhABEi4KBHRhc2sYBiABKAsyHi5mbHl0ZWlkbDIud29ya2Zsb3cuVGFza0FjdGlvbkgAEjgKCWNvbmRpdGlvbhgHIAEoCzIjLmZseXRlaWRsMi53b3JrZmxvdy5Db25kaXRpb25BY3Rpb25IABIwCgV0cmFjZRgKIAEoCzIfLmZseXRlaWRsMi53b3JrZmxvdy5UcmFjZUFjdGlvbkgAEg0KBWdyb3VwGAggASgJQg0KBHNwZWMSBbpIAggBQhUKE19wYXJlbnRfYWN0aW9uX25hbWUi5AYKCVRhc2tHcm91cBIRCgl0YXNrX25hbWUYASABKAkSGAoQZW52aXJvbm1lbnRfbmFtZRgCIAEoCRISCgp0b3RhbF9ydW5zGAMgASgDEjMKD2xhdGVzdF9ydW5fdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASQwoPcmVjZW50X3N0YXR1c2VzGAUgAygLMiouZmx5dGVpZGwyLndvcmtmbG93LlRhc2tHcm91cC5SZWNlbnRTdGF0dXMSHAoUYXZlcmFnZV9mYWlsdXJlX3JhdGUYBiABKAESMwoQYXZlcmFnZV9kdXJhdGlvbhgHIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI4ChRsYXRlc3RfZmluaXNoZWRfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNgoKY3JlYXRlZF9ieRgJIAMoCzIiLmZseXRlaWRsMi5jb21tb24uRW5yaWNoZWRJZGVudGl0eRIVCg1zaG91bGRfZGVsZXRlGAogASgIEhIKCnNob3J0X25hbWUYCyABKAkSPwoMZXJyb3JfY291bnRzGAwgASgLMikuZmx5dGVpZGwyLndvcmtmbG93LlRhc2tHcm91cC5FcnJvckNvdW50cxI/CgxwaGFzZV9jb3VudHMYDSADKAsyKS5mbHl0ZWlkbDIud29ya2Zsb3cuVGFza0dyb3VwLlBoYXNlQ291bnRzEjoKF2F2ZXJhZ2VfdGltZV90b19ydW5uaW5nGA4gASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uGk4KDFJlY2VudFN0YXR1cxIQCghydW5fbmFtZRgBIAEoCRIsCgVwaGFzZRgCIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2UaUgoLRXJyb3JDb3VudHMSEgoKdXNlcl9lcnJvchgBIAEoAxIUCgxzeXN0ZW1fZXJyb3IYAiABKAMSGQoRdW5zcGVjaWZpZWRfZXJyb3IYAyABKAMaSgoLUGhhc2VDb3VudHMSLAoFcGhhc2UYASABKA4yHS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvblBoYXNlEg0KBWNvdW50GAIgASgDKoABChNDb25kaXRpb25Qcm9tcHRUeXBlEiUKIUNPTkRJVElPTl9QUk9NUFRfVFlQRV9VTlNQRUNJRklFRBAAEh4KGkNPTkRJVElPTl9QUk9NUFRfVFlQRV9URVhUEAESIgoeQ09ORElUSU9OX1BST01QVF9UWVBFX01BUktET1dOEAIqcQoKQWN0aW9uVHlwZRIbChdBQ1RJT05fVFlQRV9VTlNQRUNJRklFRBAAEhQKEEFDVElPTl9UWVBFX1RBU0sQARIVChFBQ1RJT05fVFlQRV9UUkFDRRACEhkKFUFDVElPTl9UWVBFX0NPTkRJVElPThADKqkBCglSdW5Tb3VyY2USGgoWUlVOX1NPVVJDRV9VTlNQRUNJRklFRBAAEhIKDlJVTl9TT1VSQ0VfV0VCEAESEgoOUlVOX1NPVVJDRV9DTEkQAhIfChtSVU5fU09VUkNFX1NDSEVEVUxFX1RSSUdHRVIQAxIWChJSVU5fU09VUkNFX1RSQUNLRUQQBBIfChtSVU5fU09VUkNFX0FSVElGQUNUX1RSSUdHRVIQBULPAQoWY29tLmZseXRlaWRsMi53b3JrZmxvd0ISUnVuRGVmaW5pdGlvblByb3RvSAJQAVo2Z2l0aHViLmNvbS9mbHl0ZW9yZy9mbHl0ZS92Mi9nZW4vZ28vZmx5dGVpZGwyL3dvcmtmbG93ogIDRldYqgISRmx5dGVpZGwyLldvcmtmbG93ygISRmx5dGVpZGwyXFdvcmtmbG934gIeRmx5dGVpZGwyXFdvcmtmbG93XEdQQk1ldGFkYXRh6gITRmx5dGVpZGwyOjpXb3JrZmxvd2IGcHJvdG8z", [file_buf_validate_validate, file_flyteidl2_common_cache, file_flyteidl2_common_identifier, file_flyteidl2_common_identity, file_flyteidl2_common_phase, file_flyteidl2_common_run, file_flyteidl2_core_catalog, file_flyteidl2_core_execution, file_flyteidl2_core_literals, file_flyteidl2_core_types, file_flyteidl2_task_common, file_flyteidl2_task_run, file_flyteidl2_task_task_definition, file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp, file_google_protobuf_wrappers]);
+  fileDesc("CidmbHl0ZWlkbDIvd29ya2Zsb3cvcnVuX2RlZmluaXRpb24ucHJvdG8SEmZseXRlaWRsMi53b3JrZmxvdyKIAgoDUnVuEioKBmFjdGlvbhgBIAEoCzIaLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb24SMwoGbGFiZWxzGAIgAygLMiMuZmx5dGVpZGwyLndvcmtmbG93LlJ1bi5MYWJlbHNFbnRyeRI9Cgthbm5vdGF0aW9ucxgDIAMoCzIoLmZseXRlaWRsMi53b3JrZmxvdy5SdW4uQW5ub3RhdGlvbnNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjIKEEFubm90YXRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJqCgpSdW5EZXRhaWxzEikKCHJ1bl9zcGVjGAEgASgLMhcuZmx5dGVpZGwyLnRhc2suUnVuU3BlYxIxCgZhY3Rpb24YAiABKAsyIS5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uRGV0YWlscyKxAQoKVGFza0FjdGlvbhIqCgJpZBgBIAEoCzIeLmZseXRlaWRsMi50YXNrLlRhc2tJZGVudGlmaWVyEi4KBHNwZWMYAiABKAsyGC5mbHl0ZWlkbDIudGFzay5UYXNrU3BlY0IGukgDyAEBEi8KCWNhY2hlX2tleRgDIAEoCzIcLmdvb2dsZS5wcm90b2J1Zi5TdHJpbmdWYWx1ZRINCgVxdWV1ZRgEIAEoCVIHY2x1c3RlciKmAgoLVHJhY2VBY3Rpb24SFQoEbmFtZRgBIAEoCUIHukgEcgIQARIsCgVwaGFzZRgCIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2USLgoKc3RhcnRfdGltZRgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoIZW5kX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESMQoHb3V0cHV0cxgFIAEoCzIgLmZseXRlaWRsMi50YXNrLk91dHB1dFJlZmVyZW5jZXMSLwoEc3BlYxgGIAEoCzIZLmZseXRlaWRsMi50YXNrLlRyYWNlU3BlY0IGukgDyAEBQgsKCV9lbmRfdGltZSLaAgoPQ29uZGl0aW9uQWN0aW9uEhUKBG5hbWUYASABKAlCB7pIBHICEAESKQoEdHlwZRgGIAEoCzIbLmZseXRlaWRsMi5jb3JlLkxpdGVyYWxUeXBlEhgKBnByb21wdBgHIAEoCUIIukgFcgMYgCASHQoLZGVzY3JpcHRpb24YCCABKAlCCLpIBXIDGIAQEjwKC3Byb21wdF90eXBlGAkgASgOMicuZmx5dGVpZGwyLndvcmtmbG93LkNvbmRpdGlvblByb21wdFR5cGUSKgoHdGltZW91dBgKIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhI1Cgd3ZWJob29rGAsgASgLMiQuZmx5dGVpZGwyLndvcmtmbG93LkNvbmRpdGlvbldlYmhvb2tKBAgCEANKBAgDEARKBAgEEAVSBnJ1bl9pZFIJYWN0aW9uX2lkUgZnbG9iYWwiSQoQQ29uZGl0aW9uV2ViaG9vaxILCgN1cmwYASABKAkSKAoHcGF5bG9hZBgCIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QihQEKElRhc2tBY3Rpb25NZXRhZGF0YRIqCgJpZBgBIAEoCzIeLmZseXRlaWRsMi50YXNrLlRhc2tJZGVudGlmaWVyEhEKCXRhc2tfdHlwZRgCIAEoCRISCgpzaG9ydF9uYW1lGAMgASgJEhIKBXF1ZXVlGAQgASgJSACIAQFCCAoGX3F1ZXVlIiMKE1RyYWNlQWN0aW9uTWV0YWRhdGESDAoEbmFtZRgBIAEoCSJ/ChdDb25kaXRpb25BY3Rpb25NZXRhZGF0YRIMCgRuYW1lGAEgASgJEikKBHR5cGUYBSABKAsyGy5mbHl0ZWlkbDIuY29yZS5MaXRlcmFsVHlwZUoECAIQA0oECAMQBEoECAQQBVIGcnVuX2lkUglhY3Rpb25faWRSBmdsb2JhbCLjBQoOQWN0aW9uTWV0YWRhdGESDgoGcGFyZW50GAMgASgJEg0KBWdyb3VwGAUgASgJEjcKC2V4ZWN1dGVkX2J5GAYgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5FbnJpY2hlZElkZW50aXR5EjYKBHRhc2sYByABKAsyJi5mbHl0ZWlkbDIud29ya2Zsb3cuVGFza0FjdGlvbk1ldGFkYXRhSAASOAoFdHJhY2UYCCABKAsyJy5mbHl0ZWlkbDIud29ya2Zsb3cuVHJhY2VBY3Rpb25NZXRhZGF0YUgAEkAKCWNvbmRpdGlvbhgJIAEoCzIrLmZseXRlaWRsMi53b3JrZmxvdy5Db25kaXRpb25BY3Rpb25NZXRhZGF0YUgAEjMKC2FjdGlvbl90eXBlGAogASgOMh4uZmx5dGVpZGwyLndvcmtmbG93LkFjdGlvblR5cGUSNwoKdHJpZ2dlcl9pZBgLIAEoCzIjLmZseXRlaWRsMi5jb21tb24uVHJpZ2dlcklkZW50aWZpZXISGAoQZW52aXJvbm1lbnRfbmFtZRgMIAEoCRIYCgxmdW50aW9uX25hbWUYDSABKAlCAhgBEhQKDHRyaWdnZXJfbmFtZRgOIAEoCRI7Cgx0cmlnZ2VyX3R5cGUYDyABKAsyJS5mbHl0ZWlkbDIudGFzay5UcmlnZ2VyQXV0b21hdGlvblNwZWMSLQoGc291cmNlGBAgASgOMh0uZmx5dGVpZGwyLndvcmtmbG93LlJ1blNvdXJjZRIsCghyZWxhdGlvbhgRIAEoCzIaLmZseXRlaWRsMi5jb21tb24uUmVsYXRpb24SOgoOcmVjb3ZlcmVkX2Zyb20YEiABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXISGAoQb3ZlcnJpZGVfYXBwbGllZBgTIAEoCBIVCg1mdW5jdGlvbl9uYW1lGBQgASgJQgYKBHNwZWMikgMKDEFjdGlvblN0YXR1cxIsCgVwaGFzZRgBIAEoDjIdLmZseXRlaWRsMi5jb21tb24uQWN0aW9uUGhhc2USLgoKc3RhcnRfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoIZW5kX3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wSACIAQESGQoIYXR0ZW1wdHMYBCABKA1CB7pIBCoCIAASOAoMY2FjaGVfc3RhdHVzGAUgASgOMiIuZmx5dGVpZGwyLmNvcmUuQ2F0YWxvZ0NhY2hlU3RhdHVzEhgKC2R1cmF0aW9uX21zGAYgASgESAGIAQESLQoJcXVldWVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBI2ChJ3b3JrZXJfYXNzaWduZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgsKCV9lbmRfdGltZUIOCgxfZHVyYXRpb25fbXMicgoSQXR0ZW1wdFJldHJ5QnVkZ2V0Ei8KBmJ1ZGdldBgBIAEoDjIfLmZseXRlaWRsMi53b3JrZmxvdy5SZXRyeUJ1ZGdldBIWCg5mYWlsdXJlX251bWJlchgCIAEoDRITCgttYXhfcmV0cmllcxgDIAEoDSKgAQoGQWN0aW9uEi4KAmlkGAEgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25JZGVudGlmaWVyEjQKCG1ldGFkYXRhGAIgASgLMiIuZmx5dGVpZGwyLndvcmtmbG93LkFjdGlvbk1ldGFkYXRhEjAKBnN0YXR1cxgDIAEoCzIgLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb25TdGF0dXMi6gEKDkVucmljaGVkQWN0aW9uEioKBmFjdGlvbhgBIAEoCzIaLmZseXRlaWRsMi53b3JrZmxvdy5BY3Rpb24SFAoMbWVldHNfZmlsdGVyGAIgASgIEloKFWNoaWxkcmVuX3BoYXNlX2NvdW50cxgDIAMoCzI7LmZseXRlaWRsMi53b3JrZmxvdy5FbnJpY2hlZEFjdGlvbi5DaGlsZHJlblBoYXNlQ291bnRzRW50cnkaOgoYQ2hpbGRyZW5QaGFzZUNvdW50c0VudHJ5EgsKA2tleRgBIAEoBRINCgV2YWx1ZRgCIAEoBToCOAEiggIKCUVycm9ySW5mbxIPCgdtZXNzYWdlGAEgASgJEjAKBGtpbmQYAiABKA4yIi5mbHl0ZWlkbDIud29ya2Zsb3cuRXJyb3JJbmZvLktpbmQSDAoEY29kZRgDIAEoCRIrCglncHVfZmF1bHQYBCABKAsyGC5mbHl0ZWlkbDIuY29yZS5HcHVGYXVsdBI5CghjYXRlZ29yeRgFIAEoDjInLmZseXRlaWRsMi5jb3JlLkV4ZWN1dGlvbkVycm9yLkNhdGVnb3J5IjwKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEg0KCUtJTkRfVVNFUhABEg8KC0tJTkRfU1lTVEVNEAIiUwoJQWJvcnRJbmZvEg4KBnJlYXNvbhgBIAEoCRI2CgphYm9ydGVkX2J5GAIgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5FbnJpY2hlZElkZW50aXR5Im8KClNpZ25hbEluZm8SOAoMc2lnbmFsbGVkX2J5GAEgASgLMiIuZmx5dGVpZGwyLmNvbW1vbi5FbnJpY2hlZElkZW50aXR5EicKBm91dHB1dBgCIAEoCzIXLmZseXRlaWRsMi5jb3JlLkxpdGVyYWwinwQKDUFjdGlvbkRldGFpbHMSLgoCaWQYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXISNAoIbWV0YWRhdGEYAiABKAsyIi5mbHl0ZWlkbDIud29ya2Zsb3cuQWN0aW9uTWV0YWRhdGESMAoGc3RhdHVzGAMgASgLMiAuZmx5dGVpZGwyLndvcmtmbG93LkFjdGlvblN0YXR1cxIzCgplcnJvcl9pbmZvGAQgASgLMh0uZmx5dGVpZGwyLndvcmtmbG93LkVycm9ySW5mb0gAEjMKCmFib3J0X2luZm8YBSABKAsyHS5mbHl0ZWlkbDIud29ya2Zsb3cuQWJvcnRJbmZvSAASNQoLc2lnbmFsX2luZm8YCiABKAsyHi5mbHl0ZWlkbDIud29ya2Zsb3cuU2lnbmFsSW5mb0gAEigKBHRhc2sYBiABKAsyGC5mbHl0ZWlkbDIudGFzay5UYXNrU3BlY0gBEioKBXRyYWNlGAggASgLMhkuZmx5dGVpZGwyLnRhc2suVHJhY2VTcGVjSAESOAoJY29uZGl0aW9uGAkgASgLMiMuZmx5dGVpZGwyLndvcmtmbG93LkNvbmRpdGlvbkFjdGlvbkgBEjMKCGF0dGVtcHRzGAcgAygLMiEuZmx5dGVpZGwyLndvcmtmbG93LkFjdGlvbkF0dGVtcHRCCAoGcmVzdWx0QgYKBHNwZWMihwYKDUFjdGlvbkF0dGVtcHQSLAoFcGhhc2UYASABKA4yHS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvblBoYXNlEi4KCnN0YXJ0X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjEKCGVuZF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBEjYKCmVycm9yX2luZm8YBCABKAsyHS5mbHl0ZWlkbDIud29ya2Zsb3cuRXJyb3JJbmZvSAGIAQESGAoHYXR0ZW1wdBgFIAEoDUIHukgEKgIgABIpCghsb2dfaW5mbxgGIAMoCzIXLmZseXRlaWRsMi5jb3JlLlRhc2tMb2cSMQoHb3V0cHV0cxgHIAEoCzIgLmZseXRlaWRsMi50YXNrLk91dHB1dFJlZmVyZW5jZXMSFgoObG9nc19hdmFpbGFibGUYCCABKAgSOAoMY2FjaGVfc3RhdHVzGAkgASgOMiIuZmx5dGVpZGwyLmNvcmUuQ2F0YWxvZ0NhY2hlU3RhdHVzEjgKDmNsdXN0ZXJfZXZlbnRzGAogAygLMiAuZmx5dGVpZGwyLndvcmtmbG93LkNsdXN0ZXJFdmVudBI+ChFwaGFzZV90cmFuc2l0aW9ucxgLIAMoCzIjLmZseXRlaWRsMi53b3JrZmxvdy5QaGFzZVRyYW5zaXRpb24SDwoHY2x1c3RlchgMIAEoCRIvCgtsb2dfY29udGV4dBgNIAEoCzIaLmZseXRlaWRsMi5jb3JlLkxvZ0NvbnRleHQSNwoOY2FjaGVfbWV0YWRhdGEYDiABKAsyHy5mbHl0ZWlkbDIuY29tbW9uLkNhY2hlTWV0YWRhdGESQQoMcmV0cnlfYnVkZ2V0GA8gASgLMiYuZmx5dGVpZGwyLndvcmtmbG93LkF0dGVtcHRSZXRyeUJ1ZGdldEgCiAEBQgsKCV9lbmRfdGltZUINCgtfZXJyb3JfaW5mb0IPCg1fcmV0cnlfYnVkZ2V0IqwCCgxDbHVzdGVyRXZlbnQSLwoLb2NjdXJyZWRfYXQYASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg8KB21lc3NhZ2UYAiABKAkSMwoEdHlwZRgDIAEoDjIlLmZseXRlaWRsMi53b3JrZmxvdy5DbHVzdGVyRXZlbnQuVHlwZRIOCgZyZWFzb24YBCABKAkSGAoQc291cmNlX2NvbXBvbmVudBgFIAEoCRINCgVjb3VudBgGIAEoBRIrCglncHVfZmF1bHQYByABKAsyGC5mbHl0ZWlkbDIuY29yZS5HcHVGYXVsdCI/CgRUeXBlEhQKEFRZUEVfVU5TUEVDSUZJRUQQABIPCgtUWVBFX05PUk1BTBABEhAKDFRZUEVfV0FSTklORxACIq8BCg9QaGFzZVRyYW5zaXRpb24SLAoFcGhhc2UYASABKA4yHS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvblBoYXNlEi4KCnN0YXJ0X3RpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjEKCGVuZF90aW1lGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEgAiAEBQgsKCV9lbmRfdGltZSKPBgoLQWN0aW9uRXZlbnQSNgoCaWQYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXJCBrpIA8gBARIYCgdhdHRlbXB0GAIgASgNQge6SAQqAiAAEiwKBXBoYXNlGAMgASgOMh0uZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25QaGFzZRIPCgd2ZXJzaW9uGAQgASgNEjIKCnN0YXJ0X3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wQgIYARIwCgx1cGRhdGVkX3RpbWUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjUKCGVuZF90aW1lGAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcEICGAFIAIgBARI2CgplcnJvcl9pbmZvGAggASgLMh0uZmx5dGVpZGwyLndvcmtmbG93LkVycm9ySW5mb0gBiAEBEikKCGxvZ19pbmZvGAkgAygLMhcuZmx5dGVpZGwyLmNvcmUuVGFza0xvZxIvCgtsb2dfY29udGV4dBgKIAEoCzIaLmZseXRlaWRsMi5jb3JlLkxvZ0NvbnRleHQSDwoHY2x1c3RlchgLIAEoCRIxCgdvdXRwdXRzGAwgASgLMiAuZmx5dGVpZGwyLnRhc2suT3V0cHV0UmVmZXJlbmNlcxI4CgxjYWNoZV9zdGF0dXMYDSABKA4yIi5mbHl0ZWlkbDIuY29yZS5DYXRhbG9nQ2FjaGVTdGF0dXMSOAoOY2x1c3Rlcl9ldmVudHMYDiADKAsyIC5mbHl0ZWlkbDIud29ya2Zsb3cuQ2x1c3RlckV2ZW50EjEKDXJlcG9ydGVkX3RpbWUYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKDmNhY2hlX21ldGFkYXRhGBAgASgLMh8uZmx5dGVpZGwyLmNvbW1vbi5DYWNoZU1ldGFkYXRhQgsKCV9lbmRfdGltZUINCgtfZXJyb3JfaW5mbyKmAwoKQWN0aW9uU3BlYxI9CglhY3Rpb25faWQYASABKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvbklkZW50aWZpZXJCBrpIA8gBARIfChJwYXJlbnRfYWN0aW9uX25hbWUYAiABKAlIAYgBARIpCghydW5fc3BlYxgDIAEoCzIXLmZseXRlaWRsMi50YXNrLlJ1blNwZWMSGgoJaW5wdXRfdXJpGAQgASgJQge6SARyAhABEiAKD3J1bl9vdXRwdXRfYmFzZRgFIAEoCUIHukgEcgIQARIuCgR0YXNrGAYgASgLMh4uZmx5dGVpZGwyLndvcmtmbG93LlRhc2tBY3Rpb25IABI4Cgljb25kaXRpb24YByABKAsyIy5mbHl0ZWlkbDIud29ya2Zsb3cuQ29uZGl0aW9uQWN0aW9uSAASMAoFdHJhY2UYCiABKAsyHy5mbHl0ZWlkbDIud29ya2Zsb3cuVHJhY2VBY3Rpb25IABINCgVncm91cBgIIAEoCUINCgRzcGVjEgW6SAIIAUIVChNfcGFyZW50X2FjdGlvbl9uYW1lIuQGCglUYXNrR3JvdXASEQoJdGFza19uYW1lGAEgASgJEhgKEGVudmlyb25tZW50X25hbWUYAiABKAkSEgoKdG90YWxfcnVucxgDIAEoAxIzCg9sYXRlc3RfcnVuX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEkMKD3JlY2VudF9zdGF0dXNlcxgFIAMoCzIqLmZseXRlaWRsMi53b3JrZmxvdy5UYXNrR3JvdXAuUmVjZW50U3RhdHVzEhwKFGF2ZXJhZ2VfZmFpbHVyZV9yYXRlGAYgASgBEjMKEGF2ZXJhZ2VfZHVyYXRpb24YByABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SOAoUbGF0ZXN0X2ZpbmlzaGVkX3RpbWUYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjYKCmNyZWF0ZWRfYnkYCSADKAsyIi5mbHl0ZWlkbDIuY29tbW9uLkVucmljaGVkSWRlbnRpdHkSFQoNc2hvdWxkX2RlbGV0ZRgKIAEoCBISCgpzaG9ydF9uYW1lGAsgASgJEj8KDGVycm9yX2NvdW50cxgMIAEoCzIpLmZseXRlaWRsMi53b3JrZmxvdy5UYXNrR3JvdXAuRXJyb3JDb3VudHMSPwoMcGhhc2VfY291bnRzGA0gAygLMikuZmx5dGVpZGwyLndvcmtmbG93LlRhc2tHcm91cC5QaGFzZUNvdW50cxI6ChdhdmVyYWdlX3RpbWVfdG9fcnVubmluZxgOIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhpOCgxSZWNlbnRTdGF0dXMSEAoIcnVuX25hbWUYASABKAkSLAoFcGhhc2UYAiABKA4yHS5mbHl0ZWlkbDIuY29tbW9uLkFjdGlvblBoYXNlGlIKC0Vycm9yQ291bnRzEhIKCnVzZXJfZXJyb3IYASABKAMSFAoMc3lzdGVtX2Vycm9yGAIgASgDEhkKEXVuc3BlY2lmaWVkX2Vycm9yGAMgASgDGkoKC1BoYXNlQ291bnRzEiwKBXBoYXNlGAEgASgOMh0uZmx5dGVpZGwyLmNvbW1vbi5BY3Rpb25QaGFzZRINCgVjb3VudBgCIAEoAyqAAQoTQ29uZGl0aW9uUHJvbXB0VHlwZRIlCiFDT05ESVRJT05fUFJPTVBUX1RZUEVfVU5TUEVDSUZJRUQQABIeChpDT05ESVRJT05fUFJPTVBUX1RZUEVfVEVYVBABEiIKHkNPTkRJVElPTl9QUk9NUFRfVFlQRV9NQVJLRE9XThACKnEKCkFjdGlvblR5cGUSGwoXQUNUSU9OX1RZUEVfVU5TUEVDSUZJRUQQABIUChBBQ1RJT05fVFlQRV9UQVNLEAESFQoRQUNUSU9OX1RZUEVfVFJBQ0UQAhIZChVBQ1RJT05fVFlQRV9DT05ESVRJT04QAypbCgtSZXRyeUJ1ZGdldBIcChhSRVRSWV9CVURHRVRfVU5TUEVDSUZJRUQQABIVChFSRVRSWV9CVURHRVRfVVNFUhABEhcKE1JFVFJZX0JVREdFVF9TWVNURU0QAiqpAQoJUnVuU291cmNlEhoKFlJVTl9TT1VSQ0VfVU5TUEVDSUZJRUQQABISCg5SVU5fU09VUkNFX1dFQhABEhIKDlJVTl9TT1VSQ0VfQ0xJEAISHwobUlVOX1NPVVJDRV9TQ0hFRFVMRV9UUklHR0VSEAMSFgoSUlVOX1NPVVJDRV9UUkFDS0VEEAQSHwobUlVOX1NPVVJDRV9BUlRJRkFDVF9UUklHR0VSEAVCzwEKFmNvbS5mbHl0ZWlkbDIud29ya2Zsb3dCElJ1bkRlZmluaXRpb25Qcm90b0gCUAFaNmdpdGh1Yi5jb20vZmx5dGVvcmcvZmx5dGUvdjIvZ2VuL2dvL2ZseXRlaWRsMi93b3JrZmxvd6ICA0ZXWKoCEkZseXRlaWRsMi5Xb3JrZmxvd8oCEkZseXRlaWRsMlxXb3JrZmxvd+ICHkZseXRlaWRsMlxXb3JrZmxvd1xHUEJNZXRhZGF0YeoCE0ZseXRlaWRsMjo6V29ya2Zsb3diBnByb3RvMw", [file_buf_validate_validate, file_flyteidl2_common_cache, file_flyteidl2_common_identifier, file_flyteidl2_common_identity, file_flyteidl2_common_phase, file_flyteidl2_common_run, file_flyteidl2_core_catalog, file_flyteidl2_core_execution, file_flyteidl2_core_literals, file_flyteidl2_core_types, file_flyteidl2_task_common, file_flyteidl2_task_run, file_flyteidl2_task_task_definition, file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp, file_google_protobuf_wrappers]);
 
 /**
  * @generated from message flyteidl2.workflow.Run
@@ -61,6 +61,14 @@ export type Run = Message<"flyteidl2.workflow.Run"> & {
    * @generated from field: map<string, string> labels = 2;
    */
   labels: { [key: string]: string };
+
+  /**
+   * User-defined annotations attached to this run at creation time, the same as
+   * RunSpec.annotations. It is part of Run so that it gets returned in a list request.
+   *
+   * @generated from field: map<string, string> annotations = 3;
+   */
+  annotations: { [key: string]: string };
 };
 
 /**
@@ -451,9 +459,10 @@ export type ActionMetadata = Message<"flyteidl2.workflow.ActionMetadata"> & {
   environmentName: string;
 
   /**
-   * Function name
+   * Deprecated: use function_name (20) instead.
    *
-   * @generated from field: string funtion_name = 13;
+   * @generated from field: string funtion_name = 13 [deprecated = true];
+   * @deprecated
    */
   funtionName: string;
 
@@ -493,6 +502,21 @@ export type ActionMetadata = Message<"flyteidl2.workflow.ActionMetadata"> & {
    * @generated from field: flyteidl2.common.ActionIdentifier recovered_from = 18;
    */
   recoveredFrom?: ActionIdentifier;
+
+  /**
+   * Set when this action was enqueued with inputs or code overridden from the
+   * run's overrides file (see flyteidl2.task.ActionOverridesData).
+   *
+   * @generated from field: bool override_applied = 19;
+   */
+  overrideApplied: boolean;
+
+  /**
+   * Function name
+   *
+   * @generated from field: string function_name = 20;
+   */
+  functionName: string;
 };
 
 /**
@@ -582,6 +606,43 @@ export const ActionStatusSchema: GenMessage<ActionStatus> = /*@__PURE__*/
   messageDesc(file_flyteidl2_workflow_run_definition, 10);
 
 /**
+ * AttemptRetryBudget says which retry budget a failed attempt was charged to.
+ *
+ * @generated from message flyteidl2.workflow.AttemptRetryBudget
+ */
+export type AttemptRetryBudget = Message<"flyteidl2.workflow.AttemptRetryBudget"> & {
+  /**
+   * The budget the attempt's failure was charged to.
+   *
+   * @generated from field: flyteidl2.workflow.RetryBudget budget = 1;
+   */
+  budget: RetryBudget;
+
+  /**
+   * Position of this failure among those charged to the budget: 1 for the first.
+   *
+   * @generated from field: uint32 failure_number = 2;
+   */
+  failureNumber: number;
+
+  /**
+   * Retries the budget allows. The attempt was retried when
+   * failure_number <= max_retries and nothing else ended the action, such as a
+   * failure the task declared permanent, an abort or a deadline.
+   *
+   * @generated from field: uint32 max_retries = 3;
+   */
+  maxRetries: number;
+};
+
+/**
+ * Describes the message flyteidl2.workflow.AttemptRetryBudget.
+ * Use `create(AttemptRetryBudgetSchema)` to create a new message.
+ */
+export const AttemptRetryBudgetSchema: GenMessage<AttemptRetryBudget> = /*@__PURE__*/
+  messageDesc(file_flyteidl2_workflow_run_definition, 11);
+
+/**
  * Lightweight representation of an action.
  *
  * @generated from message flyteidl2.workflow.Action
@@ -614,7 +675,7 @@ export type Action = Message<"flyteidl2.workflow.Action"> & {
  * Use `create(ActionSchema)` to create a new message.
  */
 export const ActionSchema: GenMessage<Action> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 11);
+  messageDesc(file_flyteidl2_workflow_run_definition, 12);
 
 /**
  * EnrichedAction is a wrapper around Action that contains additional information
@@ -650,7 +711,7 @@ export type EnrichedAction = Message<"flyteidl2.workflow.EnrichedAction"> & {
  * Use `create(EnrichedActionSchema)` to create a new message.
  */
 export const EnrichedActionSchema: GenMessage<EnrichedAction> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 12);
+  messageDesc(file_flyteidl2_workflow_run_definition, 13);
 
 /**
  * ErrorInfo captures details of an error.
@@ -687,6 +748,15 @@ export type ErrorInfo = Message<"flyteidl2.workflow.ErrorInfo"> & {
    * @generated from field: flyteidl2.core.GpuFault gpu_fault = 4;
    */
   gpuFault?: GpuFault;
+
+  /**
+   * Mirrors ExecutionError.category: what the failure was about, independent of
+   * who it is attributed to (kind). CATEGORY_COMPUTE_RESOURCE marks a workload
+   * that did not fit its resources.
+   *
+   * @generated from field: flyteidl2.core.ExecutionError.Category category = 5;
+   */
+  category: ExecutionError_Category;
 };
 
 /**
@@ -694,7 +764,7 @@ export type ErrorInfo = Message<"flyteidl2.workflow.ErrorInfo"> & {
  * Use `create(ErrorInfoSchema)` to create a new message.
  */
 export const ErrorInfoSchema: GenMessage<ErrorInfo> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 13);
+  messageDesc(file_flyteidl2_workflow_run_definition, 14);
 
 /**
  * @generated from enum flyteidl2.workflow.ErrorInfo.Kind
@@ -720,7 +790,7 @@ export enum ErrorInfo_Kind {
  * Describes the enum flyteidl2.workflow.ErrorInfo.Kind.
  */
 export const ErrorInfo_KindSchema: GenEnum<ErrorInfo_Kind> = /*@__PURE__*/
-  enumDesc(file_flyteidl2_workflow_run_definition, 13, 0);
+  enumDesc(file_flyteidl2_workflow_run_definition, 14, 0);
 
 /**
  * AbortInfo captures details of an aborted run.
@@ -748,7 +818,7 @@ export type AbortInfo = Message<"flyteidl2.workflow.AbortInfo"> & {
  * Use `create(AbortInfoSchema)` to create a new message.
  */
 export const AbortInfoSchema: GenMessage<AbortInfo> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 14);
+  messageDesc(file_flyteidl2_workflow_run_definition, 15);
 
 /**
  * SignalInfo captures details of a condition action resolved via Signal.
@@ -777,7 +847,7 @@ export type SignalInfo = Message<"flyteidl2.workflow.SignalInfo"> & {
  * Use `create(SignalInfoSchema)` to create a new message.
  */
 export const SignalInfoSchema: GenMessage<SignalInfo> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 15);
+  messageDesc(file_flyteidl2_workflow_run_definition, 16);
 
 /**
  * ActionDetails is the full details of an action.
@@ -873,7 +943,7 @@ export type ActionDetails = Message<"flyteidl2.workflow.ActionDetails"> & {
  * Use `create(ActionDetailsSchema)` to create a new message.
  */
 export const ActionDetailsSchema: GenMessage<ActionDetails> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 16);
+  messageDesc(file_flyteidl2_workflow_run_definition, 17);
 
 /**
  * ActionAttempt is a single attempt of an action.
@@ -979,6 +1049,14 @@ export type ActionAttempt = Message<"flyteidl2.workflow.ActionAttempt"> & {
    * @generated from field: flyteidl2.common.CacheMetadata cache_metadata = 14;
    */
   cacheMetadata?: CacheMetadata;
+
+  /**
+   * The retry budget this attempt's failure was charged to. Unset for an attempt
+   * that did not fail, and when the budget is not known.
+   *
+   * @generated from field: optional flyteidl2.workflow.AttemptRetryBudget retry_budget = 15;
+   */
+  retryBudget?: AttemptRetryBudget;
 };
 
 /**
@@ -986,7 +1064,7 @@ export type ActionAttempt = Message<"flyteidl2.workflow.ActionAttempt"> & {
  * Use `create(ActionAttemptSchema)` to create a new message.
  */
 export const ActionAttemptSchema: GenMessage<ActionAttempt> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 17);
+  messageDesc(file_flyteidl2_workflow_run_definition, 18);
 
 /**
  * @generated from message flyteidl2.workflow.ClusterEvent
@@ -1055,7 +1133,7 @@ export type ClusterEvent = Message<"flyteidl2.workflow.ClusterEvent"> & {
  * Use `create(ClusterEventSchema)` to create a new message.
  */
 export const ClusterEventSchema: GenMessage<ClusterEvent> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 18);
+  messageDesc(file_flyteidl2_workflow_run_definition, 19);
 
 /**
  * Severity of the source Kubernetes event.
@@ -1083,7 +1161,7 @@ export enum ClusterEvent_Type {
  * Describes the enum flyteidl2.workflow.ClusterEvent.Type.
  */
 export const ClusterEvent_TypeSchema: GenEnum<ClusterEvent_Type> = /*@__PURE__*/
-  enumDesc(file_flyteidl2_workflow_run_definition, 18, 0);
+  enumDesc(file_flyteidl2_workflow_run_definition, 19, 0);
 
 /**
  * @generated from message flyteidl2.workflow.PhaseTransition
@@ -1116,7 +1194,7 @@ export type PhaseTransition = Message<"flyteidl2.workflow.PhaseTransition"> & {
  * Use `create(PhaseTransitionSchema)` to create a new message.
  */
 export const PhaseTransitionSchema: GenMessage<PhaseTransition> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 19);
+  messageDesc(file_flyteidl2_workflow_run_definition, 20);
 
 /**
  * Event payload for an action
@@ -1244,7 +1322,7 @@ export type ActionEvent = Message<"flyteidl2.workflow.ActionEvent"> & {
  * Use `create(ActionEventSchema)` to create a new message.
  */
 export const ActionEventSchema: GenMessage<ActionEvent> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 20);
+  messageDesc(file_flyteidl2_workflow_run_definition, 21);
 
 /**
  * @generated from message flyteidl2.workflow.ActionSpec
@@ -1322,7 +1400,7 @@ export type ActionSpec = Message<"flyteidl2.workflow.ActionSpec"> & {
  * Use `create(ActionSpecSchema)` to create a new message.
  */
 export const ActionSpecSchema: GenMessage<ActionSpec> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 21);
+  messageDesc(file_flyteidl2_workflow_run_definition, 22);
 
 /**
  * TaskGroup represents a group of runs for a specific task.
@@ -1429,7 +1507,7 @@ export type TaskGroup = Message<"flyteidl2.workflow.TaskGroup"> & {
  * Use `create(TaskGroupSchema)` to create a new message.
  */
 export const TaskGroupSchema: GenMessage<TaskGroup> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 22);
+  messageDesc(file_flyteidl2_workflow_run_definition, 23);
 
 /**
  * @generated from message flyteidl2.workflow.TaskGroup.RecentStatus
@@ -1451,7 +1529,7 @@ export type TaskGroup_RecentStatus = Message<"flyteidl2.workflow.TaskGroup.Recen
  * Use `create(TaskGroup_RecentStatusSchema)` to create a new message.
  */
 export const TaskGroup_RecentStatusSchema: GenMessage<TaskGroup_RecentStatus> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 22, 0);
+  messageDesc(file_flyteidl2_workflow_run_definition, 23, 0);
 
 /**
  * @generated from message flyteidl2.workflow.TaskGroup.ErrorCounts
@@ -1478,7 +1556,7 @@ export type TaskGroup_ErrorCounts = Message<"flyteidl2.workflow.TaskGroup.ErrorC
  * Use `create(TaskGroup_ErrorCountsSchema)` to create a new message.
  */
 export const TaskGroup_ErrorCountsSchema: GenMessage<TaskGroup_ErrorCounts> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 22, 1);
+  messageDesc(file_flyteidl2_workflow_run_definition, 23, 1);
 
 /**
  * @generated from message flyteidl2.workflow.TaskGroup.PhaseCounts
@@ -1500,7 +1578,7 @@ export type TaskGroup_PhaseCounts = Message<"flyteidl2.workflow.TaskGroup.PhaseC
  * Use `create(TaskGroup_PhaseCountsSchema)` to create a new message.
  */
 export const TaskGroup_PhaseCountsSchema: GenMessage<TaskGroup_PhaseCounts> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_workflow_run_definition, 22, 2);
+  messageDesc(file_flyteidl2_workflow_run_definition, 23, 2);
 
 /**
  * @generated from enum flyteidl2.workflow.ConditionPromptType
@@ -1560,6 +1638,42 @@ export const ActionTypeSchema: GenEnum<ActionType> = /*@__PURE__*/
   enumDesc(file_flyteidl2_workflow_run_definition, 1);
 
 /**
+ * RetryBudget names the budget a failed attempt is charged to. Each budget has
+ * its own limit, so a failure of one kind does not use up the retries of another.
+ *
+ * @generated from enum flyteidl2.workflow.RetryBudget
+ */
+export enum RetryBudget {
+  /**
+   * @generated from enum value: RETRY_BUDGET_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Failures attributed to the user, limited by RetryStrategy.retries: failures
+   * of user code, and resource failures (ExecutionError.category is
+   * CATEGORY_COMPUTE_RESOURCE).
+   *
+   * @generated from enum value: RETRY_BUDGET_USER = 1;
+   */
+  USER = 1,
+
+  /**
+   * Failures attributed to the platform, limited by the platform and, when the
+   * task sets it, by RetryStrategy.on_system_error.
+   *
+   * @generated from enum value: RETRY_BUDGET_SYSTEM = 2;
+   */
+  SYSTEM = 2,
+}
+
+/**
+ * Describes the enum flyteidl2.workflow.RetryBudget.
+ */
+export const RetryBudgetSchema: GenEnum<RetryBudget> = /*@__PURE__*/
+  enumDesc(file_flyteidl2_workflow_run_definition, 2);
+
+/**
  * @generated from enum flyteidl2.workflow.RunSource
  */
 export enum RunSource {
@@ -1601,5 +1715,5 @@ export enum RunSource {
  * Describes the enum flyteidl2.workflow.RunSource.
  */
 export const RunSourceSchema: GenEnum<RunSource> = /*@__PURE__*/
-  enumDesc(file_flyteidl2_workflow_run_definition, 2);
+  enumDesc(file_flyteidl2_workflow_run_definition, 3);
 

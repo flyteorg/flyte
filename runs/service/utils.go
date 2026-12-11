@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/pkg/errors"
@@ -23,20 +24,26 @@ import (
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
 
-// TruncateShortDescription truncates the short description to 255 characters if it exceeds the maximum length.
-func truncateShortDescription(description string) string {
-	if len(description) > 255 {
-		return description[:255]
+// truncateToValidUTF8 cuts s to at most limit bytes, backing off to the previous
+// rune boundary so a multi-byte character is never split.
+func truncateToValidUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
 	}
-	return description
+	for limit > 0 && !utf8.RuneStart(s[limit]) {
+		limit--
+	}
+	return s[:limit]
 }
 
-// truncateLongDescription truncates the long description to 2048 characters if it exceeds the maximum length.
+// truncateShortDescription truncates the short description to 255 bytes (on a UTF-8 boundary) if it exceeds the maximum length.
+func truncateShortDescription(description string) string {
+	return truncateToValidUTF8(description, 255)
+}
+
+// truncateLongDescription truncates the long description to 2048 bytes (on a UTF-8 boundary) if it exceeds the maximum length.
 func truncateLongDescription(description string) string {
-	if len(description) > 2048 {
-		return description[:2048]
-	}
-	return description
+	return truncateToValidUTF8(description, 2048)
 }
 
 func CoalesceNullString(s sql.NullString) string {
@@ -168,6 +175,9 @@ func validateProjectExists(ctx context.Context, projectClient projectconnect.Pro
 	})); err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound {
 			return connect.NewError(connect.CodeNotFound, fmt.Errorf("project %q not found", projectID))
+		}
+		if connect.CodeOf(err) == connect.CodeInvalidArgument {
+			return err
 		}
 		logger.Errorf(ctx, "Failed to validate project %q: %v", projectID, err)
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to validate project: %w", err))

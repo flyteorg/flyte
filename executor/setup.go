@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	k8scache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -78,6 +79,21 @@ func watchPodTemplates(informerFactory informers.SharedInformerFactory, defaultN
 	return err
 }
 
+// newCacheWithoutTimeout builds the manager's cache with no client timeout. The manager
+// waits for its cache to sync, with no timeout, before it starts leader election. On a busy
+// cluster the first sync of the cluster-wide Event informer can take longer than the client
+// timeout: with client-go's watch-list it is a single stream of every Event in the cluster,
+// which http.Client.Timeout cuts off, and the reflector then retries forever. Writes and
+// uncached reads still go through the manager's client, which keeps the configured timeout.
+func newCacheWithoutTimeout(config *rest.Config, opts cache.Options) (cache.Cache, error) {
+	config = rest.CopyConfig(config)
+	config.Timeout = 0
+	// The manager passes in its HTTP client, which carries the timeout; drop it so the
+	// cache builds its own from config.
+	opts.HTTPClient = nil
+	return cache.New(config, opts)
+}
+
 // Setup registers the executor as a background worker on the SetupContext.
 // Requires sc.K8sConfig and sc.DataStore to be set.
 func Setup(ctx context.Context, sc *app.SetupContext) error {
@@ -89,10 +105,16 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		utilruntime.Must(reg.AddToScheme(scheme))
 	}
 
+	otelCfg := otelutils.GetConfig()
+	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
+		return fmt.Errorf("registering otel providers: %w", err)
+	}
+	tracerProvider := otelutils.GetTracerProvider(otelServiceName)
+
 	// Register the connector (webapi) backend plugin so task types backed by an external connector
 	// service are routed to it. This must run before plugin.NewRegistry below, which snapshots the
 	// core plugins once.
-	connectorplugin.RegisterConnectorPlugin(&connectorplugin.ConnectorService{})
+	connectorplugin.RegisterConnectorPlugin(&connectorplugin.ConnectorService{TracerProvider: tracerProvider})
 
 	var tlsOpts []func(*tls.Config)
 	if !cfg.EnableHTTP2 {
@@ -146,6 +168,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		Metrics:                metricsServerOptions,
 		PprofBindAddress:       cfg.PprofBindAddress,
 		Cache:                  cacheOptions,
+		NewCache:               newCacheWithoutTimeout,
 		WebhookServer:          webhook.NewServer(webhookServerOptions),
 		HealthProbeBindAddress: cfg.HealthProbeBindAddress,
 		LeaderElection:         cfg.LeaderElect,
@@ -211,12 +234,8 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: failed to initialize plugin registry: %w", err)
 	}
 
-	otelCfg := otelutils.GetConfig()
-	if err := otelutils.RegisterProvidersWithContext(ctx, otelServiceName, otelCfg); err != nil {
-		return fmt.Errorf("registering otel providers: %w", err)
-	}
-	otelInterceptor, err := otelconnect.NewInterceptor(
-		otelconnect.WithTracerProvider(otelutils.GetTracerProvider(otelServiceName)),
+	otelInterceptor, err := otelutils.NewConnectInterceptor(
+		otelconnect.WithTracerProvider(tracerProvider),
 		otelconnect.WithMeterProvider(otelutils.GetMeterProvider(otelServiceName)),
 	)
 	if err != nil {
@@ -272,6 +291,11 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: requeueDuration must not be negative, got %v", cfg.RequeueDuration.Duration)
 	}
 	reconciler.RequeueDuration = cfg.RequeueDuration.Duration
+	k8sEventMode, err := controller.ParseK8sEventMode(cfg.K8sEventMode)
+	if err != nil {
+		return fmt.Errorf("executor: %w", err)
+	}
+	reconciler.K8sEventMode = k8sEventMode
 	if err := reconciler.SetupWithManager(mgr, cfg.MaxConcurrentReconciles); err != nil {
 		return fmt.Errorf("executor: failed to setup controller: %w", err)
 	}

@@ -20,8 +20,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"os"
 	"reflect"
 	"strings"
 	"time"
@@ -35,6 +37,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -122,6 +125,9 @@ type TaskActionReconciler struct {
 	RequeueDuration time.Duration
 	Clock           clock.Clock
 	metrics         *taskActionMetrics
+	// K8sEventMode selects which recorded action events are also emitted as Kubernetes Events.
+	K8sEventMode      K8sEventMode
+	reportingInstance string
 }
 
 // recordEvent persists a single ActionEvent, blocking until it is durably
@@ -130,18 +136,33 @@ type TaskActionReconciler struct {
 // callers still block until their batch commits, so at-least-once semantics are
 // identical to a direct Record (on error the reconcile requeues and re-emits,
 // deduped server-side by ON CONFLICT DO NOTHING). Falls back to a direct Record
-// when no batcher is set (unit tests).
-func (r *TaskActionReconciler) recordEvent(ctx context.Context, event *workflow.ActionEvent) error {
+// when no batcher is set (unit tests). Once persisted, the event is also emitted
+// as a Kubernetes Event on taskAction, filtered by K8sEventMode. This happens before
+// the reconcile writes the TaskAction status, so a failed status write does not lose
+// the Kubernetes Event: the retried reconcile emits it again, and its fixed name
+// (see k8sEventName) makes the second create a no-op. A Kubernetes Event failure that
+// a retry can fix is returned too, so the status write waits for the retry.
+func (r *TaskActionReconciler) recordEvent(
+	ctx context.Context,
+	taskAction *flyteorgv1.TaskAction,
+	event *workflow.ActionEvent,
+	prevPhase common.ActionPhase,
+) error {
 	if err := event.Validate(); err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	var err error
 	if r.eventBatcher != nil {
-		return r.eventBatcher.Record(ctx, event)
+		err = r.eventBatcher.Record(ctx, event)
+	} else {
+		_, err = r.eventsClient.Record(ctx, connect.NewRequest(&workflow.RecordRequest{
+			Events: []*workflow.ActionEvent{event},
+		}))
 	}
-	_, err := r.eventsClient.Record(ctx, connect.NewRequest(&workflow.RecordRequest{
-		Events: []*workflow.ActionEvent{event},
-	}))
-	return err
+	if err != nil {
+		return err
+	}
+	return r.emitK8sEvent(ctx, taskAction, event, prevPhase)
 }
 
 // systemRetryReason is the reason on the Queued event published when an attempt is
@@ -212,6 +233,9 @@ func mutateTaskActionState(taskAction *flyteorgv1.TaskAction, stateMgr *plugin.P
 
 // taskTimeouts are the time bounds a task template declares. Zero means unbounded.
 type taskTimeouts struct {
+	// queued bounds how long one attempt may wait to leave the queue, from the moment it
+	// is queued (TaskMetadata.timeouts.queued_timeout).
+	queued time.Duration
 	// maxRuntime bounds one attempt, from the moment it is seen Running (TaskMetadata.timeout).
 	maxRuntime time.Duration
 	// deadline bounds the whole action, from when it was first queued to a terminal
@@ -219,7 +243,7 @@ type taskTimeouts struct {
 	deadline time.Duration
 }
 
-// timeoutsFromTaskTemplate reads the per-attempt max runtime and the action deadline.
+// timeoutsFromTaskTemplate reads the per-attempt queued timeout and max runtime, and the action deadline.
 func timeoutsFromTaskTemplate(data []byte) (taskTimeouts, error) {
 	if len(data) == 0 {
 		return taskTimeouts{}, nil
@@ -230,6 +254,10 @@ func timeoutsFromTaskTemplate(data []byte) (taskTimeouts, error) {
 		return taskTimeouts{}, fmt.Errorf("unmarshal task template: %w", err)
 	}
 
+	queued, err := nonNegativeDuration(taskTemplate.GetMetadata().GetTimeouts().GetQueuedTimeout())
+	if err != nil {
+		return taskTimeouts{}, fmt.Errorf("invalid queued timeout: %w", err)
+	}
 	maxRuntime, err := nonNegativeDuration(taskTemplate.GetMetadata().GetTimeout())
 	if err != nil {
 		return taskTimeouts{}, fmt.Errorf("invalid task timeout: %w", err)
@@ -238,7 +266,7 @@ func timeoutsFromTaskTemplate(data []byte) (taskTimeouts, error) {
 	if err != nil {
 		return taskTimeouts{}, fmt.Errorf("invalid task deadline: %w", err)
 	}
-	return taskTimeouts{maxRuntime: maxRuntime, deadline: deadline}, nil
+	return taskTimeouts{queued: queued, maxRuntime: maxRuntime, deadline: deadline}, nil
 }
 
 // nonNegativeDuration converts an optional proto duration, treating nil as zero.
@@ -322,6 +350,9 @@ func (r *TaskActionReconciler) scheduleNextAttempt(
 	failedAttempts uint32,
 ) {
 	taskAction.Status.NextAttemptAt = nil
+	taskAction.Status.AttemptInitializedAt = nil
+	queuedAt := metav1.NewTime(r.now())
+	taskAction.Status.AttemptQueuedAt = &queuedAt
 	backoff, err := retryBackoffFromTaskTemplate(taskAction.Spec.TaskTemplate)
 	if err == nil {
 		err = validateRetryBackoff(backoff)
@@ -331,8 +362,10 @@ func (r *TaskActionReconciler) scheduleNextAttempt(
 		return
 	}
 	if delay := retryBackoffDelay(backoff, failedAttempts-1); delay > 0 {
-		nextAttemptAt := metav1.NewTime(r.now().Add(delay))
+		nextAttemptAt := metav1.NewTime(queuedAt.Add(delay))
 		taskAction.Status.NextAttemptAt = &nextAttemptAt
+		// The queue budget starts when this retry may launch, after its backoff.
+		taskAction.Status.AttemptQueuedAt = &nextAttemptAt
 	}
 }
 
@@ -350,6 +383,65 @@ func taskAttemptDeadline(taskAction *flyteorgv1.TaskAction, maxRuntime time.Dura
 		return time.Time{}, false
 	}
 	return taskAction.Status.AttemptStartedAt.Add(maxRuntime), true
+}
+
+func taskAttemptQueuedDeadline(taskAction *flyteorgv1.TaskAction, queuedTimeout time.Duration) (time.Time, bool) {
+	if queuedTimeout <= 0 || taskAction.Status.AttemptQueuedAt == nil ||
+		taskAction.Status.AttemptStartedAt != nil || taskAction.Status.AttemptInitializedAt != nil ||
+		!isQueuedPluginPhase(taskAction.Status.PluginPhase) {
+		return time.Time{}, false
+	}
+	return taskAction.Status.AttemptQueuedAt.Add(queuedTimeout), true
+}
+
+func isQueuedPluginPhase(phase string) bool {
+	switch phase {
+	case "",
+		pluginsCore.PhaseNotReady.String(),
+		pluginsCore.PhaseQueued.String(),
+		pluginsCore.PhaseWaitingForResources.String(),
+		pluginsCore.PhaseWaitingForCache.String():
+		return true
+	default:
+		return false
+	}
+}
+
+func isQueuedPhase(phase pluginsCore.Phase) bool {
+	switch phase {
+	case pluginsCore.PhaseNotReady,
+		pluginsCore.PhaseQueued,
+		pluginsCore.PhaseWaitingForResources,
+		pluginsCore.PhaseWaitingForCache:
+		return true
+	default:
+		return false
+	}
+}
+
+func isLaunchedPluginPhase(phase string) bool {
+	switch phase {
+	case pluginsCore.PhaseQueued.String(),
+		pluginsCore.PhaseInitializing.String(),
+		pluginsCore.PhaseRunning.String():
+		return true
+	default:
+		return false
+	}
+}
+
+// initializingMissedQueuedDeadline reports whether the plugin shows that the attempt left the queue after its
+// deadline. Only a time from before the poll can: a plugin that does not know when its resource changed phase
+// (Dask, Ray, Spark and clustered) stamps the poll itself, which says nothing about when the resource initialized.
+func initializingMissedQueuedDeadline(info pluginsCore.PhaseInfo, deadline, now, polledAt time.Time) bool {
+	if info.Phase() != pluginsCore.PhaseInitializing || now.Before(deadline) {
+		return false
+	}
+	taskInfo := info.Info()
+	if taskInfo == nil || taskInfo.OccurredAt == nil || !taskInfo.OccurredAt.Before(polledAt) {
+		return false
+	}
+	return taskInfo.OccurredAt.After(deadline)
 }
 
 // actionDeadline returns the absolute deadline of the whole action. It is anchored
@@ -417,6 +509,11 @@ func (r *TaskActionReconciler) timeoutAwareRequeue(
 		requeueAfter = remaining
 	}
 	deadline, ok := effectiveDeadline(taskAction, timeouts)
+	// A queued attempt is also due when its queue budget ends.
+	queuedDeadline, queued := taskAttemptQueuedDeadline(taskAction, timeouts.queued)
+	if queued && (!ok || queuedDeadline.Before(deadline)) {
+		deadline, ok = queuedDeadline, true
+	}
 	// No timeout set for the action, we can requeue directly
 	if !ok {
 		return ctrl.Result{RequeueAfter: requeueAfter}
@@ -467,6 +564,50 @@ func getPhaseLastTransitionTime(
 	return time.Time{}, false
 }
 
+// emitK8sEvent emits event as Kubernetes Event on taskAction when K8sEventMode
+// selects it. The event carries the action context in annotations, so it is created
+// directly and bypasses the recorder's aggregation. AlreadyExists means an earlier
+// reconcile emitted the same action event, so it is skipped. A failure that a retry
+// can fix is returned, so the reconcile requeues. A failure that a retry cannot fix
+// is logged and the event is dropped.
+func (r *TaskActionReconciler) emitK8sEvent(
+	ctx context.Context,
+	taskAction *flyteorgv1.TaskAction,
+	event *workflow.ActionEvent,
+	prevPhase common.ActionPhase,
+) error {
+	if !shouldEmitK8sEvent(r.K8sEventMode, event, prevPhase) {
+		return nil
+	}
+	logger := log.FromContext(ctx).WithValues("action", event.GetId().GetName())
+	ev, err := buildActionEventK8s(taskAction, event, r.reportingInstance)
+	if err != nil {
+		// A retry builds the same Event and fails the same way.
+		logger.Error(err, "failed to build action k8s event")
+		return nil
+	}
+	err = r.Create(ctx, ev)
+	switch {
+	case err == nil:
+		return nil
+	case apierrors.IsAlreadyExists(err):
+		logger.V(1).Info("action k8s event already exists", "event", ev.Name)
+		return nil
+	case isPermanentK8sEventError(err):
+		logger.Error(err, "failed to create action k8s event, dropping it", "event", ev.Name)
+		return nil
+	default:
+		return fmt.Errorf("create k8s event %s: %w", ev.Name, err)
+	}
+}
+
+// isPermanentK8sEventError reports whether a retry of the create fails the same way:
+// an invalid Event, missing RBAC, or a namespace that is being deleted. Returning
+// these would block the action, or its finalizer, until someone fixes the cause.
+func isPermanentK8sEventError(err error) bool {
+	return apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) || apierrors.IsForbidden(err)
+}
+
 // recordAttemptStart anchors the attempt clock the first time this attempt is
 // seen Running.
 func (r *TaskActionReconciler) recordAttemptStart(
@@ -509,6 +650,86 @@ func (r *TaskActionReconciler) recordAttemptStart(
 	return r.persistAttemptStartedAt(ctx, taskAction, startedAt)
 }
 
+// ensureAttemptQueuedAt stamps when the attempt was queued. The stamp lives on the TaskAction in memory and is saved
+// by the status write that ends the reconcile. A reconcile that fails before that write, such as one whose event
+// cannot be published, works out the time again from what is already saved: the action's creation, the retry's
+// launch time or the phase history. An outage of the event service therefore does not move the clock.
+func (r *TaskActionReconciler) ensureAttemptQueuedAt(
+	taskAction *flyteorgv1.TaskAction,
+	retryLaunchableAt *metav1.Time,
+) {
+	if taskAction.Status.AttemptQueuedAt != nil || !isQueuedPluginPhase(taskAction.Status.PluginPhase) {
+		return
+	}
+	queuedAt, ok := getPhaseLastTransitionTime(taskAction, flyteorgv1.ConditionReasonQueued)
+	if retryLaunchableAt != nil {
+		// A retry scheduled before queue budgets were recorded: its backoff is not queue wait.
+		queuedAt, ok = retryLaunchableAt.Time, true
+	}
+	if !ok {
+		queuedAt = r.now()
+		if observedAttempts(taskAction) == 1 && !taskAction.CreationTimestamp.IsZero() {
+			queuedAt = taskAction.CreationTimestamp.Time
+		}
+	}
+	stampedAt := metav1.NewTime(queuedAt)
+	taskAction.Status.AttemptQueuedAt = &stampedAt
+}
+
+func (r *TaskActionReconciler) recordAttemptQueuedFromPhase(
+	taskAction *flyteorgv1.TaskAction,
+	info pluginsCore.PhaseInfo,
+) {
+	if taskAction.Status.AttemptQueuedAt != nil || !isQueuedPhase(info.Phase()) {
+		return
+	}
+	queuedAt := metav1.NewTime(r.now())
+	if taskInfo := info.Info(); taskInfo != nil && taskInfo.OccurredAt != nil && !taskInfo.OccurredAt.IsZero() {
+		queuedAt = metav1.NewTime(*taskInfo.OccurredAt)
+	}
+	taskAction.Status.AttemptQueuedAt = &queuedAt
+}
+
+// attemptClocksUnsaved reports whether this reconcile set a queue clock that is not saved yet.
+func attemptClocksUnsaved(original, taskAction *flyteorgv1.TaskAction) bool {
+	return (original.Status.AttemptQueuedAt == nil && taskAction.Status.AttemptQueuedAt != nil) ||
+		(original.Status.AttemptInitializedAt == nil && taskAction.Status.AttemptInitializedAt != nil)
+}
+
+func (r *TaskActionReconciler) persistAttemptClocks(ctx context.Context, taskAction *flyteorgv1.TaskAction) error {
+	return r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+		if latest.Status.AttemptQueuedAt == nil {
+			latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
+		}
+		if latest.Status.AttemptInitializedAt == nil {
+			latest.Status.AttemptInitializedAt = taskAction.Status.AttemptInitializedAt
+		}
+		taskAction.Status.AttemptQueuedAt = latest.Status.AttemptQueuedAt
+		taskAction.Status.AttemptInitializedAt = latest.Status.AttemptInitializedAt
+	})
+}
+
+// recordAttemptInitialized anchors the first time the plugin reports the attempt initializing,
+// unless it shows that happened after the queue deadline. The anchor is saved with the reconcile's
+// status write, or on its own when that write fails: the stored phase then stays Queued, and without
+// the anchor a later poll that lands after the deadline reads the outage as time spent queued.
+func (r *TaskActionReconciler) recordAttemptInitialized(
+	taskAction *flyteorgv1.TaskAction,
+	info pluginsCore.PhaseInfo,
+	timeouts taskTimeouts,
+	polledAt time.Time,
+) {
+	if info.Phase() != pluginsCore.PhaseInitializing {
+		return
+	}
+	deadline, ok := taskAttemptQueuedDeadline(taskAction, timeouts.queued)
+	if !ok || initializingMissedQueuedDeadline(info, deadline, r.now(), polledAt) {
+		return
+	}
+	initializedAt := metav1.NewTime(r.now())
+	taskAction.Status.AttemptInitializedAt = &initializedAt
+}
+
 // persistAttemptStartedAt writes Status.AttemptStartedAt, keeping any value a
 // concurrent reconcile already committed so the attempt clock cannot be pushed
 // forward, and mirrors the winner back onto taskAction.
@@ -519,6 +740,10 @@ func (r *TaskActionReconciler) persistAttemptStartedAt(
 ) error {
 	finalStartedAt := metav1.NewTime(startedAt)
 	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+		if latest.Status.AttemptQueuedAt == nil {
+			latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
+		}
+		taskAction.Status.AttemptQueuedAt = latest.Status.AttemptQueuedAt
 		if latest.Status.AttemptStartedAt == nil {
 			latest.Status.AttemptStartedAt = &finalStartedAt
 		}
@@ -541,6 +766,9 @@ func (r *TaskActionReconciler) markTimeoutPending(
 ) error {
 	finalDeadline := metav1.NewTime(deadline)
 	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+		if latest.Status.AttemptQueuedAt == nil {
+			latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
+		}
 		if latest.Status.TimeoutAt == nil {
 			latest.Status.TimeoutAt = &finalDeadline
 		}
@@ -569,6 +797,7 @@ func (r *TaskActionReconciler) setAttemptTimeout(
 	if err := r.markTimeoutPending(ctx, taskAction, deadline, stateMgr); err != nil {
 		return ctrl.Result{}, err
 	}
+	*stateMgr = *plugin.NewPluginStateManager(taskAction.Status.PluginState, taskAction.Status.PluginStateVersion)
 	return r.reconcileTimedOutAttempt(ctx, taskAction, original, p, tCtx, timeouts)
 }
 
@@ -615,6 +844,15 @@ func (r *TaskActionReconciler) reconcileTimedOutAttempt(
 		currentAttempts,
 		timeouts.maxRuntime,
 	)
+	requeueReason := "restarting task after max-runtime timeout"
+	if taskAction.Status.AttemptStartedAt == nil {
+		timeoutMessage = fmt.Sprintf(
+			"task attempt %d exceeded its queued timeout of %s",
+			currentAttempts,
+			timeouts.queued,
+		)
+		requeueReason = "restarting task after queued-timeout"
+	}
 	if deadlineExceeded {
 		timeoutCode = TaskDeadlineExceededCode
 		timeoutMessage = fmt.Sprintf(
@@ -632,15 +870,15 @@ func (r *TaskActionReconciler) reconcileTimedOutAttempt(
 	if willRetry {
 		// Publish TIMED_OUT for this attempt before advancing the status.
 		timeoutEvent := r.buildActionEvent(ctx, taskAction, timeoutInfo)
-		if err := r.recordEvent(ctx, timeoutEvent); err != nil {
+		if err := r.recordEvent(ctx, taskAction, timeoutEvent, observedActionPhase(taskAction)); err != nil {
 			logger.Error(err, "failed to persist timed out attempt event, will retry")
 			return ctrl.Result{RequeueAfter: r.requeueDuration()}, nil
 		}
 
-		phaseInfo := pluginsCore.PhaseInfoQueued(
+		phaseInfo := pluginsCore.PhaseInfoNotReady(
 			r.now(),
 			pluginsCore.DefaultPhaseVersion,
-			"restarting task after max-runtime timeout",
+			requeueReason,
 		)
 		taskAction.Status.Attempts = currentAttempts + 1
 		taskAction.Status.AttemptStartedAt = nil
@@ -696,8 +934,7 @@ func (r *TaskActionReconciler) applyTimeoutPhase(
 	return r.updateTaskActionStatus(ctx, original, taskAction, phaseInfo)
 }
 
-// resetPluginResource aborts any in-flight plugin resource and clears persisted
-// plugin state so the next reconcile starts fresh from PluginPhaseNotStarted.
+// resetPluginResource clears the resource and clocks for a system relaunch.
 func (r *TaskActionReconciler) resetPluginResource(
 	ctx context.Context,
 	taskAction *flyteorgv1.TaskAction,
@@ -709,6 +946,17 @@ func (r *TaskActionReconciler) resetPluginResource(
 	}
 	taskAction.Status.PluginState = nil
 	taskAction.Status.PluginStateVersion = 0
+	queuedAt := metav1.NewTime(r.now())
+	taskAction.Status.AttemptQueuedAt = &queuedAt
+	taskAction.Status.AttemptInitializedAt = nil
+	taskAction.Status.AttemptStartedAt = nil
+	queued := pluginsCore.PhaseInfoNotReady(queuedAt.Time, pluginsCore.DefaultPhaseVersion, systemRetryReason)
+	mapPhaseToConditions(taskAction, queued)
+	taskAction.Status.PluginPhase = queued.Phase().String()
+	taskAction.Status.PluginPhaseVersion = queued.Version()
+	if actionSpec, _ := taskAction.Spec.GetActionSpec(); actionSpec != nil {
+		taskAction.Status.StateJSON = createStateJSON(actionSpec, queued.Phase().String())
+	}
 }
 
 // recordSystemRetry publishes the system failure an attempt is about to be retried
@@ -749,7 +997,8 @@ func (r *TaskActionReconciler) recordSystemRetry(
 	// no event, and goes back to zero on a new attempt.
 	version := systemRetryEventVersionBase + taskAction.Status.SystemRetries
 	queued := pluginsCore.PhaseInfoQueuedWithTaskInfo(occurredAt, version, systemRetryReason, info)
-	return r.recordEvent(ctx, r.buildActionEvent(ctx, taskAction, queued))
+	event := r.buildActionEvent(ctx, taskAction, queued)
+	return r.recordEvent(ctx, taskAction, event, observedActionPhase(taskAction))
 }
 
 // nonRetryableErrorCodes are plugin error codes whose failures are deterministic:
@@ -815,11 +1064,23 @@ func (r *TaskActionReconciler) recordSystemError(
 	}
 
 	if taskActionStatusChanged(original.Status, taskAction.Status) {
-		start := time.Now()
-		updErr := r.Status().Update(ctx, taskAction)
-		r.metrics.recordK8sOp(ctx, opStatusUpdate, start, updErr)
-		if updErr != nil {
-			logger.Error(updErr, "failed to persist SystemFailures counter")
+		// A lost increment keeps the count below the limit, and the task retries forever.
+		if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+			if taskAction.Status.SystemRetries != original.Status.SystemRetries {
+				// A system relaunch also reset the attempt's phase and clocks.
+				applyReconciledStatus(latest, taskAction)
+				return
+			}
+			latest.Status.SystemFailures = taskAction.Status.SystemFailures
+			latest.Status.SystemRetries = taskAction.Status.SystemRetries
+			latest.Status.PluginState = taskAction.Status.PluginState
+			latest.Status.PluginStateVersion = taskAction.Status.PluginStateVersion
+			if latest.Status.AttemptQueuedAt == nil {
+				latest.Status.AttemptQueuedAt = taskAction.Status.AttemptQueuedAt
+			}
+		}); err != nil {
+			logger.Error(err, "failed to persist SystemFailures counter")
+			return ctrl.Result{}, err
 		}
 	}
 	return r.timeoutAwareRequeue(taskAction, timeouts), nil
@@ -868,6 +1129,7 @@ func NewTaskActionReconciler(
 		// Non-fatal: degrade to no custom metrics rather than failing controller setup.
 		log.Log.Error(err, "failed to register TaskAction OTel metrics")
 	}
+	hostname, _ := os.Hostname()
 	return &TaskActionReconciler{
 		Client:         c,
 		Scheme:         scheme,
@@ -877,6 +1139,8 @@ func NewTaskActionReconciler(
 		eventBatcher:   newEventBatcher(eventsClient, otelutils.GetTracerProvider("executor")), // matches otelServiceName in executor/setup.go; noop until registered
 		cluster:        cluster,
 		metrics:        metrics,
+		// Same reportingInstance client-go gives the Recorder from mgr.GetEventRecorder.
+		reportingInstance: "taskaction-controller-" + hostname,
 	}
 }
 
@@ -912,7 +1176,13 @@ func (r *TaskActionReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if err := r.ensureTerminalLabels(ctx, taskAction); err != nil {
 			return ctrl.Result{}, err
 		}
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.reconcileTerminalCleanup(ctx, taskAction)
+	}
+
+	// A recovered action reuses a prior run's result and must never execute, so this comes
+	// before any per-type dispatch.
+	if taskAction.Spec.RecoveredFrom != nil {
+		return r.reconcileRecovered(ctx, taskAction, originalTaskActionInstance)
 	}
 
 	// Per-type dispatch. Conditions have no plugin and no pod; they reach
@@ -973,6 +1243,7 @@ func (r *TaskActionReconciler) reconcileTask(
 	if remaining := r.backoffRemaining(taskAction); remaining > 0 && !actionDeadlinePassed {
 		return r.backoffRequeue(taskAction, timeouts, remaining), nil
 	}
+	retryLaunchableAt := taskAction.Status.NextAttemptAt
 	taskAction.Status.NextAttemptAt = nil
 
 	// Build PluginStateManager from persisted state
@@ -994,6 +1265,8 @@ func (r *TaskActionReconciler) reconcileTask(
 		logger.Error(err, "failed to build task execution context")
 		return r.timeoutAwareRequeue(taskAction, timeouts), nil
 	}
+
+	r.ensureAttemptQueuedAt(taskAction, retryLaunchableAt)
 
 	// A recorded deadline means an earlier reconcile already committed to ending
 	// this attempt. Resume that cleanup rather than handling the plugin again.
@@ -1023,10 +1296,21 @@ func (r *TaskActionReconciler) reconcileTask(
 	transition, cacheShortCircuited, err := r.evaluateCacheBeforeExecution(ctx, taskAction, tCtx, alreadyRunning)
 	if err != nil {
 		logger.Error(err, "cache pre-execution handling failed")
+		if attemptClocksUnsaved(originalTaskActionInstance, taskAction) {
+			if persistErr := r.persistAttemptClocks(ctx, taskAction); persistErr != nil {
+				return ctrl.Result{}, persistErr
+			}
+		}
 		// Yield to the deadline if there is one: a cache that keeps failing must
 		// not be able to hold an attempt open past its max runtime or deadline.
 		if hasDeadline && !r.now().Before(deadline) {
 			return r.setAttemptTimeout(ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, deadline)
+		}
+		// Queued can be an adoption report even when its plugin state was not saved.
+		if len(taskAction.Status.PluginState) > 0 || isLaunchedPluginPhase(taskAction.Status.PluginPhase) {
+			timeouts.queued = 0
+		} else if queuedDeadline, ok := taskAttemptQueuedDeadline(taskAction, timeouts.queued); ok && !r.now().Before(queuedDeadline) {
+			return r.setAttemptTimeout(ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, queuedDeadline)
 		}
 		return r.timeoutAwareRequeue(taskAction, timeouts), nil
 	}
@@ -1036,14 +1320,37 @@ func (r *TaskActionReconciler) reconcileTask(
 
 	// Invoke plugin.Handle only when cache handling did not short-circuit execution.
 	var handleErr error
+	// Saved plugin state alone does not mean the resource exists: a plugin can save state while
+	// it waits to launch. It counts as launched once it has reported Queued or later.
+	hasState := len(taskAction.Status.PluginState) > 0
+	launched := hasState && isLaunchedPluginPhase(taskAction.Status.PluginPhase)
+	if cacheShortCircuited && hasState {
+		// A cache wait is not a report from the resource. Once the plugin has saved state a resource
+		// may exist, and the wait cannot show that it is still queued. Leave the queue deadline out
+		// of this reconcile, including its requeue, which would otherwise spin on the expired deadline.
+		timeouts.queued = 0
+	}
+	polledAt := r.now()
 	if !cacheShortCircuited {
+		queuedDeadline, ok := taskAttemptQueuedDeadline(taskAction, timeouts.queued)
+		if ok && !hasState && !isLaunchedPluginPhase(taskAction.Status.PluginPhase) && !polledAt.Before(queuedDeadline) {
+			return r.setAttemptTimeout(
+				ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, queuedDeadline)
+		}
 		transition, handleErr = p.Handle(ctx, tCtx)
 	}
+	// A plugin's first Queued report only says that it launched or adopted its resource. An adopted
+	// resource may have been running since before the deadline, so wait for the next poll.
+	_, _, wroteState := stateMgr.GetNewState()
+	firstReport := !cacheShortCircuited && !launched && wroteState &&
+		transition.Info().Phase() == pluginsCore.PhaseQueued
 
 	if handleErr == nil {
+		r.recordAttemptQueuedFromPhase(taskAction, transition.Info())
 		if err := r.recordAttemptStart(ctx, taskAction, transition.Info(), alreadyRunning); err != nil {
 			return ctrl.Result{}, err
 		}
+		r.recordAttemptInitialized(taskAction, transition.Info(), timeouts, polledAt)
 	}
 
 	// Enforce the per-attempt max runtime and the action deadline. A Handle failure at or past the
@@ -1055,12 +1362,47 @@ func (r *TaskActionReconciler) reconcileTask(
 		}
 	}
 
+	if handleErr == nil && transition.Info().Phase() == pluginsCore.PhaseUndefined {
+		// A cold cache has not observed the resource's phase yet.
+		timeouts.queued = 0
+		if newBytes, newVersion, written := stateMgr.GetNewState(); written &&
+			(newVersion != taskAction.Status.PluginStateVersion || !bytes.Equal(newBytes, taskAction.Status.PluginState)) {
+			if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+				latest.Status.PluginState = newBytes
+				latest.Status.PluginStateVersion = newVersion
+			}); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		return r.timeoutAwareRequeue(taskAction, timeouts), nil
+	}
+
+	if deadline, ok := taskAttemptQueuedDeadline(taskAction, timeouts.queued); ok && handleErr == nil {
+		// A persisted queued phase can lag behind the resource after downtime
+		// or a failed event publication. Check the plugin before ending the attempt.
+		// The action deadline is enforced above, so it wins when both have passed.
+		if isQueuedPhase(transition.Info().Phase()) && !firstReport && !r.now().Before(deadline) {
+			return r.setAttemptTimeout(ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, deadline)
+		}
+		if initializingMissedQueuedDeadline(transition.Info(), deadline, r.now(), polledAt) {
+			return r.setAttemptTimeout(ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, deadline)
+		}
+	}
+
 	if handleErr != nil {
+		// The plugin could not report its current phase. Keep the system-error
+		// retry cadence instead of requeueing on an unconfirmed queued deadline.
+		timeouts.queued = 0
 		return r.recordSystemError(ctx, taskAction, originalTaskActionInstance, p.GetID(), handleErr, timeouts)
 	}
 
 	if transition, err = r.finalizeCacheAfterExecution(ctx, taskAction, tCtx, transition, cacheShortCircuited); err != nil {
 		logger.Error(err, "cache post-execution handling failed")
+		if attemptClocksUnsaved(originalTaskActionInstance, taskAction) {
+			if persistErr := r.persistAttemptClocks(ctx, taskAction); persistErr != nil {
+				return ctrl.Result{}, persistErr
+			}
+		}
 		return r.timeoutAwareRequeue(taskAction, timeouts), nil
 	}
 
@@ -1119,7 +1461,7 @@ func (r *TaskActionReconciler) reconcileTask(
 			r.scheduleNextAttempt(ctx, taskAction, currentAttempts)
 			logger.Info("restarting task in-place",
 				"attempt", currentAttempts+1, "maxAttempts", maxAttempts, "nextAttemptAt", taskAction.Status.NextAttemptAt)
-			// Override the transition to Queued so the TaskAction stays non-terminal.
+			// The retry has no submitted resource yet, but its public action phase remains Queued.
 			transition = pluginsCore.DoTransition(queuedForInPlaceRestart(phaseInfo, restartedAt))
 			phaseInfo = transition.Info()
 		} else {
@@ -1136,17 +1478,14 @@ func (r *TaskActionReconciler) reconcileTask(
 			phaseInfo = transition.Info()
 		}
 	}
-	// A task that fails for good keeps its resource until the TaskAction is garbage collected.
-	// A plugin asks for cleanup when that resource would otherwise keep going: a gang an admission
-	// gate took back is re-admitted by the gate and would run again for a task that has already
-	// failed. Delete it now, as a retry above already does.
-	if !cacheShortCircuited && cleanupOnFailure && phaseInfo.Phase() == pluginsCore.PhasePermanentFailure {
-		if abortErr := p.Abort(ctx, tCtx); abortErr != nil {
-			logger.Error(abortErr, "failed to clean up the resource of a failed task")
-		}
-	}
-
+	// A pod still pulling its image or an evicted gang could start again after the task fails.
+	// Delete the resource after the failure is recorded when the plugin requests cleanup.
+	abortAfterFailure := !cacheShortCircuited && cleanupOnFailure && phaseInfo.Phase() == pluginsCore.PhasePermanentFailure
 	mapPhaseToConditions(taskAction, phaseInfo)
+	if abortAfterFailure {
+		setCondition(taskAction, flyteorgv1.ConditionTypeCleanupPending, metav1.ConditionTrue,
+			flyteorgv1.ConditionReasonPermanentFailure, "Plugin cleanup is pending.")
+	}
 
 	// Update StateJSON for observability
 	actionSpec, _ := taskAction.Spec.GetActionSpec()
@@ -1161,7 +1500,7 @@ func (r *TaskActionReconciler) reconcileTask(
 	}
 
 	// If an in-place restart was triggered, increment attempts and clear plugin state so the
-	// next reconcile starts fresh with PluginPhaseNotStarted and creates a new pod.
+	// next reconcile starts fresh with PhaseNotReady and creates a new pod.
 	if restartAttempts > 0 {
 		taskAction.Status.Attempts = restartAttempts
 		taskAction.Status.PluginState = nil
@@ -1176,12 +1515,22 @@ func (r *TaskActionReconciler) reconcileTask(
 	taskAction.Status.CacheStatus = observedCacheStatus(phaseInfo.Info())
 
 	if err := r.updateTaskActionStatus(ctx, originalTaskActionInstance, taskAction, phaseInfo); err != nil {
+		// Only a queue budget makes the first report matter, so a task without one behaves as before.
+		if firstReport && timeouts.queued > 0 {
+			r.keepLaunchProgress(ctx, taskAction)
+		}
 		return ctrl.Result{}, err
 	}
 
 	// If the TaskAction just became terminal, stamp GC labels
 	if isTerminal(taskAction) {
 		if err := r.ensureTerminalLabels(ctx, taskAction); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	if abortAfterFailure {
+		if err := r.reconcileTerminalCleanup(ctx, taskAction); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -1214,6 +1563,38 @@ func (r *TaskActionReconciler) ensureTerminalLabels(ctx context.Context, taskAct
 	return nil
 }
 
+func (r *TaskActionReconciler) reconcileTerminalCleanup(
+	ctx context.Context,
+	taskAction *flyteorgv1.TaskAction,
+) error {
+	if !meta.IsStatusConditionTrue(taskAction.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending)) {
+		return nil
+	}
+	p, err := r.PluginRegistry.ResolvePlugin(taskAction.Spec.TaskType)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "cannot resolve terminal cleanup plugin; resources may need manual cleanup")
+		return nil
+	}
+	stateMgr := plugin.NewPluginStateManager(taskAction.Status.PluginState, taskAction.Status.PluginStateVersion)
+	tCtx, err := plugin.NewTaskExecutionContext(
+		taskAction, r.DataStore, stateMgr, r.SecretManager, r.ResourceManager, r.CatalogClient,
+	)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "failed to build terminal cleanup context; resources may need manual cleanup")
+		return nil
+	}
+	if err := p.Abort(ctx, tCtx); err != nil {
+		return fmt.Errorf("plugin cleanup failed: %w", err)
+	}
+	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+		meta.RemoveStatusCondition(&latest.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending))
+	}); err != nil {
+		return err
+	}
+	meta.RemoveStatusCondition(&taskAction.Status.Conditions, string(flyteorgv1.ConditionTypeCleanupPending))
+	return nil
+}
+
 // handleAbortAndFinalize handles the deletion of a TaskAction by aborting and finalizing the plugin.
 func (r *TaskActionReconciler) handleAbortAndFinalize(ctx context.Context, taskAction *flyteorgv1.TaskAction) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
@@ -1221,12 +1602,17 @@ func (r *TaskActionReconciler) handleAbortAndFinalize(ctx context.Context, taskA
 	if !controllerutil.ContainsFinalizer(taskAction, taskActionFinalizer) {
 		return ctrl.Result{}, nil
 	}
-	terminal := isTerminal(taskAction)
 
 	p, err := r.PluginRegistry.ResolvePlugin(taskAction.Spec.TaskType)
 	if err != nil {
 		logger.Info("Cannot resolve plugin for abort/finalize, removing finalizer", "error", err)
 		return r.removeFinalizer(ctx, taskAction)
+	}
+	terminal := isTerminal(taskAction)
+	if terminal {
+		if err := r.reconcileTerminalCleanup(ctx, taskAction); err != nil {
+			logger.Error(err, "terminal cleanup failed during finalization; resources may need manual cleanup")
+		}
 	}
 
 	stateMgr := plugin.NewPluginStateManager(
@@ -1275,7 +1661,7 @@ func (r *TaskActionReconciler) handleAbortAndFinalize(ctx context.Context, taskA
 	// buildActionEvent derives UpdatedTime from PhaseHistory, which doesn't include the
 	// abort transition. Override it so mergeEvents uses the actual abort time as end_time.
 	actionEvent.UpdatedTime = timestamppb.New(abortTime)
-	if err := r.recordEvent(ctx, actionEvent); err != nil {
+	if err := r.recordEvent(ctx, taskAction, actionEvent, observedActionPhase(taskAction)); err != nil {
 		logger.Error(err, "failed to emit abort event, will retry")
 		return ctrl.Result{RequeueAfter: r.requeueDuration()}, nil
 	}
@@ -1284,14 +1670,26 @@ func (r *TaskActionReconciler) handleAbortAndFinalize(ctx context.Context, taskA
 }
 
 func (r *TaskActionReconciler) removeFinalizer(ctx context.Context, taskAction *flyteorgv1.TaskAction) (ctrl.Result, error) {
-	controllerutil.RemoveFinalizer(taskAction, taskActionFinalizer)
-	start := time.Now()
-	err := r.Update(ctx, taskAction)
-	r.metrics.recordK8sOp(ctx, opUpdate, start, err)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	return ctrl.Result{}, nil
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		latest := &flyteorgv1.TaskAction{}
+		start := time.Now()
+		getErr := r.Get(ctx, client.ObjectKeyFromObject(taskAction), latest)
+		r.metrics.recordK8sOp(ctx, opGet, start, getErr)
+		if getErr != nil {
+			return client.IgnoreNotFound(getErr)
+		}
+		if latest.UID != taskAction.UID {
+			return nil
+		}
+		if !controllerutil.RemoveFinalizer(latest, taskActionFinalizer) {
+			return nil
+		}
+		start = time.Now()
+		updErr := r.Update(ctx, latest)
+		r.metrics.recordK8sOp(ctx, opUpdate, start, updErr)
+		return updErr
+	})
+	return ctrl.Result{}, err
 }
 
 // updateTaskActionStatus updates the TaskAction status only when the status has changed,
@@ -1300,26 +1698,35 @@ func (r *TaskActionReconciler) updateTaskActionStatus(
 	ctx context.Context,
 	oldTaskAction, newTaskAction *flyteorgv1.TaskAction,
 	phaseInfo pluginsCore.PhaseInfo,
-) error {
+) (updateErr error) {
 	logger := log.FromContext(ctx)
+	defer func() {
+		if updateErr == nil || !attemptClocksUnsaved(oldTaskAction, newTaskAction) {
+			return
+		}
+		// An event or status outage must not restart the queue budget.
+		if err := r.persistAttemptClocks(ctx, newTaskAction); err != nil {
+			updateErr = errors.Join(updateErr, fmt.Errorf("persist queued clock: %w", err))
+		}
+	}()
 
 	if !taskActionStatusChanged(oldTaskAction.Status, newTaskAction.Status) {
 		return nil
 	}
 
 	actionEvent := r.buildActionEvent(ctx, newTaskAction, phaseInfo)
-	if err := r.recordEvent(ctx, actionEvent); err != nil {
+	if err := r.recordEvent(ctx, newTaskAction, actionEvent, observedActionPhase(oldTaskAction)); err != nil {
 		r.Recorder.Eventf(
 			newTaskAction,
 			nil,
 			corev1.EventTypeWarning,
 			"ActionEventPublishFailed",
 			"PublishingActionEvent",
-			"Failed to persist action event %q: %v",
+			"Failed to record action event %q: %v",
 			actionEvent.GetId().GetName(),
 			err,
 		)
-		logger.Error(err, "failed to persist action event", "action", actionEvent.GetId().GetName())
+		logger.Error(err, "failed to record action event", "action", actionEvent.GetId().GetName())
 		return err
 	}
 
@@ -1333,6 +1740,20 @@ func (r *TaskActionReconciler) updateTaskActionStatus(
 	return nil
 }
 
+// keepLaunchProgress saves the plugin state and phase of a launch or adoption whose event could not be
+// published. Forgotten, the next reconcile would launch or adopt the resource again and take its report
+// for the first one again, for as long as publishing keeps failing. The conditions and phase history that
+// mark the event as unpublished are left alone, so it is still retried.
+func (r *TaskActionReconciler) keepLaunchProgress(ctx context.Context, taskAction *flyteorgv1.TaskAction) {
+	if err := r.persistStatusWithRetry(ctx, taskAction, func(latest *flyteorgv1.TaskAction) {
+		latest.Status.PluginState = taskAction.Status.PluginState
+		latest.Status.PluginStateVersion = taskAction.Status.PluginStateVersion
+		latest.Status.PluginPhase = taskAction.Status.PluginPhase
+	}); err != nil {
+		log.FromContext(ctx).Error(err, "failed to keep the launch progress of the plugin")
+	}
+}
+
 // applyReconciledStatus writes the reconciled status onto the re-fetched
 // TaskAction, keeping the fields the actions service owns: the address its
 // worker reported may land after this reconcile read the TaskAction, and
@@ -1341,8 +1762,15 @@ func (r *TaskActionReconciler) updateTaskActionStatus(
 // SystemRetries past the ones it was reported for.
 func applyReconciledStatus(latest, reconciled *flyteorgv1.TaskAction) {
 	address := latest.Status.Address
+	queuedAt := latest.Status.AttemptQueuedAt
+	sameLaunch := observedAttempts(latest) == observedAttempts(reconciled) &&
+		latest.Status.SystemRetries == reconciled.Status.SystemRetries
 	latest.Status = reconciled.Status
 	latest.Status.Address = address
+	if sameLaunch && queuedAt != nil {
+		latest.Status.AttemptQueuedAt = queuedAt
+		reconciled.Status.AttemptQueuedAt = queuedAt
+	}
 }
 
 // persistStatusWithRetry re-fetches the TaskAction and applies the status
@@ -1373,14 +1801,7 @@ func (r *TaskActionReconciler) buildActionEvent(
 	taskAction *flyteorgv1.TaskAction,
 	phaseInfo pluginsCore.PhaseInfo,
 ) *workflow.ActionEvent {
-	actionID := &common.ActionIdentifier{
-		Run: &common.RunIdentifier{
-			Project: taskAction.Spec.Project,
-			Domain:  taskAction.Spec.Domain,
-			Name:    taskAction.Spec.RunName,
-		},
-		Name: taskAction.Spec.ActionName,
-	}
+	actionID := actionIdentifierOf(taskAction)
 
 	info := phaseInfo.Info()
 	updatedTime := updatedTimestamp(taskAction.Status.PhaseHistory)
@@ -1407,6 +1828,7 @@ func (r *TaskActionReconciler) buildActionEvent(
 	if info != nil {
 		event.LogInfo = info.Logs
 		event.LogContext = info.LogContext
+		event.CacheMetadata = info.CacheMetadata
 	}
 	event.CacheStatus = observedCacheStatus(info)
 
@@ -1419,6 +1841,14 @@ func observedAttempts(taskAction *flyteorgv1.TaskAction) uint32 {
 	}
 	// if attempts is not set, default to 1
 	return 1
+}
+
+func observedActionPhase(taskAction *flyteorgv1.TaskAction) common.ActionPhase {
+	phase, err := pluginsCore.PhaseString(taskAction.Status.PluginPhase)
+	if err != nil {
+		return common.ActionPhase_ACTION_PHASE_UNSPECIFIED
+	}
+	return phaseToActionPhase(phase)
 }
 
 func observedCacheStatus(info *pluginsCore.TaskInfo) core.CatalogCacheStatus {
@@ -1446,7 +1876,7 @@ func outputRefs(ctx context.Context, taskAction *flyteorgv1.TaskAction) *task.Ou
 	}
 	base := strings.TrimRight(string(prefix), "/")
 	return &task.OutputReferences{
-		OutputUri: base + "/outputs.pb",
+		OutputUri: plugin.OutputsFileURI(base),
 		ReportUri: base + "/report.html",
 	}
 }
@@ -1532,11 +1962,12 @@ func isTaskExecutionTimedOut(info pluginsCore.PhaseInfo) bool {
 // The rest of the failed attempt's task info is deliberately left behind, since its logs
 // and custom info describe the pod that just went away rather than the one being queued.
 func queuedForInPlaceRestart(failed pluginsCore.PhaseInfo, at time.Time) pluginsCore.PhaseInfo {
-	info := &pluginsCore.TaskInfo{OccurredAt: &at}
+	// A retry has not submitted a resource; Queued is reserved for the plugin's launch report.
+	queued := pluginsCore.PhaseInfoNotReady(at, pluginsCore.DefaultPhaseVersion, "restarting task")
 	if failedInfo := failed.Info(); failedInfo != nil {
-		info.AdditionalReasons = failedInfo.AdditionalReasons
+		queued.Info().AdditionalReasons = failedInfo.AdditionalReasons
 	}
-	return pluginsCore.PhaseInfoQueuedWithTaskInfo(at, pluginsCore.DefaultPhaseVersion, "restarting task", info)
+	return queued
 }
 
 func toClusterEvents(phaseInfo pluginsCore.PhaseInfo, fallbackTime *timestamppb.Timestamp) []*workflow.ClusterEvent {
@@ -1620,6 +2051,8 @@ func taskActionStatusChanged(oldStatus, newStatus flyteorgv1.TaskActionStatus) b
 		oldStatus.SystemFailures != newStatus.SystemFailures ||
 		oldStatus.SystemRetries != newStatus.SystemRetries ||
 		oldStatus.CacheStatus != newStatus.CacheStatus ||
+		!oldStatus.AttemptQueuedAt.Equal(newStatus.AttemptQueuedAt) ||
+		!oldStatus.AttemptInitializedAt.Equal(newStatus.AttemptInitializedAt) ||
 		!oldStatus.AttemptStartedAt.Equal(newStatus.AttemptStartedAt) ||
 		!oldStatus.TimeoutAt.Equal(newStatus.TimeoutAt) ||
 		!oldStatus.NextAttemptAt.Equal(newStatus.NextAttemptAt) {

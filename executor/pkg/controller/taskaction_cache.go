@@ -16,6 +16,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	corepb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -37,6 +38,9 @@ type taskCacheConfig struct {
 	key          catalog.Key
 	ownerID      string
 	serializable bool
+	// overwrite skips the lookup and replaces the cached entry, as v1 propeller does for an
+	// execution with overwrite_cache.
+	overwrite bool
 }
 
 func (r *TaskActionReconciler) evaluateCacheBeforeExecution(
@@ -50,7 +54,7 @@ func (r *TaskActionReconciler) evaluateCacheBeforeExecution(
 		return pluginsCore.UnknownTransition, false, err
 	}
 
-	if !alreadyRunning {
+	if !alreadyRunning && !cacheCfg.overwrite {
 		entry, err := r.Catalog.Get(ctx, cacheCfg.key)
 		if err == nil {
 			if err := tCtx.OutputWriter().Put(ctx, entry.GetOutputs()); err != nil {
@@ -58,6 +62,7 @@ func (r *TaskActionReconciler) evaluateCacheBeforeExecution(
 			}
 
 			info := cacheTaskInfo(corepb.CatalogCacheStatus_CACHE_HIT, "cache hit")
+			info.CacheMetadata = cacheHitMetadata(entry.GetStatus().GetMetadata().GetSourceTaskExecution())
 			return pluginsCore.DoTransition(pluginsCore.PhaseInfoSuccess(info)), true, nil
 		}
 
@@ -104,7 +109,7 @@ func (r *TaskActionReconciler) finalizeCacheAfterExecution(
 	phase := transition.Info().Phase()
 	if phase.IsSuccess() {
 		status := corepb.CatalogCacheStatus_CACHE_POPULATED
-		if err := r.writeTaskOutputsToCache(ctx, tCtx, cacheCfg.key); err != nil {
+		if err := r.writeTaskOutputsToCache(ctx, tCtx, cacheCfg.key, cacheCfg.overwrite); err != nil {
 			if grpcstatus.Code(err) == codes.AlreadyExists {
 				status = corepb.CatalogCacheStatus_CACHE_POPULATED
 			} else {
@@ -119,6 +124,10 @@ func (r *TaskActionReconciler) finalizeCacheAfterExecution(
 			}
 		}
 		return transition, nil
+	}
+
+	if cacheCfg.overwrite {
+		appendCacheStatus(transition.Info().Info(), corepb.CatalogCacheStatus_CACHE_SKIPPED)
 	}
 
 	if cacheCfg.serializable && (phase.IsFailure() || phase.IsAborted()) {
@@ -155,11 +164,18 @@ func buildTaskCacheConfig(
 		TypedInterface:       taskTemplate.GetInterface(),
 		InputReader:          tCtx.InputReader(),
 	}
+	if maxAge := metadata.GetCacheMaxAge(); maxAge != nil && maxAge.AsDuration() >= 0 {
+		age := maxAge.AsDuration()
+		key.MaxCacheAge = &age
+	}
 
+	overwrite := taskAction.Spec.OverwriteCache
 	return &taskCacheConfig{
-		key:          key,
-		ownerID:      cacheReservationOwnerID(taskAction),
-		serializable: metadata.GetCacheSerializable(),
+		key:     key,
+		ownerID: cacheReservationOwnerID(taskAction),
+		// An overwriting task never waits on another owner's reservation, nor holds one.
+		serializable: metadata.GetCacheSerializable() && !overwrite,
+		overwrite:    overwrite,
 	}, true, nil
 }
 
@@ -167,10 +183,16 @@ func cacheReservationOwnerID(taskAction *flyteorgv1.TaskAction) string {
 	return types.NamespacedName{Name: taskAction.Name, Namespace: taskAction.Namespace}.String()
 }
 
-func (r *TaskActionReconciler) writeTaskOutputsToCache(ctx context.Context, tCtx pluginsCore.TaskExecutionContext, key catalog.Key) error {
+func (r *TaskActionReconciler) writeTaskOutputsToCache(ctx context.Context, tCtx pluginsCore.TaskExecutionContext, key catalog.Key, overwrite bool) error {
 	outputPaths := ioutils.NewReadOnlyOutputFilePaths(ctx, r.DataStore, tCtx.OutputWriter().GetOutputPrefixPath())
 	outputReader := ioutils.NewRemoteFileOutputReader(ctx, r.DataStore, outputPaths, 0)
-	_, err := r.Catalog.Put(ctx, key, outputReader, cacheMetadataForUpload(tCtx, key.Identifier))
+	metadata := cacheMetadataForUpload(tCtx, key.Identifier)
+	var err error
+	if overwrite {
+		_, err = r.Catalog.Update(ctx, key, outputReader, metadata)
+	} else {
+		_, err = r.Catalog.Put(ctx, key, outputReader, metadata)
+	}
 	return err
 }
 
@@ -222,6 +244,25 @@ func cacheMetadataForUpload(tCtx pluginsCore.TaskExecutionContext, taskID *corep
 		TaskExecutionIdentifier:     taskExecID,
 		CreatedAt:                   timestamppb.Now(),
 	}
+}
+
+func cacheHitMetadata(source *corepb.TaskExecutionIdentifier) *common.CacheMetadata {
+	node := source.GetNodeExecutionId()
+	run := node.GetExecutionId()
+	// The catalog stores zero-based retries. The action API exposes one-based attempts.
+	attempt := source.GetRetryAttempt() + 1
+	if run.GetName() == "" || run.GetProject() == "" || run.GetDomain() == "" || node.GetNodeId() == "" || attempt == 0 {
+		return nil
+	}
+	return &common.CacheMetadata{SourceActionAttempt: &common.ActionAttemptIdentifier{
+		ActionId: &common.ActionIdentifier{
+			Run: &common.RunIdentifier{
+				Org: run.GetOrg(), Project: run.GetProject(), Domain: run.GetDomain(), Name: run.GetName(),
+			},
+			Name: node.GetNodeId(),
+		},
+		Attempt: attempt,
+	}}
 }
 
 func cacheTaskInfo(status corepb.CatalogCacheStatus, reason string) *pluginsCore.TaskInfo {

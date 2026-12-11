@@ -11,7 +11,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/cache"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 )
@@ -39,4 +42,13 @@ func TestWatchPodTemplatesPopulatesDefaultStore(t *testing.T) {
 	// fallback to the default namespace for pods running elsewhere
 	assert.NotNil(t, flytek8s.DefaultPodTemplateStore.LoadOrDefault("other-ns", "flyte-template"))
 	assert.Nil(t, flytek8s.DefaultPodTemplateStore.LoadOrDefault("flyte", "missing"))
+}
+
+func TestNewCacheWithoutTimeoutKeepsCallerConfig(t *testing.T) {
+	cfg := &rest.Config{Host: "https://127.0.0.1:6443", Timeout: 30 * time.Second}
+
+	c, err := newCacheWithoutTimeout(cfg, ctrlcache.Options{Scheme: clientgoscheme.Scheme})
+	assert.NoError(t, err)
+	assert.NotNil(t, c)
+	assert.Equal(t, 30*time.Second, cfg.Timeout, "the manager's config must keep its timeout")
 }
