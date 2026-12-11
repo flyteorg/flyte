@@ -159,3 +159,18 @@ func TestUpdateSchedules_RunningSchedulerDoesNotFireImmediately(t *testing.T) {
 		assert.Equal(t, 0, exec.count(), "trigger must not fire immediately on registration")
 	})
 }
+
+// TestGetCatchUpTimes_IncludesUpperBound checks that a slot falling exactly on
+// `to` is returned: UpdateSchedules only registers ticks strictly after now, so
+// CatchupAll must cover (lastExec, now] or that slot is never fired.
+func TestGetCatchUpTimes_IncludesUpperBound(t *testing.T) {
+	baseline := time.Date(2026, 7, 1, 8, 30, 0, 0, time.UTC)
+	trig := newCronTrigger(t, "k1", "0 * * * *", "", baseline)
+
+	to := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	catchUp, err := GetCatchUpTimes(trig, to)
+	require.NoError(t, err)
+	require.Len(t, catchUp, 2)
+	assert.Equal(t, time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC), catchUp[0].UTC())
+	assert.Equal(t, to, catchUp[1].UTC())
+}
