@@ -75,3 +75,22 @@ func TestWranglePluginsAndGenerateFinalList(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownDeleteResourceOnFinalizeExcludedPlugins(t *testing.T) {
+	enabled := sets.NewString("ray", "pod")
+	tests := []struct {
+		name     string
+		excluded []string
+		want     []string
+	}{
+		{"empty", nil, nil},
+		{"all-known", []string{"ray", "pod"}, nil},
+		{"case-insensitive", []string{"Ray"}, nil},
+		{"typo-and-disabled", []string{"ray", "pytroch", "container"}, []string{"pytroch", "container"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, unknownDeleteResourceOnFinalizeExcludedPlugins(tt.excluded, enabled), tt.want)
+		})
+	}
+}
