@@ -3283,6 +3283,77 @@ func TestDemystifyFailure(t *testing.T) {
 		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
 		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
 	})
+	
+	// A pod whose init container exits non-zero never starts its main container, so
+	// nothing else in the status explains the failure. A user-supplied init container
+	// such as a Vault agent failing on a missing secret will fail the same way on every
+	// attempt: it must be charged to the user, not retried as an interruption.
+	initContainerFailure := func(name string, exitCode int32, message string) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodFailed,
+			InitContainerStatuses: []v1.ContainerStatus{
+				{
+					Name: name,
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{
+							Reason:   "Error",
+							ExitCode: exitCode,
+							Message:  message,
+						},
+					},
+				},
+			},
+			ContainerStatuses: []v1.ContainerStatus{
+				{
+					Name: "abc123-n0-0",
+					State: v1.ContainerState{
+						Waiting: &v1.ContainerStateWaiting{Reason: "PodInitializing"},
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("init container non-zero exit is a user error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("vault-agent-init", 1, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+		assert.Equal(t, InitContainerFailed, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().Kind)
+		assert.Contains(t, phaseInfo.Err().Message, "[vault-agent-init] terminated with exit code (1)")
+	})
+
+	t.Run("co-pilot init container failure stays a system error", func(t *testing.T) {
+		original := *config.GetK8sPluginConfig()
+		t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&original)) })
+		withCoPilot := original
+		withCoPilot.CoPilot.NamePrefix = "flyte-copilot-"
+		assert.NoError(t, config.SetK8sPluginConfig(&withCoPilot))
+
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("flyte-copilot-downloader", 1, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+
+	t.Run("init container exit above 127 stays a system error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("vault-agent-init", 143, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+
+	t.Run("init container with synthesized exit status stays a system error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx,
+			initContainerFailure("vault-agent-init", 2, terminationMessageReadFailure),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
 }
 
 func TestDemystifyPending_testcases(t *testing.T) {
