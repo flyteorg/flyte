@@ -46,6 +46,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
+	executorconfig "github.com/flyteorg/flyte/v2/executor/pkg/config"
 	executorplugin "github.com/flyteorg/flyte/v2/executor/pkg/plugin"
 	pluginserrors "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
@@ -585,7 +586,7 @@ var _ = Describe("TaskAction Controller", func() {
 	Context("maxSystemFailures", func() {
 		It("returns the default when MaxSystemFailures is zero", func() {
 			r := &TaskActionReconciler{}
-			Expect(r.maxSystemFailures()).To(Equal(DefaultMaxSystemFailures))
+			Expect(r.maxSystemFailures()).To(Equal(executorconfig.DefaultMaxSystemFailures))
 		})
 
 		It("returns the configured value when set", func() {
@@ -3029,7 +3030,7 @@ var _ = Describe("TaskAction Controller", func() {
 			// Running again, which must not reset the count, or the pod would be
 			// relaunched forever.
 			var transitions []pluginsCore.Transition
-			for i := 0; i <= int(DefaultMaxSystemFailures); i++ {
+			for i := 0; i <= int(executorconfig.DefaultMaxSystemFailures); i++ {
 				transitions = append(transitions,
 					runningTransition(base.Add(time.Duration(2*i)*time.Minute)),
 					deleted(base.Add(time.Duration(2*i+1)*time.Minute)),
@@ -3056,7 +3057,7 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(isTerminal(persisted)).To(BeTrue())
 			Expect(persisted.Status.ErrorState).NotTo(BeNil())
 			Expect(persisted.Status.ErrorState.Code).To(Equal(MaxSystemFailuresExceededCode))
-			Expect(persisted.Status.SystemFailures).To(Equal(DefaultMaxSystemFailures + 1))
+			Expect(persisted.Status.SystemFailures).To(Equal(executorconfig.DefaultMaxSystemFailures + 1))
 			Expect(persisted.Status.Attempts).To(Equal(uint32(1)), "system failures do not consume user retries")
 		})
 
