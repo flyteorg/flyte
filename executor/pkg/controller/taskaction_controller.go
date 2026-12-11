@@ -589,14 +589,18 @@ func (r *TaskActionReconciler) emitK8sEvent(
 	err = r.Create(ctx, ev)
 	switch {
 	case err == nil:
+		r.metrics.recordK8sEventCreate(ctx, k8sEventCreated, "")
 		return nil
 	case apierrors.IsAlreadyExists(err):
+		r.metrics.recordK8sEventCreate(ctx, k8sEventAlreadyExists, "")
 		logger.V(1).Info("action k8s event already exists", "event", ev.Name)
 		return nil
 	case isPermanentK8sEventError(err):
+		r.metrics.recordK8sEventCreate(ctx, k8sEventDropped, k8sEventFailureReason(err))
 		logger.Error(err, "failed to create action k8s event, dropping it", "event", ev.Name)
 		return nil
 	default:
+		r.metrics.recordK8sEventCreate(ctx, k8sEventFailed, k8sEventFailureReason(err))
 		return fmt.Errorf("create k8s event %s: %w", ev.Name, err)
 	}
 }

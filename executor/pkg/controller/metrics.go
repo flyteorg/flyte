@@ -8,6 +8,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
 
@@ -23,6 +25,14 @@ const (
 	opStatusUpdate = "status_update"
 )
 
+// Values for the "outcome" attribute on taskaction.k8s_event.creates.
+const (
+	k8sEventCreated       = "created"
+	k8sEventAlreadyExists = "already_exists" // a retried reconcile emitted the same action event again
+	k8sEventFailed        = "failed"         // a retry can fix it, so the reconcile requeues
+	k8sEventDropped       = "dropped"        // a retry cannot fix it, so the Event is lost
+)
+
 // taskActionMetrics holds OTel instruments for the TaskAction controller.
 //
 // Reconcile throughput, active workers, and workqueue latency already come from
@@ -31,8 +41,9 @@ const (
 // none of those provide: TaskAction CRD count by phase, serialized CRD size, and
 // per-operation Kubernetes API read/write latency for the CRD.
 type taskActionMetrics struct {
-	crdSizeBytes  metric.Int64Histogram
-	crdOpDuration metric.Float64Histogram
+	crdSizeBytes    metric.Int64Histogram
+	crdOpDuration   metric.Float64Histogram
+	k8sEventCreates metric.Int64Counter
 }
 
 // registerTaskActionMetrics wires the TaskAction OTel meters onto the given meter
@@ -64,6 +75,14 @@ func registerTaskActionMetrics(provider metric.MeterProvider, activeByPhase func
 		return nil, err
 	}
 
+	k8sEventCreates, err := meter.Int64Counter(
+		"taskaction.k8s_event.creates",
+		metric.WithDescription("K8s Event create attempts for action events, labeled by outcome"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	active, err := meter.Int64ObservableGauge(
 		"taskaction.active",
 		metric.WithDescription("Number of TaskAction CRDs, labeled by plugin phase"),
@@ -85,7 +104,7 @@ func registerTaskActionMetrics(provider metric.MeterProvider, activeByPhase func
 		return nil, err
 	}
 
-	return &taskActionMetrics{crdSizeBytes: crdSize, crdOpDuration: crdOp}, nil
+	return &taskActionMetrics{crdSizeBytes: crdSize, crdOpDuration: crdOp, k8sEventCreates: k8sEventCreates}, nil
 }
 
 // countByPhase tallies TaskActions by plugin phase; an empty phase maps to "Unknown".
@@ -164,4 +183,28 @@ func (m *taskActionMetrics) recordK8sOp(ctx context.Context, op string, start ti
 	}
 	m.crdOpDuration.Record(ctx, float64(time.Since(start).Microseconds())/1000.0,
 		metric.WithAttributes(attribute.String("op", op), attribute.Bool("error", err != nil)))
+}
+
+// recordK8sEventCreate counts one k8s Event create attempt under
+// taskaction.k8s_event.creates{outcome,reason}. An empty reason leaves the reason
+// attribute off, as for created and already_exists. No-op when custom metrics are
+// disabled (m == nil).
+func (m *taskActionMetrics) recordK8sEventCreate(ctx context.Context, outcome, reason string) {
+	if m == nil || m.k8sEventCreates == nil {
+		return
+	}
+	attrs := []attribute.KeyValue{attribute.String("outcome", outcome)}
+	if reason != "" {
+		attrs = append(attrs, attribute.String("reason", reason))
+	}
+	m.k8sEventCreates.Add(ctx, 1, metric.WithAttributes(attrs...))
+}
+
+// k8sEventFailureReason returns the API status reason of err, a bounded set such as
+// Forbidden or ServiceUnavailable, or Unknown when err carries no reason.
+func k8sEventFailureReason(err error) string {
+	if reason := apierrors.ReasonForError(err); reason != metav1.StatusReasonUnknown {
+		return string(reason)
+	}
+	return "Unknown"
 }
