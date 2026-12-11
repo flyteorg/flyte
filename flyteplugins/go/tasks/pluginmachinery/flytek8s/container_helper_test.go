@@ -358,6 +358,51 @@ func TestApplyResourceOverrides_MirrorLimitsRequest(t *testing.T) {
 	}
 }
 
+// TestApplyResourceOverrides_MirrorLimitsRequestEphemeralStorage checks that an unset ephemeral storage limit
+// follows mirrorLimitsRequest like CPU and memory.
+func TestApplyResourceOverrides_MirrorLimitsRequestEphemeralStorage(t *testing.T) {
+	request := resource.MustParse("1Gi")
+	platformLimit := resource.MustParse("4Gi")
+	platformResources := v1.ResourceRequirements{
+		Limits: v1.ResourceList{v1.ResourceEphemeralStorage: platformLimit},
+	}
+
+	for _, tc := range []struct {
+		mirror    bool
+		wantLimit resource.Quantity
+	}{
+		{mirror: false, wantLimit: platformLimit},
+		{mirror: true, wantLimit: request},
+	} {
+		got := ApplyResourceOverrides(v1.ResourceRequirements{
+			Requests: v1.ResourceList{v1.ResourceEphemeralStorage: request},
+		}, platformResources, assignIfUnset, tc.mirror)
+		assert.True(t, got.Requests.StorageEphemeral().Equal(request),
+			"mirror %v: request %v", tc.mirror, got.Requests.StorageEphemeral())
+		assert.True(t, got.Limits.StorageEphemeral().Equal(tc.wantLimit),
+			"mirror %v: limit %v", tc.mirror, got.Limits.StorageEphemeral())
+	}
+}
+
+// TestApplyResourceOverrides_MirrorLimitsRequestGpu checks that an unset GPU limit always takes the request, because
+// Kubernetes requires accelerator requests and limits to be equal.
+func TestApplyResourceOverrides_MirrorLimitsRequestGpu(t *testing.T) {
+	request := resource.MustParse("1")
+	platformResources := v1.ResourceRequirements{
+		Limits: v1.ResourceList{ResourceNvidiaGPU: resource.MustParse("4")},
+	}
+
+	for _, mirror := range []bool{false, true} {
+		got := ApplyResourceOverrides(v1.ResourceRequirements{
+			Requests: v1.ResourceList{ResourceNvidiaGPU: request},
+		}, platformResources, assignIfUnset, mirror)
+		gotRequest := got.Requests[ResourceNvidiaGPU]
+		gotLimit := got.Limits[ResourceNvidiaGPU]
+		assert.True(t, gotRequest.Equal(request), "mirror %v: request %v", mirror, gotRequest.String())
+		assert.True(t, gotLimit.Equal(request), "mirror %v: limit %v", mirror, gotLimit.String())
+	}
+}
+
 func TestSanitizeGPUResourceRequirements(t *testing.T) {
 	t.Run("nil accelerator defaults to NVIDIA GPU", func(t *testing.T) {
 		gpuRequest := resource.MustParse("4")
@@ -688,6 +733,13 @@ func TestToK8sContainer(t *testing.T) {
 }
 
 func getTemplateParametersForTest(resourceRequirements, platformResources *v1.ResourceRequirements, includeConsoleURL bool, consoleURL string) template.Parameters {
+	return getTemplateParametersForTestWithMirror(resourceRequirements, platformResources, includeConsoleURL,
+		consoleURL, false)
+}
+
+// getTemplateParametersForTestWithMirror is getTemplateParametersForTest with a chosen GetMirrorLimitsRequest value.
+func getTemplateParametersForTestWithMirror(resourceRequirements, platformResources *v1.ResourceRequirements,
+	includeConsoleURL bool, consoleURL string, mirrorLimitsRequest bool) template.Parameters {
 	mockTaskExecMetadata := mocks.TaskExecutionMetadata{}
 	mockTaskExecutionID := mocks.TaskExecutionID{}
 	mockTaskExecutionID.EXPECT().GetUniqueNodeID().Return("unique_node_id")
@@ -716,7 +768,7 @@ func getTemplateParametersForTest(resourceRequirements, platformResources *v1.Re
 	mockOverrides.EXPECT().GetResources().Return(resourceRequirements)
 	mockTaskExecMetadata.EXPECT().GetOverrides().Return(&mockOverrides)
 	mockTaskExecMetadata.EXPECT().GetPlatformResources().Return(platformResources)
-	mockTaskExecMetadata.EXPECT().GetMirrorLimitsRequest().Return(false)
+	mockTaskExecMetadata.EXPECT().GetMirrorLimitsRequest().Return(mirrorLimitsRequest)
 	mockTaskExecMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	mockTaskExecMetadata.EXPECT().GetNamespace().Return("my-namespace")
 	mockTaskExecMetadata.EXPECT().GetConsoleURL().Return(consoleURL)
@@ -805,6 +857,35 @@ func TestAddFlyteCustomizationsToContainer_Resources(t *testing.T) {
 		assert.True(t, container.Resources.Limits.Cpu().Equal(resource.MustParse("10")))
 		assert.True(t, container.Resources.Requests.Memory().Equal(resource.MustParse("2")))
 		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("20")))
+	})
+	t.Run("mirror limits request - unset limit takes the request", func(t *testing.T) {
+		// Same inputs as the primary container case, but with mirrorLimitsRequest the unset memory limit takes the
+		// request instead of the platform limit.
+		container := &v1.Container{
+			Command: []string{
+				"{{ .Input }}",
+			},
+			Args: []string{
+				"{{ .OutputPrefix }}",
+			},
+		}
+		templateParameters := getTemplateParametersForTestWithMirror(&v1.ResourceRequirements{
+			Requests: v1.ResourceList{
+				v1.ResourceMemory: resource.MustParse("2"),
+			},
+		}, &v1.ResourceRequirements{
+			Requests: v1.ResourceList{
+				v1.ResourceMemory: resource.MustParse("2"),
+			},
+			Limits: v1.ResourceList{
+				v1.ResourceMemory: resource.MustParse("20"),
+			},
+		}, false, "", true)
+		err := AddFlyteCustomizationsToContainer(context.TODO(), templateParameters,
+			ResourceCustomizationModeMergeExistingResources, container, nil)
+		assert.NoError(t, err)
+		assert.True(t, container.Resources.Requests.Memory().Equal(resource.MustParse("2")))
+		assert.True(t, container.Resources.Limits.Memory().Equal(resource.MustParse("2")))
 	})
 	t.Run("enforce merge requests/limits for pod tasks - values from task overrides", func(t *testing.T) {
 		templateParameters := getTemplateParametersForTest(&v1.ResourceRequirements{
