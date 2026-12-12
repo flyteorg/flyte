@@ -112,10 +112,14 @@ func (pm *PluginManager) GetProperties() pluginsCore.PluginProperties {
 	}
 }
 
-func (pm *PluginManager) addObjectMetadata(taskCtx pluginsCore.TaskExecutionMetadata, o client.Object, cfg *config.K8sPluginConfig) {
+func (pm *PluginManager) addObjectMetadata(taskCtx pluginsCore.TaskExecutionMetadata, o client.Object, cfg *config.K8sPluginConfig, taskTemplate *core.TaskTemplate) {
+	// Task-level metadata goes on the object itself (the pod, or the CR for CRD-backed tasks),
+	// while pod template metadata only reaches the CR's pods.
+	k8sMetadata := taskTemplate.GetMetadata().GetMetadata()
+
 	o.SetNamespace(taskCtx.GetNamespace())
-	o.SetAnnotations(pluginsUtils.UnionMaps(cfg.DefaultAnnotations, o.GetAnnotations(), pluginsUtils.CopyMap(taskCtx.GetAnnotations())))
-	o.SetLabels(pluginsUtils.UnionMaps(cfg.DefaultLabels, o.GetLabels(), pluginsUtils.CopyMap(taskCtx.GetLabels())))
+	o.SetAnnotations(pluginsUtils.UnionMaps(cfg.DefaultAnnotations, o.GetAnnotations(), k8sMetadata.GetAnnotations(), pluginsUtils.CopyMap(taskCtx.GetAnnotations())))
+	o.SetLabels(pluginsUtils.UnionMaps(cfg.DefaultLabels, o.GetLabels(), k8sMetadata.GetLabels(), pluginsUtils.CopyMap(taskCtx.GetLabels())))
 	name := taskCtx.GetTaskExecutionID().GetGeneratedName()
 	if pm.plugin.GetProperties().GeneratedNameMaxLength != nil {
 		if truncatedName, err := taskCtx.GetTaskExecutionID().GetGeneratedNameWith(0, *pm.plugin.GetProperties().GeneratedNameMaxLength); err == nil {
@@ -144,7 +148,13 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 		return pluginsCore.UnknownTransition, err
 	}
 
-	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig())
+	taskTemplate, err := tCtx.TaskReader().Read(ctx)
+	if err != nil {
+		logger.Errorf(ctx, "Failed to read task template. Error: %v", err)
+		return pluginsCore.UnknownTransition, err
+	}
+
+	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig(), taskTemplate)
 	if err := pm.copyCopilotStorageSecret(ctx, o); err != nil {
 		return pluginsCore.UnknownTransition, fmt.Errorf("failed to copy co-pilot's storage configuration to namespace [%s]: %w",
 			o.GetNamespace(), err)
@@ -230,7 +240,8 @@ func (pm *PluginManager) getResource(ctx context.Context, tCtx pluginsCore.TaskE
 			tCtx.TaskExecutionMetadata().GetTaskExecutionID().GetGeneratedName(), err)
 		return nil, err
 	}
-	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig())
+	// Identity only needs name and namespace; reading the template here would let a malformed one block Abort/Finalize cleanup.
+	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig(), nil)
 	return o, nil
 }
 
@@ -442,14 +453,17 @@ func (pm *PluginManager) attachRecentObjectEvents(
 	}
 
 	recentEvents := pm.eventWatcher.List(objectKeyFor(resource), lastEventUpdate, lastEventRecordedAt)
-	if len(recentEvents) == 0 {
-		return phaseInfo, lastEventUpdate, lastEventRecordedAt
-	}
+	resourceUID := resource.GetUID()
+	reasonCount := len(info.AdditionalReasons)
 
 	// A reason carries its GPU fault as data only when the event passes the same trust
 	// rule classification applies, so nobody downstream has to read it out of the text.
 	pod, isPod := gpuFaultPod(resource)
 	for _, event := range recentEvents {
+		// A replacement resource can reuse the same cache key.
+		if resourceUID != "" && event.RegardingUID != "" && event.RegardingUID != resourceUID {
+			continue
+		}
 		reason := pluginsCore.ReasonInfo{
 			Reason:     event.Message,
 			OccurredAt: &event.CreatedAt,
@@ -462,7 +476,8 @@ func (pm *PluginManager) attachRecentObjectEvents(
 		lastEventRecordedAt = event.RecordedAt
 	}
 
-	if phaseInfo.Phase() == lastObservedState.Phase && phaseInfo.Version() <= lastObservedState.PhaseVersion {
+	if len(info.AdditionalReasons) > reasonCount &&
+		phaseInfo.Phase() == lastObservedState.Phase && phaseInfo.Version() <= lastObservedState.PhaseVersion {
 		phaseInfo = phaseInfo.WithVersion(lastObservedState.PhaseVersion + 1)
 	}
 

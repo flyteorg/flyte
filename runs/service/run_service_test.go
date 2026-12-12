@@ -986,6 +986,30 @@ func TestListRuns_Annotations(t *testing.T) {
 	assert.Equal(t, map[string]string{"example.com/branch": "feat/x"}, got.Msg.Runs[0].GetAnnotations())
 }
 
+// TestListActions_FunctionName verifies ListActions returns the function name.
+func TestListActions_FunctionName(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	actionRepo.On("ListActions", mock.Anything, mock.Anything).Return([]*models.Action{{
+		Project:      "p",
+		Domain:       "d",
+		RunName:      "run-1",
+		Name:         "a1",
+		FunctionName: "my_func",
+	}}, nil).Once()
+
+	got, err := svc.ListActions(context.Background(), connect.NewRequest(&workflow.ListActionsRequest{
+		ScopeBy: &workflow.ListActionsRequest_RunId{RunId: &common.RunIdentifier{
+			Org: "o", Project: "p", Domain: "d", Name: "run-1",
+		}},
+		Request: &common.ListRequest{Limit: 10},
+	}))
+	require.NoError(t, err)
+
+	require.Len(t, got.Msg.Actions, 1)
+	assert.Equal(t, "my_func", got.Msg.Actions[0].GetMetadata().GetFunctionName())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in
@@ -1384,6 +1408,28 @@ func TestCreateRun_ResponseUsesRunModel(t *testing.T) {
 	assert.Equal(t, "rtest99999", run.Action.Id.Run.Name)
 	assert.Equal(t, "a0", run.Action.Id.Name)
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_QUEUED, run.Action.Status.Phase)
+}
+
+func TestCreateRun_RejectsUnknownQueue(t *testing.T) {
+	router, _, calls := newTestRouter(t, nil)
+	// The repo mock has no expectations, so saving the run would fail the test.
+	svc := &RunService{
+		repo:          &repoMocks.Repository{},
+		settingsRepo:  noSettings(t),
+		actionsClient: router,
+		projectClient: newMockProjectClientAlwaysOK(t),
+	}
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Org: "o", Project: "p", Domain: "d", Name: "run1"},
+		},
+		Task:    &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+		RunSpec: &task.RunSpec{Queue: "gpuu"},
+	}
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Empty(t, *calls)
 }
 
 // A run whose root action cannot be enqueued (for example, its namespace does not

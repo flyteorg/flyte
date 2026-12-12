@@ -93,6 +93,7 @@ func TestLaunchResource_CopiesCopilotStorageSecret(t *testing.T) {
 			plugin.EXPECT().BuildResource(mock.Anything, mock.Anything).Return(tt.pod, nil)
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
 			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("task-pod"))
+			tCtx.EXPECT().TaskReader().Return(taskReaderMock(nil))
 			var opts []PluginManagerOption
 			if tt.secretNamespace != "" {
 				opts = append(opts, WithSecretNamespace(tt.secretNamespace))

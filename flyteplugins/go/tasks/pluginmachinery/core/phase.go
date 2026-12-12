@@ -6,6 +6,7 @@ import (
 
 	structpb "github.com/golang/protobuf/ptypes/struct"
 
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -121,6 +122,8 @@ type K8sEventMetadata struct {
 }
 
 type TaskInfo struct {
+	// Source of the outputs reused by a cache-hit task.
+	CacheMetadata *common.CacheMetadata
 	// log information for the task execution
 	Logs []*core.TaskLog
 	// Contains metadata required to identify logs related to this task execution
