@@ -54,6 +54,7 @@ import (
 	pluginserrors "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/errors"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	stdErrors "github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
@@ -128,6 +129,10 @@ type TaskActionReconciler struct {
 	// K8sEventMode selects which recorded action events are also emitted as Kubernetes Events.
 	K8sEventMode      K8sEventMode
 	reportingInstance string
+	// SecretCopyReader, when set, finds the Secrets that the webhook copied to an action's
+	// namespace in Reference mode, so that they are released once the action ends. It must read
+	// through the API server: the manager's cache would start a cluster-wide Secret informer.
+	SecretCopyReader client.Reader
 }
 
 // recordEvent persists a single ActionEvent, blocking until it is durably
@@ -1545,6 +1550,13 @@ func (r *TaskActionReconciler) ensureTerminalLabels(ctx context.Context, taskAct
 	labels := taskAction.GetLabels()
 	if labels != nil && labels[LabelTerminationStatus] == LabelValueTerminated && labels[LabelCompletedTime] != "" {
 		return nil // already labeled
+	}
+
+	if r.SecretCopyReader != nil {
+		if err := secret.ReleaseSecretCopies(ctx, r.SecretCopyReader, r.Client, taskAction.Namespace, taskAction.UID); err != nil {
+			log.FromContext(ctx).Error(err, "failed to release the secret copies of TaskAction")
+			return err
+		}
 	}
 
 	patch := client.MergeFrom(taskAction.DeepCopy())

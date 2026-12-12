@@ -26,7 +26,7 @@ var (
 // The current version does not allow mounting an entire secret object (with all keys inside it). It only supports mounting
 // a single key from the referenced secret object.
 // The secret.Group will be used to reference the k8s secret object, the Secret.Key will be used to reference a key inside
-// and the secret.Version will be ignored.
+// and the secret.Version will be ignored. Both group and key are required.
 // Environment variables will be named _UNION_<SecretGroup>_<SecretKey>. Files will be mounted on
 // /etc/flyte/secrets/<SecretGroup>/<SecretKey>
 type K8sSecretInjector struct {
@@ -38,14 +38,11 @@ func (i K8sSecretInjector) Type() config.SecretManagerType {
 }
 
 func (i K8sSecretInjector) Inject(ctx context.Context, secret *core.Secret, p *corev1.Pod) (newP *corev1.Pod, injected bool, err error) {
-	if len(secret.Key) == 0 {
-		return nil, false, fmt.Errorf("k8s Secrets Webhook require key to be set. Secret: [%v]", secret)
-	}
-
-	// If group is not set, fall back to using MD5 hash of the key as the K8s secret object name.
-	// This matches the naming convention used by SecretService when creating K8s secrets.
-	if len(secret.Group) == 0 {
-		secret.Group = EncodeK8sSecretName(secret.Key)
+	// A user-managed K8s Secret can hold several keys, so both are needed: the group names the Secret object and
+	// the key names the data key inside it.
+	if len(secret.GetGroup()) == 0 || len(secret.GetKey()) == 0 {
+		return nil, false, fmt.Errorf("k8s Secrets Webhook require both key and group to be set. "+
+			"Secret: [%v]", secret)
 	}
 
 	switch secret.MountRequirement {

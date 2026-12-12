@@ -14,6 +14,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
 )
@@ -161,4 +162,32 @@ func TestHandlerPatchesPod(t *testing.T) {
 	assert.True(t, resp.Allowed)
 	require.Len(t, resp.Patches, 1)
 	assert.Equal(t, "/metadata/labels", resp.Patches[0].Path)
+}
+
+// dryRunPod records whether the mutator was told the request is a dry run.
+type dryRunPod struct {
+	labelPod
+	got *bool
+}
+
+func (d dryRunPod) Mutate(ctx context.Context, p *corev1.Pod) (*corev1.Pod, bool, *admission.Response) {
+	*d.got = secret.IsDryRun(ctx)
+	return p, false, nil
+}
+
+func TestHandlerMarksDryRun(t *testing.T) {
+	yes, no := true, false
+	for _, tt := range []struct {
+		dryRun *bool
+		want   bool
+	}{{nil, false}, {&no, false}, {&yes, true}} {
+		var got bool
+		h := NewPodHandler(admission.NewDecoder(clientgoscheme.Scheme), dryRunPod{labelPod{id: "x"}, &got})
+		resp := h.AdmissionHandler().Handle(context.Background(), admission.Request{AdmissionRequest: admissionv1.AdmissionRequest{
+			DryRun: tt.dryRun,
+			Object: runtime.RawExtension{Raw: []byte(`{"kind":"Pod","apiVersion":"v1"}`)},
+		}})
+		assert.True(t, resp.Allowed)
+		assert.Equal(t, tt.want, got)
+	}
 }

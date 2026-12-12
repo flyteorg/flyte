@@ -108,6 +108,61 @@ func TestConfig_ImageBuilderConfig(t *testing.T) {
 
 }
 
+func TestConfig_EnvVarMountMode(t *testing.T) {
+	t.Run("defaults to Inline", func(t *testing.T) {
+		assert.Equal(t, EnvVarMountModeInline, DefaultConfig.EmbeddedSecretManagerConfig.EnvVarMountMode)
+	})
+
+	t.Run("loads case-insensitively", func(t *testing.T) {
+		for input, want := range map[string]EnvVarMountMode{
+			"Inline":    EnvVarMountModeInline,
+			"INLINE":    EnvVarMountModeInline,
+			"Reference": EnvVarMountModeReference,
+			"reference": EnvVarMountModeReference,
+		} {
+			var config Config
+			err := json.Unmarshal([]byte(`{"embeddedSecretManagerConfig": {"envVarMountMode": "`+input+`"}}`), &config)
+			assert.NoError(t, err, input)
+			assert.Equal(t, want, config.EmbeddedSecretManagerConfig.EnvVarMountMode, input)
+		}
+	})
+
+	t.Run("loads an empty value as Inline", func(t *testing.T) {
+		var config Config
+		err := json.Unmarshal([]byte(`{"embeddedSecretManagerConfig": {"envVarMountMode": ""}}`), &config)
+		assert.NoError(t, err)
+		assert.Equal(t, EnvVarMountModeInline, config.EmbeddedSecretManagerConfig.EnvVarMountMode)
+	})
+
+	t.Run("loads invalid values as Reference", func(t *testing.T) {
+		for _, input := range []string{`"inlined"`, `"FlyteManagedReference"`, `1`} {
+			var config Config
+			err := json.Unmarshal([]byte(`{"embeddedSecretManagerConfig": {"envVarMountMode": `+input+`}}`), &config)
+			assert.NoError(t, err, input)
+			assert.Equal(t, EnvVarMountModeReference, config.EmbeddedSecretManagerConfig.EnvVarMountMode, input, "an unknown mode must not expose values")
+		}
+	})
+
+	t.Run("ParseEnvVarMountMode", func(t *testing.T) {
+		for input, want := range map[string]EnvVarMountMode{
+			"":          EnvVarMountModeInline,
+			"Reference": EnvVarMountModeReference,
+			"reference": EnvVarMountModeReference,
+			"Inline":    EnvVarMountModeInline,
+			"INLINE":    EnvVarMountModeInline,
+		} {
+			got, err := ParseEnvVarMountMode(input)
+			assert.NoError(t, err, input)
+			assert.Equal(t, want, got, input)
+		}
+		for _, input := range []string{"inlined", "1"} {
+			got, err := ParseEnvVarMountMode(input)
+			assert.ErrorContains(t, err, "invalid envVarMountMode", input)
+			assert.Equal(t, EnvVarMountModeReference, got, input)
+		}
+	})
+}
+
 func TestGetConfigConcurrentAndReload(t *testing.T) {
 	prev := configSection.GetConfig().(*Config)
 	t.Cleanup(func() {

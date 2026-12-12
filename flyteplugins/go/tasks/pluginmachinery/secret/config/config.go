@@ -1,7 +1,11 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -10,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
+	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 )
 
 //go:generate enumer --type=SecretManagerType --trimprefix=SecretManagerType -json -yaml
@@ -102,6 +107,7 @@ var (
 			ImagePullSecrets: ImagePullSecretsConfig{
 				Enabled: false,
 			},
+			EnvVarMountMode: EnvVarMountModeInline,
 		},
 		ImageBuilderConfig: ImageBuilderConfig{
 			ExcludedContainerNames: []string{EmbeddedSecretsFileMountInitContainerName},
@@ -134,6 +140,9 @@ const (
 	SecretManagerTypeGlobal SecretManagerType = iota
 
 	// SecretManagerTypeK8s defines a secret manager webhook that injects K8s volume mounts to mount K8s secrets.
+	// The secrets are user-managed K8s Secrets in the pod's namespace. Since one Secret can hold several keys, a
+	// task must request each secret with both a group (the Secret name) and a key (the data key inside it);
+	// a request missing either is rejected.
 	SecretManagerTypeK8s
 
 	// SecretManagerTypeAWS defines a secret manager webhook that injects a side car to pull secrets from AWS Secret
@@ -218,11 +227,61 @@ type EmbeddedSecretManagerConfig struct {
 	// cluster-qualified storage name, so that several clusters sharing one secret backend do not
 	// overwrite each other's copy. Empty keeps the unqualified (org-scoped) naming.
 	ClusterName string `json:"clusterName" pflag:",Name of this cluster; qualifies the storage name of per-cluster secrets so clusters that share a secret backend do not overwrite each other."` //nolint:lll
-	// EnvVarsFromValues injects a secret mounted as an environment variable as its value when no
-	// Kubernetes secret in the pod's namespace holds it (a secret a WithSecretFetchers fetcher
-	// resolved, or a pod outside K8sConfig.Namespace), as files are. The value is then part of the
-	// pod spec. Off, such a mount fails, so env vars only ever reference a Kubernetes secret.
-	EnvVarsFromValues bool `json:"envVarsFromValues" pflag:",Inject an env-var secret that no Kubernetes secret in the pod's namespace holds as its value"` //nolint:lll
+	// EnvVarMountMode controls how a secret mounted as an environment variable is injected.
+	// See EnvVarMountMode for the available modes. Defaults to Inline, which an empty value also
+	// resolves to. An unrecognized value falls back to Reference when the config is loaded, so a
+	// typo never puts secret values into pod specs.
+	EnvVarMountMode EnvVarMountMode `json:"envVarMountMode" pflag:",How ENV_VAR secrets are injected: Inline (default) references Flyte's Secret in its namespace and otherwise writes the value into the pod spec; Reference always references it, copying the Secret to the pod's namespace if needed."` //nolint:lll
+}
+
+// EnvVarMountMode defines how the embedded secret manager injects a secret mounted as an
+// environment variable.
+type EnvVarMountMode string
+
+const (
+	// EnvVarMountModeInline references the Flyte-managed Secret when the pod runs in
+	// K8sConfig.Namespace, and otherwise writes the value into the pod spec: the pod is in another
+	// namespace, or the secret is not in a Kubernetes Secret. It works in every namespace, at the
+	// cost of exposing the value to anyone who can read the pod.
+	EnvVarMountModeInline EnvVarMountMode = "Inline"
+
+	// EnvVarMountModeReference always references the Flyte-managed Secret, so the value never
+	// enters the pod spec. For a pod outside K8sConfig.Namespace, the Secret is first copied to
+	// the pod's namespace, where anyone who can read Secrets can read it.
+	EnvVarMountModeReference EnvVarMountMode = "Reference"
+)
+
+// envVarMountModes lists the supported modes.
+var envVarMountModes = []EnvVarMountMode{EnvVarMountModeInline, EnvVarMountModeReference}
+
+// ParseEnvVarMountMode returns the EnvVarMountMode named by s, matched case-insensitively. An
+// empty s is Inline, the default. An unknown value fails closed: Reference is returned together
+// with an error describing the invalid value so callers can report it.
+func ParseEnvVarMountMode(s string) (EnvVarMountMode, error) {
+	if s == "" {
+		return EnvVarMountModeInline, nil
+	}
+	for _, m := range envVarMountModes {
+		if strings.EqualFold(s, string(m)) {
+			return m, nil
+		}
+	}
+	return EnvVarMountModeReference, fmt.Errorf("invalid envVarMountMode %q: must be one of %v", s, envVarMountModes)
+}
+
+// UnmarshalJSON resolves the configured value to a supported mode when the config is loaded,
+// so consumers never see any other value. An invalid value falls back to Reference with a warning.
+func (m *EnvVarMountMode) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		s = string(data)
+	}
+	parsed, err := ParseEnvVarMountMode(s)
+	if err != nil {
+		logger.Warnf(context.Background(), "%v; falling back to %s", err, parsed)
+	}
+	*m = parsed
+	return nil
 }
 
 type AWSConfig struct {
