@@ -3,16 +3,22 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/flyteorg/flyte/v2/actions/k8s"
 	"github.com/flyteorg/flyte/v2/actions/service/mocks"
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions/actionsconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
@@ -233,6 +239,47 @@ func TestSignal(t *testing.T) {
 
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	})
+}
+
+// A retried parent opens a fresh watch, and replays its traces only if the snapshot has them.
+func TestWatchForUpdates_SnapshotIncludesTraces(t *testing.T) {
+	m := mocks.NewActionsClientInterface(t)
+	traceID := &common.ActionIdentifier{Run: testActionID.GetRun(), Name: "trace1"}
+	updates := make(chan *k8s.ActionUpdate)
+
+	m.EXPECT().Subscribe(mock.Anything, testActionID.GetName()).Return(updates)
+	m.EXPECT().Unsubscribe(mock.Anything, testActionID.GetName(), updates).Return()
+	m.EXPECT().ListChildActions(mock.Anything, mock.Anything).Return(nil, nil)
+	m.EXPECT().ListChildTraces(mock.Anything, mock.Anything).Return([]*workflow.ChildTrace{{
+		ActionId:  traceID,
+		Phase:     common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+		OutputUri: "s3://bucket/run/trace1/outputs.pb",
+	}}, nil)
+
+	path, handler := actionsconnect.NewActionsServiceHandler(NewActionsService(m))
+	mux := http.NewServeMux()
+	mux.Handle(path, handler)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream, err := actionsconnect.NewActionsServiceClient(http.DefaultClient, server.URL).
+		WatchForUpdates(ctx, connect.NewRequest(&actions.WatchForUpdatesRequest{
+			Filter: &actions.WatchForUpdatesRequest_ParentActionId{ParentActionId: testActionID},
+		}))
+	require.NoError(t, err)
+
+	var snapshot []*workflow.ActionUpdate
+	for stream.Receive() && !stream.Msg().GetControlMessage().GetSentinel() {
+		snapshot = append(snapshot, stream.Msg().GetActionUpdate())
+	}
+	require.NoError(t, stream.Err())
+
+	require.Len(t, snapshot, 1)
+	assert.True(t, proto.Equal(traceID, snapshot[0].GetActionId()))
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, snapshot[0].GetPhase())
+	assert.Equal(t, "s3://bucket/run/trace1/outputs.pb", snapshot[0].GetOutputUri())
 }
 
 func TestErrorStateToExecutionError(t *testing.T) {

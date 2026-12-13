@@ -34,6 +34,9 @@ service InternalRunService {
 
   // Look up a single action of a prior run, for the enqueue-time recovery decision.
   rpc LookupAction(LookupActionRequest) returns (LookupActionResponse) {}
+
+  // List the trace actions recorded under a parent action.
+  rpc ListChildTraces(ListChildTracesRequest) returns (ListChildTracesResponse) {}
 }
 
 // Request message for recording an action.
@@ -212,4 +215,28 @@ message LookupActionResponse {
   // result inline rather than in an outputs file, so output_uri stays empty for them and
   // this is the only thing a recovery has to hand downstream. Tasks and traces leave it unset.
   optional flyteidl2.core.Literal output = 6;
+}
+
+// Request message for listing the trace actions of a parent action.
+message ListChildTracesRequest {
+  // The parent action.
+  flyteidl2.common.ActionIdentifier parent_action_id = 1 [(buf.validate.field).required = true];
+}
+
+// Response message for listing the trace actions of a parent action.
+message ListChildTracesResponse {
+  // The parent's trace actions, oldest first.
+  repeated ChildTrace traces = 1;
+}
+
+// A trace action recorded under a parent action.
+message ChildTrace {
+  // The trace action.
+  flyteidl2.common.ActionIdentifier action_id = 1;
+
+  // Phase the trace was recorded in.
+  flyteidl2.common.ActionPhase phase = 2;
+
+  // Location of the trace's outputs, empty when it produced none.
+  string output_uri = 3;
 }

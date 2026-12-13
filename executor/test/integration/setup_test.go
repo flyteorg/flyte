@@ -290,6 +290,10 @@ func (r *recordingRunClient) LookupAction(_ context.Context, _ *connect.Request[
 	return nil, connect.NewError(connect.CodeNotFound, errors.New("no recovery source under test"))
 }
 
+func (r *recordingRunClient) ListChildTraces(_ context.Context, _ *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	return connect.NewResponse(&workflow.ListChildTracesResponse{}), nil
+}
+
 func (r *recordingRunClient) RecordActionStream(_ context.Context) *connect.BidiStreamForClient[workflow.RecordActionStreamRequest, workflow.RecordActionStreamResponse] {
 	panic("not used in tests")
 }

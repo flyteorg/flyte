@@ -947,6 +947,51 @@ func makeTestEvent(attempt, version uint32, phase common.ActionPhase) *workflow.
 	}
 }
 
+func TestListActions_ChildTracesFilter(t *testing.T) {
+	db := setupActionDB(t)
+	actionRepo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	trace := int32(workflow.ActionType_ACTION_TYPE_TRACE)
+	task := int32(workflow.ActionType_ACTION_TYPE_TASK)
+	child := func(run, name, parent string, actionType int32) *models.Action {
+		return &models.Action{Project: "proj1", Domain: "domain1", RunName: run, Name: name,
+			ParentActionName: sql.NullString{String: parent, Valid: true}, ActionType: actionType}
+	}
+	for _, a := range []*models.Action{
+		{Project: "proj1", Domain: "domain1", RunName: "run1", Name: rootActionName, ActionType: task},
+		child("run1", "trace-a", rootActionName, trace),
+		child("run1", "trace-b", rootActionName, trace),
+		child("run1", "task-c", rootActionName, task),
+		child("run1", "trace-d", "task-c", trace),
+		{Project: "proj1", Domain: "domain1", RunName: "run2", Name: rootActionName, ActionType: task},
+		child("run2", "trace-e", rootActionName, trace),
+	} {
+		_, err := actionRepo.CreateAction(ctx, a, false)
+		require.NoError(t, err)
+	}
+
+	parentID := &common.ActionIdentifier{
+		Run:  &common.RunIdentifier{Project: "proj1", Domain: "domain1", Name: "run1"},
+		Name: rootActionName,
+	}
+	traces, err := actionRepo.ListActions(ctx, interfaces.ListResourceInput{
+		Filter: NewChildTracesFilter(parentID),
+		Limit:  50,
+		SortParameters: []interfaces.SortParameter{
+			NewSortParameter("name", interfaces.SortOrderAscending),
+		},
+	})
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(traces))
+	for _, a := range traces {
+		names = append(names, a.Name)
+	}
+	assert.Equal(t, []string{"trace-a", "trace-b"}, names)
+}
+
 func TestGetLatestEventByAttempt_HappyPath(t *testing.T) {
 	_, repo := setupActionEventDB(t)
 	ctx := context.Background()

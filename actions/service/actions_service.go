@@ -124,6 +124,27 @@ func (s *ActionsService) WatchForUpdates(
 		}
 	}
 
+	// Traces have no TaskAction CR, so they come from the run service.
+	traces, err := s.client.ListChildTraces(ctx, parentActionID)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to list child traces: %w", err))
+	}
+
+	for _, trace := range traces {
+		resp := &actions.WatchForUpdatesResponse{
+			Message: &actions.WatchForUpdatesResponse_ActionUpdate{
+				ActionUpdate: &workflow.ActionUpdate{
+					ActionId:  trace.GetActionId(),
+					Phase:     trace.GetPhase(),
+					OutputUri: trace.GetOutputUri(),
+				},
+			},
+		}
+		if err := stream.Send(resp); err != nil {
+			return err
+		}
+	}
+
 	// Send sentinel to signal end of initial snapshot.
 	sentinel := &actions.WatchForUpdatesResponse{
 		Message: &actions.WatchForUpdatesResponse_ControlMessage{
@@ -134,7 +155,7 @@ func (s *ActionsService) WatchForUpdates(
 		return err
 	}
 
-	logger.Infof(ctx, "Sent initial state (%d actions) and sentinel for parent: %s", len(childActions), parentActionID.Name)
+	logger.Infof(ctx, "Sent initial state (%d actions, %d traces) and sentinel for parent: %s", len(childActions), len(traces), parentActionID.Name)
 
 	for {
 		select {

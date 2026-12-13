@@ -17,6 +17,8 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect"
+	"github.com/flyteorg/flyte/v2/runs/repository/impl"
+	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
 
@@ -362,6 +364,62 @@ func (s *RunService) recordEvents(ctx context.Context, events []*workflow.Action
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	return nil
+}
+
+// ListChildTraces lists the trace actions recorded under a parent action, oldest first.
+func (s *RunService) ListChildTraces(
+	ctx context.Context,
+	req *connect.Request[workflow.ListChildTracesRequest],
+) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	if err := req.Msg.Validate(); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+
+	parentID := req.Msg.GetParentActionId()
+	const pageSize = 1000
+	var traces []*workflow.ChildTrace
+	var afterCreatedAt *time.Time
+	var afterName string
+	for {
+		batch, err := s.repo.ActionRepo().ListActions(ctx, interfaces.ListResourceInput{
+			Filter:               impl.NewChildTracesFilter(parentID),
+			Limit:                pageSize,
+			KeysetAfterCreatedAt: afterCreatedAt,
+			KeysetAfterName:      afterName,
+			SortParameters: []interfaces.SortParameter{
+				impl.NewSortParameter("created_at", interfaces.SortOrderAscending),
+				impl.NewSortParameter("name", interfaces.SortOrderAscending),
+			},
+		})
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+
+		// ListActions returns one row past the page when there are more.
+		hasMore := len(batch) > pageSize
+		if hasMore {
+			batch = batch[:pageSize]
+		}
+		for _, action := range batch {
+			actionID := &common.ActionIdentifier{Run: parentID.GetRun(), Name: action.Name}
+			outputURI, err := s.resolveOutputURI(ctx, actionID, action)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
+			traces = append(traces, &workflow.ChildTrace{
+				ActionId:  actionID,
+				Phase:     common.ActionPhase(action.Phase),
+				OutputUri: outputURI,
+			})
+		}
+
+		if !hasMore {
+			return connect.NewResponse(&workflow.ListChildTracesResponse{Traces: traces}), nil
+		}
+		last := batch[len(batch)-1]
+		afterCreatedAt = &last.CreatedAt
+		afterName = last.Name
+	}
 }
 
 // statusFromError converts a Go error to a google.rpc.Status proto.
