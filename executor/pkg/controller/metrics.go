@@ -41,9 +41,10 @@ const (
 // none of those provide: TaskAction CRD count by phase, serialized CRD size, and
 // per-operation Kubernetes API read/write latency for the CRD.
 type taskActionMetrics struct {
-	crdSizeBytes    metric.Int64Histogram
-	crdOpDuration   metric.Float64Histogram
-	k8sEventCreates metric.Int64Counter
+	crdSizeBytes        metric.Int64Histogram
+	crdOpDuration       metric.Float64Histogram
+	k8sEventCreates     metric.Int64Counter
+	eventRecordFailures metric.Int64Counter
 }
 
 // registerTaskActionMetrics wires the TaskAction OTel meters onto the given meter
@@ -83,6 +84,14 @@ func registerTaskActionMetrics(provider metric.MeterProvider, activeByPhase func
 		return nil, err
 	}
 
+	eventRecordFailures, err := meter.Int64Counter(
+		"taskaction.event.record_failures",
+		metric.WithDescription("Action events the executor could not record, labeled by reason (the connect code of the error)"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	active, err := meter.Int64ObservableGauge(
 		"taskaction.active",
 		metric.WithDescription("Number of TaskAction CRDs, labeled by plugin phase"),
@@ -104,7 +113,7 @@ func registerTaskActionMetrics(provider metric.MeterProvider, activeByPhase func
 		return nil, err
 	}
 
-	return &taskActionMetrics{crdSizeBytes: crdSize, crdOpDuration: crdOp, k8sEventCreates: k8sEventCreates}, nil
+	return &taskActionMetrics{crdSizeBytes: crdSize, crdOpDuration: crdOp, k8sEventCreates: k8sEventCreates, eventRecordFailures: eventRecordFailures}, nil
 }
 
 // countByPhase tallies TaskActions by plugin phase; an empty phase maps to "Unknown".
@@ -207,4 +216,14 @@ func k8sEventFailureReason(err error) string {
 		return string(reason)
 	}
 	return "Unknown"
+}
+
+// recordEventRecordFailure counts one action event that was not recorded under
+// taskaction.event.record_failures{reason}. No-op when custom metrics are disabled
+// (m == nil).
+func (m *taskActionMetrics) recordEventRecordFailure(ctx context.Context, reason string) {
+	if m == nil || m.eventRecordFailures == nil {
+		return
+	}
+	m.eventRecordFailures.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
 }

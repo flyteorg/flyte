@@ -149,6 +149,7 @@ func (r *TaskActionReconciler) recordEvent(
 	prevPhase common.ActionPhase,
 ) error {
 	if err := event.Validate(); err != nil {
+		r.metrics.recordEventRecordFailure(ctx, connect.CodeInvalidArgument.String())
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	var err error
@@ -160,9 +161,24 @@ func (r *TaskActionReconciler) recordEvent(
 		}))
 	}
 	if err != nil {
+		r.metrics.recordEventRecordFailure(ctx, eventRecordFailureReason(err))
 		return err
 	}
 	return r.emitK8sEvent(ctx, taskAction, event, prevPhase)
+}
+
+// eventRecordFailureReason returns the "reason" attribute for an action event that
+// was not recorded. It is the connect code of err: canceled or deadline_exceeded
+// when the context ended first, and unknown for an error without a code.
+func eventRecordFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return connect.CodeCanceled.String()
+	case errors.Is(err, context.DeadlineExceeded):
+		return connect.CodeDeadlineExceeded.String()
+	default:
+		return connect.CodeOf(err).String()
+	}
 }
 
 // systemRetryReason is the reason on the Queued event published when an attempt is
