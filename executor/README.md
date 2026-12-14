@@ -27,8 +27,10 @@ names only the quota and the resources over it. Other Forbidden responses retain
 their existing handling.
 
 Waiting is bounded by the task's queued timeout (`TaskMetadata.timeouts.queued_timeout`),
-which persists across executor restarts. Without one, the task waits until quota is
-available or it is aborted.
+which persists across executor restarts. When it fires while the task is waiting for
+resources, the task fails without retrying, since another attempt would wait for the
+same resources. Without a queued timeout, the task waits until quota is available or
+it is aborted.
 
 Only quantities reported by admission are compared; missing or malformed values
 fall back to waiting. Requests equal to a hard limit can also wait. This does not

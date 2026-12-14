@@ -929,8 +929,8 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(fake.finalizeCalls).To(Equal(1))
 		})
 
-		It("ends quota admission waiting at the task's queued timeout", func() {
-			nn := createTaskAction("quota-admission-queued-timeout", buildTaskTemplateBytesWithQueuedTimeoutAndRetries(0))
+		It("ends quota admission waiting at the task's queued timeout without retrying", func() {
+			nn := createTaskAction("quota-admission-queued-timeout", buildTaskTemplateBytesWithQueuedTimeoutAndRetries(2))
 			base := getTaskAction(nn).CreationTimestamp.Time
 			fakeClock := testingclock.NewFakeClock(base)
 			fake := &fakePlugin{
@@ -954,7 +954,8 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(err).NotTo(HaveOccurred())
 			persisted = getTaskAction(nn)
 			Expect(isTerminal(persisted)).To(BeTrue())
-			Expect(persisted.Status.ErrorState.Message).To(Equal("task attempt 1 exceeded its queued timeout of 2s"))
+			Expect(persisted.Status.ErrorState.Message).To(Equal(
+				"task attempt 1 exceeded its queued timeout of 2s while waiting for resources"))
 			Expect(persisted.Status.Attempts).To(Equal(uint32(1)))
 		})
 
