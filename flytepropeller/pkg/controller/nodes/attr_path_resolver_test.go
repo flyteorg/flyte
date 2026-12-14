@@ -1,11 +1,14 @@
 package nodes
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/shamaton/msgpack/v2"
 	"github.com/stretchr/testify/assert"
@@ -1724,6 +1727,108 @@ func TestResolveAttrPathInBinary(t *testing.T) {
 				t.Fatalf("Test case %d: %+v %+v Expected %+v, but got %+v", i, reflect.TypeOf(expectedValue), reflect.TypeOf(actualValue), expectedValue, actualValue)
 			}
 		}
+	}
+}
+
+func TestResolveAttrPathInBinaryIsDeterministic(t *testing.T) {
+	// Structs keep their field order when encoded, like the dataclasses flytekit serializes.
+	type nestedInnerSpec struct {
+		W int `msgpack:"w"`
+		X int `msgpack:"x"`
+		Y int `msgpack:"y"`
+		Z int `msgpack:"z"`
+	}
+	type innerSpec struct {
+		A nestedInnerSpec `msgpack:"a"`
+		B nestedInnerSpec `msgpack:"b"`
+	}
+	type spec struct {
+		A    innerSpec   `msgpack:"a"`
+		List []innerSpec `msgpack:"list"`
+	}
+
+	toMsgpackBytes := func(v any) []byte {
+		b, err := msgpack.Marshal(v)
+		assert.NoError(t, err)
+		return b
+	}
+	str := func(s string) *core.PromiseAttribute {
+		return &core.PromiseAttribute{Value: &core.PromiseAttribute_StringValue{StringValue: s}}
+	}
+	idx := func(i int32) *core.PromiseAttribute {
+		return &core.PromiseAttribute{Value: &core.PromiseAttribute_IntValue{IntValue: i}}
+	}
+
+	value := spec{
+		A: innerSpec{A: nestedInnerSpec{W: 0, X: 1, Y: 2, Z: 3}, B: nestedInnerSpec{W: 4, X: 5, Y: 6, Z: 7}},
+		List: []innerSpec{
+			{A: nestedInnerSpec{W: 8, X: 9, Y: 10, Z: 11}, B: nestedInnerSpec{W: 12, X: 13, Y: 14, Z: 15}},
+			{A: nestedInnerSpec{W: 16, X: 17, Y: 18, Z: 19}, B: nestedInnerSpec{W: 20, X: 21, Y: 22, Z: 23}},
+		},
+	}
+	binaryIDL := &core.Binary{Value: toMsgpackBytes(value), Tag: coreutils.MESSAGEPACK}
+
+	// Values of every msgpack format that have to be skipped to reach the attribute after them.
+	bigMap := map[string]int{}
+	bigList := make([]any, 20)
+	for i := range bigList {
+		bigMap[fmt.Sprintf("k%d", i)] = i
+		bigList[i] = i
+	}
+	mixed := []any{
+		nil, true, false, 1, -1, -200, 300, -70000, 70000, int64(math.MinInt64), uint64(math.MaxUint64),
+		float32(1.5), 2.5, "s", strings.Repeat("a", 40), strings.Repeat("b", 300), strings.Repeat("c", 70000),
+		[]byte("bin"), bytes.Repeat([]byte("d"), 300), bytes.Repeat([]byte("e"), 70000),
+		time.Unix(1, 0), time.Unix(1<<34, 0), time.Unix(1<<34, 1),
+		bigList, bigMap, map[string]any{"nested": []any{"x", map[string]any{"y": nil}}},
+	}
+	mixedElements := make([][]byte, len(mixed))
+	for i, m := range mixed {
+		mixedElements[i] = toMsgpackBytes(m)
+	}
+	// Assemble {"mixed": [...], "target": value.A} from the encoded elements, so that the expected bytes of
+	// bigMap don't depend on another (randomly ordered) encoding of it.
+	mixedBytes := append([]byte{0x82}, toMsgpackBytes("mixed")...)
+	mixedBytes = append(mixedBytes, 0xdc, 0, byte(len(mixed)))
+	mixedBytes = append(mixedBytes, bytes.Join(mixedElements, nil)...)
+	mixedBytes = append(mixedBytes, toMsgpackBytes("target")...)
+	mixedBytes = append(mixedBytes, toMsgpackBytes(value.A)...)
+	mixedIDL := &core.Binary{Value: mixedBytes, Tag: coreutils.MESSAGEPACK}
+
+	cases := []struct {
+		name     string
+		binary   *core.Binary
+		path     []*core.PromiseAttribute
+		expected [][]byte
+	}{
+		{"dataclass attribute", binaryIDL, []*core.PromiseAttribute{str("a")}, [][]byte{toMsgpackBytes(value.A)}},
+		{"nested dataclass attribute", binaryIDL, []*core.PromiseAttribute{str("a"), str("b")}, [][]byte{toMsgpackBytes(value.A.B)}},
+		{"list element", binaryIDL, []*core.PromiseAttribute{str("list"), idx(1)}, [][]byte{toMsgpackBytes(value.List[1])}},
+		{"list of dataclasses", binaryIDL, []*core.PromiseAttribute{str("list")}, [][]byte{toMsgpackBytes(value.List[0]), toMsgpackBytes(value.List[1])}},
+		{"attribute after values of every format", mixedIDL, []*core.PromiseAttribute{str("target")}, [][]byte{toMsgpackBytes(value.A)}},
+		{"list of values of every format", mixedIDL, []*core.PromiseAttribute{str("mixed")}, mixedElements},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			// Go randomizes map iteration order, so a single call could match by chance.
+			for i := 0; i < 20; i++ {
+				resolved, err := resolveAttrPathInBinary("", c.binary, c.path)
+				assert.NoError(t, err)
+
+				var actual [][]byte
+				if collection := resolved.GetCollection(); collection != nil {
+					for _, l := range collection.GetLiterals() {
+						actual = append(actual, l.GetScalar().GetBinary().GetValue())
+					}
+				} else {
+					actual = [][]byte{resolved.GetScalar().GetBinary().GetValue()}
+				}
+				if !assert.Equal(t, c.expected, actual, "attempt %d", i) {
+					return
+				}
+			}
+		})
 	}
 }
 
