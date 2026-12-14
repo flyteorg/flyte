@@ -67,7 +67,10 @@ message TaskAction {
 // by the local worker. This can be used to bring determinism to code that's otherwise not deterministic (e.g. current
 // time).
 message TraceAction {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
 
   // Last known phase.
   common.ActionPhase phase = 2;
