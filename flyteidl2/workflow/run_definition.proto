@@ -67,7 +67,10 @@ message TaskAction {
 // by the local worker. This can be used to bring determinism to code that's otherwise not deterministic (e.g. current
 // time).
 message TraceAction {
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
 
   // Last known phase.
   common.ActionPhase phase = 2;
@@ -89,7 +92,10 @@ message TraceAction {
 // await a signal from an external system and can carry a value.
 message ConditionAction {
   // Name is the unique identifier for the action.
-  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
 
   // Fields 2-4 reserved (formerly scope oneof: run_id, action_id, global).
   reserved 2, 3, 4;
