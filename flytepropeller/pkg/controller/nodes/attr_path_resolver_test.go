@@ -1789,7 +1789,7 @@ func TestResolveAttrPathInBinaryIsDeterministic(t *testing.T) {
 	// Assemble {"mixed": [...], "target": value.A} from the encoded elements, so that the expected bytes of
 	// bigMap don't depend on another (randomly ordered) encoding of it.
 	mixedBytes := append([]byte{0x82}, toMsgpackBytes("mixed")...)
-	mixedBytes = append(mixedBytes, 0xdc, 0, byte(len(mixed)))
+	mixedBytes = append(mixedBytes, 0xdc, 0, byte(len(mixed))) // #nosec G115
 	mixedBytes = append(mixedBytes, bytes.Join(mixedElements, nil)...)
 	mixedBytes = append(mixedBytes, toMsgpackBytes("target")...)
 	mixedBytes = append(mixedBytes, toMsgpackBytes(value.A)...)
