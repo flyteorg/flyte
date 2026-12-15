@@ -276,6 +276,24 @@ func TestDeploy_AppServiceAccountOverridesDefault(t *testing.T) {
 	assert.Equal(t, "app-requested-sa", ksvc.Spec.Template.Spec.ServiceAccountName)
 }
 
+func TestDeploy_PodServiceAccountOverridesDefault(t *testing.T) {
+	c := testClient(t)
+	c.cfg.DefaultServiceAccount = "flyte2"
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.AppPayload = &flyteapp.Spec_Pod{Pod: &flytecoreapp.K8SPod{
+		PodSpec: transformStructToStructPB(t, corev1.PodSpec{
+			ServiceAccountName: "pod-sa",
+			Containers:         []corev1.Container{{Name: "app", Image: "nginx:latest"}},
+		}),
+	}}
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(),
+		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, "pod-sa", ksvc.Spec.Template.Spec.ServiceAccountName)
+}
+
 func TestDeploy_NoServiceAccountWhenUnset(t *testing.T) {
 	c := testClient(t) // cfg.DefaultServiceAccount is empty
 	require.NoError(t, c.Deploy(context.Background(), testApp("proj", "dev", "myapp", "nginx:latest")))

@@ -628,7 +628,7 @@ func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, err
 	}
 	if sa := spec.GetSecurityContext().GetRunAs().GetK8SServiceAccount(); sa != "" {
 		podSpec.ServiceAccountName = sa
-	} else if c.cfg.DefaultServiceAccount != "" {
+	} else if podSpec.ServiceAccountName == "" && c.cfg.DefaultServiceAccount != "" {
 		podSpec.ServiceAccountName = c.cfg.DefaultServiceAccount
 	}
 	// Inject cluster-level default env vars (e.g. _U_EP_OVERRIDE) before user vars
