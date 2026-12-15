@@ -126,7 +126,10 @@ func (s *ActionsService) WatchForUpdates(
 
 	// Traces have no TaskAction CR, so they come from the run service.
 	traces, err := s.client.ListChildTraces(ctx, parentActionID)
-	if err != nil {
+	if connect.CodeOf(err) == connect.CodeUnimplemented {
+		// A run service from before ListChildTraces: send the snapshot without traces.
+		logger.Warnf(ctx, "Run service has no ListChildTraces, sending no traces for parent: %s", parentActionID.Name)
+	} else if err != nil {
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to list child traces: %w", err))
 	}
 

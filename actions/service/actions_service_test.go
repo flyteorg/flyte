@@ -245,16 +245,35 @@ func TestSignal(t *testing.T) {
 func TestWatchForUpdates_SnapshotIncludesTraces(t *testing.T) {
 	m := mocks.NewActionsClientInterface(t)
 	traceID := &common.ActionIdentifier{Run: testActionID.GetRun(), Name: "trace1"}
-	updates := make(chan *k8s.ActionUpdate)
-
-	m.EXPECT().Subscribe(mock.Anything, testActionID.GetName()).Return(updates)
-	m.EXPECT().Unsubscribe(mock.Anything, testActionID.GetName(), updates).Return()
-	m.EXPECT().ListChildActions(mock.Anything, mock.Anything).Return(nil, nil)
 	m.EXPECT().ListChildTraces(mock.Anything, mock.Anything).Return([]*workflow.ChildTrace{{
 		ActionId:  traceID,
 		Phase:     common.ActionPhase_ACTION_PHASE_SUCCEEDED,
 		OutputUri: "s3://bucket/run/trace1/outputs.pb",
 	}}, nil)
+
+	snapshot := watchSnapshot(t, m)
+
+	require.Len(t, snapshot, 1)
+	assert.True(t, proto.Equal(traceID, snapshot[0].GetActionId()))
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, snapshot[0].GetPhase())
+	assert.Equal(t, "s3://bucket/run/trace1/outputs.pb", snapshot[0].GetOutputUri())
+}
+
+// A run service from before ListChildTraces must not fail the watch.
+func TestWatchForUpdates_RunServiceWithoutListChildTraces(t *testing.T) {
+	m := mocks.NewActionsClientInterface(t)
+	m.EXPECT().ListChildTraces(mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeUnimplemented, errors.New("404 Not Found")))
+
+	assert.Empty(t, watchSnapshot(t, m))
+}
+
+// watchSnapshot watches testActionID and returns the updates sent before the sentinel.
+func watchSnapshot(t *testing.T, m *mocks.ActionsClientInterface) []*workflow.ActionUpdate {
+	updates := make(chan *k8s.ActionUpdate)
+	m.EXPECT().Subscribe(mock.Anything, testActionID.GetName()).Return(updates)
+	m.EXPECT().Unsubscribe(mock.Anything, testActionID.GetName(), updates).Return()
+	m.EXPECT().ListChildActions(mock.Anything, mock.Anything).Return(nil, nil)
 
 	path, handler := actionsconnect.NewActionsServiceHandler(NewActionsService(m))
 	mux := http.NewServeMux()
@@ -275,11 +294,7 @@ func TestWatchForUpdates_SnapshotIncludesTraces(t *testing.T) {
 		snapshot = append(snapshot, stream.Msg().GetActionUpdate())
 	}
 	require.NoError(t, stream.Err())
-
-	require.Len(t, snapshot, 1)
-	assert.True(t, proto.Equal(traceID, snapshot[0].GetActionId()))
-	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, snapshot[0].GetPhase())
-	assert.Equal(t, "s3://bucket/run/trace1/outputs.pb", snapshot[0].GetOutputUri())
+	return snapshot
 }
 
 func TestErrorStateToExecutionError(t *testing.T) {
