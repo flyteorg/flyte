@@ -893,7 +893,18 @@ func (m *ExecutionManager) launchExecutionAndPrepareModel(
 		logger.Debugf(ctx, "Launching single task execution with [%+v]", request.GetSpec().GetLaunchPlan())
 		// When tasks can have defaults this will need to handle Artifacts as well.
 		ctx, model, err := m.launchSingleTaskExecution(ctx, request, requestedAt)
-		return ctx, model, nil, err
+		if err != nil {
+			return ctx, model, nil, err
+		}
+		tags, err := transformers.CreateExecutionTagModel(transformers.CreateExecutionModelInput{
+			WorkflowExecutionID: &core.WorkflowExecutionIdentifier{
+				Project: model.Project,
+				Domain:  model.Domain,
+				Name:    model.Name,
+			},
+			RequestSpec: request.GetSpec(),
+		})
+		return ctx, model, tags, err
 	}
 	return m.launchExecution(ctx, request, requestedAt)
 }

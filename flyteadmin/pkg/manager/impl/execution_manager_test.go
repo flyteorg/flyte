@@ -4829,6 +4829,8 @@ func TestCreateSingleTaskExecution(t *testing.T) {
 		Name:    "singletaskexec",
 		Spec: &admin.ExecutionSpec{
 			LaunchPlan: taskIdentifier,
+			Labels:     &admin.Labels{Values: map[string]string{"team": "ml"}},
+			Tags:       []string{"nightly"},
 		},
 		Inputs: &core.LiteralMap{
 			Literals: map[string]*core.Literal{
@@ -4860,6 +4862,15 @@ func TestCreateSingleTaskExecution(t *testing.T) {
 	// test again to ensure existing launchplan retrieval works
 	_, err = execManager.CreateExecution(context.TODO(), request, time.Now())
 	assert.NoError(t, err)
+
+	// the request's labels and tags are stored as execution tags, as for workflow executions
+	_, _, executionTags, err := execManager.(*ExecutionManager).launchExecutionAndPrepareModel(context.TODO(), request, time.Now())
+	assert.NoError(t, err)
+	executionKey := models.ExecutionKey{Project: "flytekit", Domain: "production", Name: "singletaskexec"}
+	assert.ElementsMatch(t, []*models.ExecutionTag{
+		{ExecutionKey: executionKey, Key: "team", Value: "ml"},
+		{ExecutionKey: executionKey, Key: "nightly", Value: ""},
+	}, executionTags)
 }
 
 func TestGetExecutionConfigOverrides(t *testing.T) {
