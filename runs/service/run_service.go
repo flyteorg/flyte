@@ -323,6 +323,12 @@ func (s *RunService) CreateRun(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	applyRunSettings(runSpec, resolveSettings)
+	// Reject a queue the router can't place before the run is saved; an enqueue error is only logged.
+	if router, ok := s.actionsClient.(*ActionsRouter); ok {
+		if _, err := router.pickCluster(runId.GetName(), runSpec); err != nil {
+			return nil, err
+		}
+	}
 	if err := validatePodTemplateName(runSpec.GetDefaultSettings().GetPodTemplateName()); err != nil {
 		return nil, err
 	}
@@ -1021,6 +1027,7 @@ func mergeEvents(attempt uint32, events []*workflow.ActionEvent) *workflow.Actio
 		LogContext:       logContext,
 		LogInfo:          sortedLogs,
 		CacheStatus:      lastEvent.GetCacheStatus(),
+		CacheMetadata:    lastEvent.GetCacheMetadata(),
 		ClusterEvents:    clusterEvents,
 		Cluster:          lastEvent.GetCluster(),
 		PhaseTransitions: phaseTransitions,
@@ -2168,8 +2175,9 @@ func (s *RunService) convertActionToEnrichedProto(action *models.Action) *workfl
 	}
 
 	metadata := &workflow.ActionMetadata{
-		Parent: CoalesceNullString(action.ParentActionName),
-		Group:  CoalesceNullString(action.ActionGroup),
+		Parent:       CoalesceNullString(action.ParentActionName),
+		Group:        CoalesceNullString(action.ActionGroup),
+		FunctionName: action.FunctionName,
 	}
 
 	return &workflow.EnrichedAction{

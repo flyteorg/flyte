@@ -16,6 +16,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	corepb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -61,6 +62,7 @@ func (r *TaskActionReconciler) evaluateCacheBeforeExecution(
 			}
 
 			info := cacheTaskInfo(corepb.CatalogCacheStatus_CACHE_HIT, "cache hit")
+			info.CacheMetadata = cacheHitMetadata(entry.GetStatus().GetMetadata().GetSourceTaskExecution())
 			return pluginsCore.DoTransition(pluginsCore.PhaseInfoSuccess(info)), true, nil
 		}
 
@@ -242,6 +244,25 @@ func cacheMetadataForUpload(tCtx pluginsCore.TaskExecutionContext, taskID *corep
 		TaskExecutionIdentifier:     taskExecID,
 		CreatedAt:                   timestamppb.Now(),
 	}
+}
+
+func cacheHitMetadata(source *corepb.TaskExecutionIdentifier) *common.CacheMetadata {
+	node := source.GetNodeExecutionId()
+	run := node.GetExecutionId()
+	// The catalog stores zero-based retries. The action API exposes one-based attempts.
+	attempt := source.GetRetryAttempt() + 1
+	if run.GetName() == "" || run.GetProject() == "" || run.GetDomain() == "" || node.GetNodeId() == "" || attempt == 0 {
+		return nil
+	}
+	return &common.CacheMetadata{SourceActionAttempt: &common.ActionAttemptIdentifier{
+		ActionId: &common.ActionIdentifier{
+			Run: &common.RunIdentifier{
+				Org: run.GetOrg(), Project: run.GetProject(), Domain: run.GetDomain(), Name: run.GetName(),
+			},
+			Name: node.GetNodeId(),
+		},
+		Attempt: attempt,
+	}}
 }
 
 func cacheTaskInfo(status corepb.CatalogCacheStatus, reason string) *pluginsCore.TaskInfo {

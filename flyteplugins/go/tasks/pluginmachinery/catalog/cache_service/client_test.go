@@ -221,6 +221,40 @@ func TestReservationCache(t *testing.T) {
 	assert.Equal(t, entry, client.GetReservationCache("owner-1"))
 }
 
+func TestCacheHitSourceRequiresRecordedAttempt(t *testing.T) {
+	for _, tt := range []struct {
+		name, run, action, retry string
+		wantSource               bool
+		wantRetry                uint32
+	}{
+		{name: "first attempt", run: "prior-run", action: "producer", retry: "0", wantSource: true},
+		{name: "retry", run: "prior-run", action: "producer", retry: "2", wantSource: true, wantRetry: 2},
+		{name: "missing run", action: "producer", retry: "0"},
+		{name: "missing action", run: "prior-run", retry: "0"},
+		{name: "missing attempt", run: "prior-run", action: "producer"},
+		{name: "invalid attempt", run: "prior-run", action: "producer", retry: "0x"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			md := &cacheservicepb.Metadata{
+				SourceIdentifier: newCatalogKey(t).Identifier,
+				KeyMap: &cacheservicepb.KeyMapMetadata{Values: map[string]string{
+					ExecNameKey: tt.run, ExecNodeIDKey: tt.action, ExecTaskAttemptKey: tt.retry,
+				}},
+			}
+			source, err := getSourceFromMetadata(md)
+			require.NoError(t, err)
+			if !tt.wantSource {
+				assert.Nil(t, source)
+				return
+			}
+			require.NotNil(t, source)
+			assert.Equal(t, tt.wantRetry, source.GetRetryAttempt())
+			assert.Equal(t, tt.run, source.GetNodeExecutionId().GetExecutionId().GetName())
+			assert.Equal(t, tt.action, source.GetNodeExecutionId().GetNodeId())
+		})
+	}
+}
+
 func TestGetRespectsMaxCacheAge(t *testing.T) {
 	store := newTestDataStore(t)
 	key := newCatalogKey(t)
