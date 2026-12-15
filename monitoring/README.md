@@ -50,6 +50,27 @@ does, because `WatchForUpdates` defers its `Unsubscribe`. There is no cap on
 streams overall or per parent: the gauges report load, and a parent whose count
 keeps climbing is a client that opened a watch it never closed.
 
+## Executor event metrics
+
+The executor counts the two ways an action event can fail to leave it:
+
+| metric | labels | meaning |
+| --- | --- | --- |
+| `taskaction.k8s_event.creates` | `outcome`, `reason` | attempts to create a Kubernetes Event for an action event; stays empty while `executor.k8sEventMode` is `off` |
+| `taskaction.event.record_failures` | `reason` | action events the executor could not record; the reconcile requeues after each one |
+
+`outcome` is one of:
+
+- `created`: the Event is new.
+- `already_exists`: a retried reconcile emitted the same Event again. This is expected.
+- `failed`: a retry can fix it, so the reconcile requeues and the action status update waits.
+- `dropped`: a retry cannot fix it, so the Event is lost. `reason="Forbidden"` usually means the
+  executor may not create `events.k8s.io` Events.
+
+On `taskaction.k8s_event.creates`, `reason` is set only for `failed` and `dropped`. The two failure
+panels plot the counter itself and not `rate()`, because a series does not exist before its first
+failure and `rate()` would show that failure as zero.
+
 ## Using it
 
 **Devbox** — bundled, nothing to do:
