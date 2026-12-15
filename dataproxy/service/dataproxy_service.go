@@ -271,7 +271,18 @@ func (s *Service) UploadInputs(
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to hash inputs: %w", err))
 	}
 
-	// Build the storage path: <base>/org/project/domain/offloaded-inputs/<hash>/inputs.pb
+	// The location is keyed by all inputs, not the cache hash: inputs differing only in
+	// cache-ignored vars must not overwrite each other.
+	locationHash := inputsHash
+	if len(taskTemplate.GetMetadata().GetCacheIgnoreInputVars()) > 0 {
+		locationHash, err = hashInputsProto(req.Msg.GetInputs())
+		if err != nil {
+			logger.Errorf(ctx, "Failed to hash inputs: %v", err)
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to hash inputs: %w", err))
+		}
+	}
+
+	// Build the storage path: <base>/org/project/domain/offloaded-inputs/<location hash>/inputs.pb
 	// req.base_dir (run_base_dir) overrides the configured storagePrefix when set; it must
 	// match the base CreateRun resolves from RunSpec.run_base_dir so the run reads these
 	// inputs from where they were written.
@@ -292,10 +303,10 @@ func (s *Service) UploadInputs(
 	var pathComponents []string
 	if base != "" {
 		baseRef = storage.DataReference(base)
-		pathComponents = []string{org, project, domain, "offloaded-inputs", inputsHash}
+		pathComponents = []string{org, project, domain, "offloaded-inputs", locationHash}
 	} else {
 		baseRef = s.dataStore.GetBaseContainerFQN(ctx)
-		pathComponents = []string{strings.TrimRight(s.cfg.Upload.StoragePrefix, "/"), org, project, domain, "offloaded-inputs", inputsHash}
+		pathComponents = []string{strings.TrimRight(s.cfg.Upload.StoragePrefix, "/"), org, project, domain, "offloaded-inputs", locationHash}
 	}
 	pathComponents = lo.Filter(pathComponents, func(key string, _ int) bool {
 		return key != ""
