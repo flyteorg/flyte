@@ -47,7 +47,7 @@ require (
 	github.com/kubeflow/training-operator v1.9.4
 	github.com/lib/pq v1.12.3
 	github.com/magiconair/properties v1.19.0
-	github.com/onsi/ginkgo/v2 v2.35.0
+	github.com/onsi/ginkgo/v2 v2.36.0
 	github.com/onsi/gomega v1.45.0
 	github.com/pkg/errors v0.9.1
 	github.com/prometheus/client_golang v1.25.0
@@ -180,7 +180,7 @@ require (
 	github.com/google/gnostic-models v0.7.1 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-containerregistry v0.20.3 // indirect
-	github.com/google/pprof v0.0.0-20260402051712-545e8a4df936 // indirect
+	github.com/google/pprof v0.0.0-20261207092506-5fc685c84086 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.25 // indirect
