@@ -1628,6 +1628,21 @@ func TestDemystifyFailure(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("Kubelet admission denies pod because its GPU is no longer healthy", func(t *testing.T) {
+		message := "Pod was rejected: Allocate failed due to previously allocated devices are no longer healthy; cannot allocate unhealthy devices nvidia.com/gpu, which is unexpected"
+		phaseInfo, err := DemystifyFailure(ctx, v1.PodStatus{
+			Message:           message,
+			Reason:            "UnexpectedAdmissionError",
+			Phase:             v1.PodFailed,
+			ContainerStatuses: []v1.ContainerStatus{},
+		}, pluginsCore.TaskInfo{}, "")
+		assert.Nil(t, err)
+		assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+		assert.Equal(t, "Interrupted", phaseInfo.Err().GetCode())
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().GetKind())
+		assert.Equal(t, message, phaseInfo.Err().GetMessage())
+	})
 }
 
 func TestDemystifyPending_testcases(t *testing.T) {
