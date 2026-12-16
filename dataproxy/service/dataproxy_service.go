@@ -273,13 +273,10 @@ func (s *Service) UploadInputs(
 
 	// The location is keyed by all inputs, not the cache hash: inputs differing only in
 	// cache-ignored vars must not overwrite each other.
-	locationHash := inputsHash
-	if len(taskTemplate.GetMetadata().GetCacheIgnoreInputVars()) > 0 {
-		locationHash, err = hashInputsProto(req.Msg.GetInputs())
-		if err != nil {
-			logger.Errorf(ctx, "Failed to hash inputs: %v", err)
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to hash inputs: %w", err))
-		}
+	locationHash, err := hashInputsProto(req.Msg.GetInputs())
+	if err != nil {
+		logger.Errorf(ctx, "Failed to hash inputs: %v", err)
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to hash inputs: %w", err))
 	}
 
 	// Build the storage path: <base>/org/project/domain/offloaded-inputs/<location hash>/inputs.pb
