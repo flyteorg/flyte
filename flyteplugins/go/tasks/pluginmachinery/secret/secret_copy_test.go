@@ -2,6 +2,9 @@ package secret
 
 import (
 	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,7 +53,7 @@ func TestEnsureSecretCopy(t *testing.T) {
 	source := newCopyTestSecret(copyTestSource.Namespace, "new", map[string]string{"app.flyte.org/managed": "true"})
 	copyLabels := secretCopyLabels(copyTestSource)
 	ensure := func(ctx context.Context, c client.Client) error {
-		return EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, nil, copyTestKey)
+		return EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, copyTestKey)
 	}
 
 	t.Run("creates a missing copy", func(t *testing.T) {
@@ -142,7 +145,7 @@ func TestEnsureSecretCopy(t *testing.T) {
 				}
 				c := newCopyTestClient(t, interceptor.Funcs{}, objs...)
 
-				err := EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, nil, tt.dataKeys...)
+				err := EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, tt.dataKeys...)
 				if tt.wantErr != "" {
 					assert.ErrorContains(t, err, tt.wantErr)
 					return
@@ -165,156 +168,129 @@ func TestEnsureSecretCopy(t *testing.T) {
 	})
 }
 
-func copyTestOwner(name string) metav1.OwnerReference {
-	controller := true
-	return metav1.OwnerReference{APIVersion: "flyte.org/v1", Kind: "TaskAction", Name: name, UID: types.UID(name + "-uid"),
-		Controller: &controller, BlockOwnerDeletion: &controller}
-}
-
-func plainOwner(owner metav1.OwnerReference) metav1.OwnerReference {
-	owner.Controller, owner.BlockOwnerDeletion = nil, nil
-	return owner
-}
-
-func TestEnsureSecretCopyOwners(t *testing.T) {
+func TestEnsureSecretCopyConcurrently(t *testing.T) {
 	ctx := context.Background()
-	source := newCopyTestSecret(copyTestSource.Namespace, "v", nil)
+	var creates, updates atomic.Int32
+	c := newCopyTestClient(t, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			err := c.Create(ctx, obj, opts...)
+			if err == nil {
+				creates.Add(1)
+			}
+			return err
+		},
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			updates.Add(1)
+			return c.Update(ctx, obj, opts...)
+		},
+	}, newCopyTestSecret(copyTestSource.Namespace, "v", nil))
+
+	var wg sync.WaitGroup
+	errs := make([]error, 200)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, copyTestKey)
+		}()
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(1), creates.Load())
+	assert.Equal(t, int32(0), updates.Load())
+}
+
+func TestCollectSecretCopies(t *testing.T) {
+	ctx := context.Background()
 	copyLabels := secretCopyLabels(copyTestSource)
-	a, b := copyTestOwner("a"), copyTestOwner("b")
+	source := newCopyTestSecret(copyTestSource.Namespace, "v", nil)
+	idleCopy := newCopyTestSecret("idle-ns", "v", copyLabels)
+	busyCopy := newCopyTestSecret("busy-ns", "v", copyLabels)
+	notACopy := newCopyTestSecret("idle-ns", "v", nil)
+	notACopy.Name = "plain"
+	inUseErr := errors.New("apiserver unavailable")
 
 	tests := []struct {
-		name                     string
-		existingBindingActions   []metav1.OwnerReference
-		newBindingActions        [][]metav1.OwnerReference
-		endingActionDuringUpdate *metav1.OwnerReference
-		wantOwners               []metav1.OwnerReference
+		name    string
+		objs    []client.Object
+		inUse   func(calls int, namespace string) (bool, error)
+		funcs   interceptor.Funcs
+		wantErr error
+		kept    []client.Object
+		deleted []client.Object
 	}{
 		{
-			name:              "records the owners as plain owners, once",
-			newBindingActions: [][]metav1.OwnerReference{{a}, {a, b}, {b}},
-			wantOwners:        []metav1.OwnerReference{plainOwner(a), plainOwner(b)},
+			name:    "deletes the copies in a namespace that no longer uses them",
+			objs:    []client.Object{idleCopy, busyCopy, notACopy},
+			inUse:   func(_ int, namespace string) (bool, error) { return namespace == "busy-ns", nil },
+			kept:    []client.Object{busyCopy, notACopy, source},
+			deleted: []client.Object{idleCopy},
 		},
 		{
-			name:                   "adds a new action to a copy in use",
-			existingBindingActions: []metav1.OwnerReference{plainOwner(a)},
-			newBindingActions:      [][]metav1.OwnerReference{{b}},
-			wantOwners:             []metav1.OwnerReference{plainOwner(a), plainOwner(b)},
+			name:  "recreates the copies when the namespace is used again while they are deleted",
+			objs:  []client.Object{idleCopy},
+			inUse: func(calls int, _ string) (bool, error) { return calls > 1, nil },
+			kept:  []client.Object{idleCopy},
 		},
 		{
-			name:                     "recreates a copy released while a new action is added",
-			existingBindingActions:   []metav1.OwnerReference{plainOwner(a)},
-			newBindingActions:        [][]metav1.OwnerReference{{b}},
-			endingActionDuringUpdate: &a,
-			wantOwners:               []metav1.OwnerReference{plainOwner(b)},
+			name:  "keeps a copy that changed since it was read",
+			objs:  []client.Object{idleCopy},
+			inUse: func(int, string) (bool, error) { return false, nil },
+			funcs: interceptor.Funcs{
+				Delete: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.DeleteOption) error {
+					return k8sError.NewConflict(schema.GroupResource{Resource: "secrets"}, obj.GetName(), nil)
+				},
+			},
+			kept: []client.Object{idleCopy},
+		},
+		{
+			name:    "keeps the copies when it cannot tell whether they are used",
+			objs:    []client.Object{idleCopy},
+			inUse:   func(int, string) (bool, error) { return false, inUseErr },
+			wantErr: inUseErr,
+			kept:    []client.Object{idleCopy},
+		},
+		{
+			name:  "tolerates having no access to other namespaces",
+			objs:  []client.Object{idleCopy},
+			inUse: func(int, string) (bool, error) { return false, nil },
+			funcs: interceptor.Funcs{
+				List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+					return k8sError.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", nil)
+				},
+			},
+			kept: []client.Object{idleCopy},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			objs := []client.Object{source.DeepCopy()}
-			if tt.existingBindingActions != nil {
-				existing := newCopyTestSecret(copyTestPodNS, "v", copyLabels)
-				existing.OwnerReferences = tt.existingBindingActions
-				objs = append(objs, existing)
+			for _, obj := range tt.objs {
+				objs = append(objs, obj.DeepCopyObject().(client.Object))
 			}
-			var funcs interceptor.Funcs
-			if tt.endingActionDuringUpdate != nil {
-				ending := tt.endingActionDuringUpdate.UID
-				funcs.Update = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
-					if err := ReleaseSecretCopies(ctx, c, c, copyTestPodNS, ending); err != nil {
-						return err
-					}
-					return c.Update(ctx, obj, opts...)
-				}
+			c := newCopyTestClient(t, tt.funcs, objs...)
+			calls := map[string]int{}
+			inUse := func(_ context.Context, namespace string) (bool, error) {
+				calls[namespace]++
+				return tt.inUse(calls[namespace], namespace)
 			}
-			c := newCopyTestClient(t, funcs, objs...)
 
-			for _, owners := range tt.newBindingActions {
-				require.NoError(t, EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS, owners, copyTestKey))
+			err := CollectSecretCopies(ctx, c, c, inUse)
+			if tt.wantErr != nil {
+				assert.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
 			}
-			assert.Equal(t, tt.wantOwners, getCopyTestSecret(t, c, copyTestPodNS).OwnerReferences)
-		})
-	}
-}
-
-func TestReleaseSecretCopies(t *testing.T) {
-	ctx := context.Background()
-	source := newCopyTestSecret(copyTestSource.Namespace, "v", nil)
-	copyLabels := secretCopyLabels(copyTestSource)
-	a, b := plainOwner(copyTestOwner("a")), plainOwner(copyTestOwner("b"))
-	copyOwnedBy := func(namespace string, owners ...metav1.OwnerReference) *corev1.Secret {
-		secretCopy := newCopyTestSecret(namespace, "v", copyLabels)
-		secretCopy.OwnerReferences = owners
-		return secretCopy
-	}
-	copyKey := types.NamespacedName{Name: copyTestSource.Name, Namespace: copyTestPodNS}
-	notACopy := newCopyTestSecret(copyTestPodNS, "v", nil)
-	notACopy.Name, notACopy.OwnerReferences = "plain", []metav1.OwnerReference{a}
-	otherNamespace := copyOwnedBy("other-ns", a)
-
-	tests := []struct {
-		name                  string
-		objs                  []client.Object
-		newActionDuringDelete *metav1.OwnerReference
-		kept                  map[types.NamespacedName][]metav1.OwnerReference
-		deleted               []types.NamespacedName
-	}{
-		{
-			name:    "deletes a copy it was the last owner of",
-			objs:    []client.Object{copyOwnedBy(copyTestPodNS, a)},
-			deleted: []types.NamespacedName{copyKey},
-		},
-		{
-			name: "keeps a copy that other owners still use",
-			objs: []client.Object{copyOwnedBy(copyTestPodNS, a, b)},
-			kept: map[types.NamespacedName][]metav1.OwnerReference{copyKey: {b}},
-		},
-		{
-			name: "leaves other copies and Secrets alone",
-			objs: []client.Object{notACopy, otherNamespace, copyOwnedBy(copyTestPodNS, b)},
-			kept: map[types.NamespacedName][]metav1.OwnerReference{
-				client.ObjectKeyFromObject(notACopy):       {a},
-				client.ObjectKeyFromObject(otherNamespace): {a},
-				copyKey: {b},
-			},
-		},
-		{
-			name:                  "keeps a copy that a new action starts using while it is released",
-			objs:                  []client.Object{copyOwnedBy(copyTestPodNS, a)},
-			newActionDuringDelete: &b,
-			kept:                  map[types.NamespacedName][]metav1.OwnerReference{copyKey: {b}},
-		},
-		{
-			name: "succeeds when there is nothing to release",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var funcs interceptor.Funcs
-			if tt.newActionDuringDelete != nil {
-				newAction := *tt.newActionDuringDelete
-				deletes := 0
-				funcs.Delete = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-					deletes++
-					if deletes > 1 {
-						return c.Delete(ctx, obj, opts...)
-					}
-					if err := EnsureSecretCopy(ctx, c, c, copyTestSource, copyTestPodNS,
-						[]metav1.OwnerReference{newAction}, copyTestKey); err != nil {
-						return err
-					}
-					return k8sError.NewConflict(schema.GroupResource{Resource: "secrets"}, obj.GetName(), nil)
-				}
-			}
-			c := newCopyTestClient(t, funcs, append([]client.Object{source.DeepCopy()}, tt.objs...)...)
-
-			require.NoError(t, ReleaseSecretCopies(ctx, c, c, copyTestPodNS, a.UID))
-			for key, owners := range tt.kept {
+			for _, obj := range tt.kept {
 				got := &corev1.Secret{}
-				require.NoError(t, c.Get(ctx, key, got), key)
-				assert.Equal(t, owners, got.OwnerReferences, key)
+				require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(obj), got))
+				assert.Equal(t, obj.(*corev1.Secret).Data, got.Data)
 			}
-			for _, key := range tt.deleted {
-				assert.True(t, k8sError.IsNotFound(c.Get(ctx, key, &corev1.Secret{})), key)
+			for _, obj := range tt.deleted {
+				assert.True(t, k8sError.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(obj), &corev1.Secret{})))
 			}
 		})
 	}

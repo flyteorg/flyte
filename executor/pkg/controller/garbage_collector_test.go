@@ -11,6 +11,7 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -272,4 +273,56 @@ var _ = Describe("ensureTerminalLabels", func() {
 		Expect(reconciler.ensureTerminalLabels(ctx, updated)).To(Succeed())
 		Expect(updated.GetLabels()[LabelCompletedTime]).To(Equal(firstCompletedTime))
 	})
+})
+
+var _ = Describe("GarbageCollector secret copies", func() {
+	ctx := context.Background()
+
+	DescribeTable("deletes the copies in namespaces that no longer use them",
+		func(taskActionLabels map[string]string, podLabels map[string]string, wantKept bool) {
+			namespace := fmt.Sprintf("gc-copies-%d", time.Now().UnixNano())
+			Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})).To(Succeed())
+
+			secretCopy := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+				Name: "copy", Namespace: namespace,
+				Labels: map[string]string{"app.flyte.org/copied-from-namespace": "flyte", "app.flyte.org/copied-from-name": "copy"},
+			}}
+			Expect(k8sClient.Create(ctx, secretCopy)).To(Succeed())
+			if taskActionLabels != nil {
+				ta := &flyteorgv1.TaskAction{
+					ObjectMeta: metav1.ObjectMeta{Name: "action", Namespace: namespace, Labels: taskActionLabels},
+					Spec: flyteorgv1.TaskActionSpec{
+						RunName: "run", Project: "p", Domain: "d", ActionName: "a",
+						InputURI: "/tmp/input", RunOutputBase: "/tmp/output", TaskType: "python",
+						TaskTemplate: buildTaskTemplateBytes("python", "python:3.11"),
+					},
+				}
+				Expect(k8sClient.Create(ctx, ta)).To(Succeed())
+			}
+			if podLabels != nil {
+				pod := &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: namespace, Labels: podLabels},
+					Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "main", Image: "busybox"}}},
+				}
+				Expect(k8sClient.Create(ctx, pod)).To(Succeed())
+			}
+
+			gc := NewGarbageCollector(k8sClient, k8sClient, time.Minute, time.Hour, metricnoop.NewMeterProvider())
+			Expect(gc.collect(ctx)).To(Succeed())
+
+			err := k8sClient.Get(ctx, client.ObjectKeyFromObject(secretCopy), &corev1.Secret{})
+			if wantKept {
+				Expect(err).NotTo(HaveOccurred())
+			} else {
+				Expect(apierrors.IsNotFound(err)).To(BeTrue())
+			}
+		},
+		Entry("an idle namespace", nil, nil, false),
+		Entry("a namespace with a running TaskAction", map[string]string{}, nil, true),
+		Entry("a namespace with only a terminated TaskAction",
+			map[string]string{LabelTerminationStatus: LabelValueTerminated}, nil, false),
+		Entry("a namespace with a running pod that Flyte injects secrets into",
+			nil, map[string]string{"inject-flyte-secrets": "true"}, true),
+		Entry("a namespace with only other pods", nil, map[string]string{"app": "other"}, false),
+	)
 })
