@@ -44,6 +44,10 @@ const unsignedSIGKILL = 247
 // accord and the container runtime gave no more specific reason.
 const ContainerFailed = "ContainerFailed"
 
+// InitContainerFailed is reported when a user-supplied init container exited with a non-zero
+// status of its own accord, so the pod's main containers never started.
+const InitContainerFailed = "InitContainerFailed"
+
 // maxUserExitCode is the highest exit status attributable to the application itself. A process
 // killed by signal N is reported as 128+N, so the band above 127 means something terminated the
 // process rather than the process choosing to fail. Graceful eviction, drain and preemption all
@@ -1893,6 +1897,18 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		}
 	}
 
+	// An init container that exited non-zero on its own stops the pod before any main container
+	// starts, so the check above finds nothing. Such a container is typically injected for the
+	// user, for example a Vault agent fetching secrets, and fails the same way on every attempt.
+	// Reporting it as an interruption would retry it as a system error that never charges the
+	// user's retries. Flyte's own co-pilot init containers are left to the fallback below.
+	if code == "UnknownError" {
+		if name, ok := failedUserInitContainer(status.InitContainerStatuses); ok {
+			code = InitContainerFailed
+			logger.Infof(ctx, "Init container [%s] exited non-zero; treating pod failure as a user error", name)
+		}
+	}
+	
 	// If the code remains 'UnknownError', it indicates that the kubelet did not have a chance
 	// to record a more specific failure before the node was terminated or preempted.
 	// In such cases, we classify the error as system-level and accept false positives.
@@ -1929,6 +1945,27 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 // to attribute the failure to the user.
 func isTerminationStatusSynthesized(t *v1.ContainerStateTerminated) bool {
 	return t != nil && strings.Contains(t.Message, terminationMessageReadFailure)
+}
+
+// failedUserInitContainer returns the name of the first init container that is not one of
+// Flyte's co-pilot containers and that exited with a status the application chose itself.
+// Exits above maxUserExitCode mean a signal killed the container, and a synthesized status
+// says nothing about what it did; neither is attributed to the user.
+func failedUserInitContainer(statuses []v1.ContainerStatus) (string, bool) {
+	coPilotPrefix := config.GetK8sPluginConfig().CoPilot.NamePrefix
+	for _, c := range statuses {
+		if coPilotPrefix != "" && strings.HasPrefix(c.Name, coPilotPrefix) {
+			continue
+		}
+		t := c.State.Terminated
+		if t == nil {
+			t = c.LastTerminationState.Terminated
+		}
+		if t != nil && t.ExitCode > 0 && t.ExitCode <= maxUserExitCode && !isTerminationStatusSynthesized(t) {
+			return c.Name, true
+		}
+	}
+	return "", false
 }
 
 func GetLastTransitionOccurredAt(pod *v1.Pod) metav1.Time {
