@@ -3169,6 +3169,16 @@ func TestDemystifyFailure(t *testing.T) {
 				},
 				wantCode: "NodeAffinity",
 			},
+			{
+				name: "kubelet admission denies the pod because its GPU is no longer healthy",
+				status: v1.PodStatus{
+					Message:           "Pod was rejected: Allocate failed due to previously allocated devices are no longer healthy; cannot allocate unhealthy devices nvidia.com/gpu, which is unexpected",
+					Reason:            "UnexpectedAdmissionError",
+					Phase:             v1.PodFailed,
+					ContainerStatuses: []v1.ContainerStatus{},
+				},
+				wantCode: "UnexpectedAdmissionError",
+			},
 		}
 
 		for _, tt := range tests {
