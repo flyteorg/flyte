@@ -12,12 +12,6 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 )
 
-type PluginManagerOption func(*PluginManager)
-
-func WithSecretNamespace(namespace string) PluginManagerOption {
-	return func(pm *PluginManager) { pm.secretNamespace = namespace }
-}
-
 func (pm *PluginManager) copyCopilotStorageSecret(ctx context.Context, o client.Object) error {
 	name := config.GetK8sPluginConfig().CoPilot.StorageConfigSecretName
 	if name == "" || pm.secretNamespace == "" || o.GetNamespace() == pm.secretNamespace {

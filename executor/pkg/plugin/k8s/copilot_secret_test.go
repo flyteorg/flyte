@@ -94,12 +94,7 @@ func TestLaunchResource_CopiesCopilotStorageSecret(t *testing.T) {
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
 			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("task-pod"))
 			tCtx.EXPECT().TaskReader().Return(taskReaderMock(nil))
-			var opts []PluginManagerOption
-			if tt.secretNamespace != "" {
-				opts = append(opts, WithSecretNamespace(tt.secretNamespace))
-			}
-
-			_, err := NewPluginManager("test", plugin, kubeClient, nil, opts...).launchResource(ctx, tCtx)
+			_, err := NewPluginManager("test", plugin, kubeClient, nil, tt.secretNamespace).launchResource(ctx, tCtx)
 			require.NoError(t, err)
 			require.NoError(t, fakeClient.Get(ctx, k8stypes.NamespacedName{Name: "task-pod", Namespace: "ns"}, &v1.Pod{}))
 

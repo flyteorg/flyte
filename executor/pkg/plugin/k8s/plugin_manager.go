@@ -87,18 +87,15 @@ func NewPluginManager(
 	plugin k8s.Plugin,
 	kubeClient pluginsCore.KubeClient,
 	eventWatcher ObjectEventWatcher,
-	opts ...PluginManagerOption,
+	secretNamespace string,
 ) *PluginManager {
-	pm := &PluginManager{
-		id:           id,
-		plugin:       plugin,
-		kubeClient:   kubeClient,
-		eventWatcher: eventWatcher,
+	return &PluginManager{
+		id:              id,
+		plugin:          plugin,
+		kubeClient:      kubeClient,
+		eventWatcher:    eventWatcher,
+		secretNamespace: secretNamespace,
 	}
-	for _, opt := range opts {
-		opt(pm)
-	}
-	return pm
 }
 
 func (pm *PluginManager) GetID() string {
