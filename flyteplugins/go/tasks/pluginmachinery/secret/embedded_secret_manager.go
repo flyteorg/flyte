@@ -83,15 +83,6 @@ type EmbeddedSecretManagerInjector struct {
 	secretCopyClient client.Client
 }
 
-// EmbeddedInjectorOption customizes NewEmbeddedSecretManagerInjector.
-type EmbeddedInjectorOption func(*EmbeddedSecretManagerInjector)
-
-// WithSecretCopyClient sets the client that copies Flyte-managed Secrets to pod namespaces, needed
-// when k8sClient reads from an informer. Defaults to k8sClient.
-func WithSecretCopyClient(c client.Client) EmbeddedInjectorOption {
-	return func(i *EmbeddedSecretManagerInjector) { i.secretCopyClient = c }
-}
-
 func (i *EmbeddedSecretManagerInjector) Type() config.SecretManagerType {
 	return config.SecretManagerTypeEmbedded
 }
@@ -596,24 +587,20 @@ func NewEmbeddedSecretManagerInjector(
 	cfg config.EmbeddedSecretManagerConfig,
 	secretFetchers []SecretFetcher,
 	k8sClient client.Client,
+	secretCopyClient client.Client,
 	referenceNamespace string,
 	secretCache goCache.CacheInterface[SecretValue],
 	parentCfg *config.Config,
-	opts ...EmbeddedInjectorOption,
 ) SecretsInjector {
-	injector := &EmbeddedSecretManagerInjector{
+	return &EmbeddedSecretManagerInjector{
 		cfg:                cfg,
 		secretFetchers:     secretFetchers,
 		k8sClient:          k8sClient,
 		referenceNamespace: referenceNamespace,
 		secretCache:        secretCache,
 		parentCfg:          parentCfg,
-		secretCopyClient:   k8sClient,
+		secretCopyClient:   secretCopyClient,
 	}
-	for _, opt := range opts {
-		opt(injector)
-	}
-	return injector
 }
 
 type MockableControllerRuntimeClient interface {

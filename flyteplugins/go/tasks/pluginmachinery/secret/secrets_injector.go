@@ -145,7 +145,7 @@ func newSecretsInjector(
 		}
 
 		return NewEmbeddedSecretManagerInjector(webhookConfig.EmbeddedSecretManagerConfig, secretFetchers,
-			ctrlRuntimeClient, podNamespace, secretCache, webhookConfig, WithSecretCopyClient(secretCopyClient)), nil
+			ctrlRuntimeClient, secretCopyClient, podNamespace, secretCache, webhookConfig), nil
 	case config.SecretManagerTypeAzure:
 		return NewAzureSecretManagerInjector(webhookConfig.AzureSecretManagerConfig), nil
 	default:
