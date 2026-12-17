@@ -142,6 +142,23 @@ func TestUpdate(t *testing.T) {
 
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	})
+
+	t.Run("typed client error passes through", func(t *testing.T) {
+		m := mocks.NewActionsClientInterface(t)
+		svc := NewActionsService(m)
+
+		status := &workflow.ActionStatus{Phase: common.ActionPhase_ACTION_PHASE_RUNNING}
+		m.EXPECT().PutStatus(mock.Anything, testActionID, uint32(1), status, (*common.ActionAddress)(nil)).
+			Return(connect.NewError(connect.CodeNotFound, errors.New("not found")))
+
+		_, err := svc.Update(context.Background(), connect.NewRequest(&actions.UpdateRequest{
+			ActionId: testActionID,
+			Attempt:  1,
+			Status:   status,
+		}))
+
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	})
 }
 
 func TestAbort(t *testing.T) {
@@ -172,6 +189,20 @@ func TestAbort(t *testing.T) {
 		}))
 
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	})
+
+	t.Run("typed client error passes through", func(t *testing.T) {
+		m := mocks.NewActionsClientInterface(t)
+		svc := NewActionsService(m)
+
+		m.EXPECT().AbortAction(mock.Anything, testActionID, (*string)(nil)).
+			Return(connect.NewError(connect.CodeNotFound, errors.New("not found")))
+
+		_, err := svc.Abort(context.Background(), connect.NewRequest(&actions.AbortRequest{
+			ActionId: testActionID,
+		}))
+
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
 	})
 }
 
