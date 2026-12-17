@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -63,7 +64,25 @@ const (
 	ErrCodeSecretNotFoundAcrossAllScopes stdlibErrors.ErrorCode = "SecretNotFoundAcrossAllScopes"                                            // #nosec G101
 	ErrCodeSecretReadFailure             stdlibErrors.ErrorCode = "SecretReadFailure"                                                        // #nosec G101
 	ErrCodeSecretNil                     stdlibErrors.ErrorCode = "SecretNil"                                                                // #nosec G101
+
+	ownerSecretNamePrefix        = "flyte-secrets-" // #nosec G101
+	ownerSecretManagedByLabel    = "app.kubernetes.io/managed-by"
+	ownerSecretManagedByValue    = "flyte-pod-webhook"
+	ownerSecretUpsertMaxAttempts = 5
 )
+
+type dryRunContextKey struct{}
+
+// WithDryRun marks ctx as a dry-run admission request so injectors skip persistent side effects
+// such as creating or updating owner-scoped Kubernetes Secrets.
+func WithDryRun(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dryRunContextKey{}, true)
+}
+
+func isDryRun(ctx context.Context) bool {
+	dryRun, _ := ctx.Value(dryRunContextKey{}).(bool)
+	return dryRun
+}
 
 // AWSSecretManagerInjector allows injecting of secrets from AWS Secret Manager as environment variable. It uses AWS-provided SideCar
 // as an init-container to download the secret and save it to a local volume shared with all other containers in the pod.
@@ -75,6 +94,7 @@ type EmbeddedSecretManagerInjector struct {
 	cfg                config.EmbeddedSecretManagerConfig
 	secretFetchers     []SecretFetcher
 	k8sClient          client.Client
+	directClient       client.Client
 	referenceNamespace string
 	secretCache        goCache.CacheInterface[SecretValue]
 	parentCfg          *config.Config
@@ -349,10 +369,13 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 	}
 
 	// A SecretKeyRef can only reference a Secret in the same namespace as the pod, so the pod
-	// must be running in the same namespace the Kubernetes-native secret manager stores into,
-	// unless env vars may carry the value itself (EnvVarsFromValues).
+	// must either run in the Kubernetes-native secret manager's namespace, have a controller/owner
+	// reference that lets us materialize a GC'd Secret in the pod's namespace, or allow inline
+	// values via EnvVarsFromValues.
+	owner, useOwnerSecret := i.canUseOwnerSecret(pod)
 	envFromRef := pod.GetNamespace() == i.cfg.K8sConfig.Namespace
-	if (secret.MountRequirement == core.Secret_ANY || secret.MountRequirement == core.Secret_ENV_VAR) && !envFromRef && !i.cfg.EnvVarsFromValues {
+	needsEnvSecret := secret.MountRequirement == core.Secret_ANY || secret.MountRequirement == core.Secret_ENV_VAR
+	if needsEnvSecret && !envFromRef && !useOwnerSecret && !i.cfg.EnvVarsFromValues {
 		return pod, false, fmt.Errorf(
 			"cannot mount secret [%s]: pod namespace [%s] does not match the Kubernetes secret manager namespace [%s]",
 			secret.Key, pod.GetNamespace(), i.cfg.K8sConfig.Namespace)
@@ -384,6 +407,20 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 				LocalObjectReference: corev1.LocalObjectReference{Name: EncodeK8sSecretName(resolved.secretID)},
 				Key:                  resolved.secretID,
 			}, pod)
+		case useOwnerSecret:
+			value := secretValue.StringValue
+			if value == "" {
+				value = string(secretValue.BinaryValue)
+			}
+			dataKey := EncodeK8sSecretName(resolved.secretID)
+			secretName, err := i.upsertOwnerSecret(ctx, pod.GetNamespace(), owner, dataKey, []byte(value))
+			if err != nil {
+				return pod, false, err
+			}
+			i.injectAsEnvVar(secret, &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: secretName},
+				Key:                  dataKey,
+			}, pod)
 		case i.cfg.EnvVarsFromValues:
 			value := secretValue.StringValue
 			if value == "" {
@@ -401,7 +438,16 @@ func (i *EmbeddedSecretManagerInjector) Inject(
 		if len(secretValue.StringValue) > 0 {
 			secretBytes = []byte(secretValue.StringValue)
 		}
-		i.injectAsFile(secret, secretBytes, pod)
+		if useOwnerSecret {
+			dataKey := EncodeK8sSecretName(resolved.secretID)
+			secretName, err := i.upsertOwnerSecret(ctx, pod.GetNamespace(), owner, dataKey, secretBytes)
+			if err != nil {
+				return pod, false, err
+			}
+			i.injectAsSecretFile(secret, secretName, dataKey, pod)
+		} else {
+			i.injectAsFile(secret, secretBytes, pod)
+		}
 	default:
 		err := fmt.Errorf("unrecognized mount requirement [%v] for secret [%v]", secret.MountRequirement.String(), secret.Key)
 		logger.Error(ctx, err)
@@ -455,11 +501,187 @@ func (i *EmbeddedSecretManagerInjector) injectAsEnvVarValue(secret *core.Secret,
 	pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, envVars...)
 }
 
+func primaryOwnerRef(pod *corev1.Pod) *metav1.OwnerReference {
+	var first *metav1.OwnerReference
+	for idx := range pod.OwnerReferences {
+		ref := &pod.OwnerReferences[idx]
+		if ref.UID == "" {
+			continue
+		}
+		if ref.Controller != nil && *ref.Controller {
+			return ref
+		}
+		if first == nil {
+			first = ref
+		}
+	}
+	return first
+}
+
+func ownerSecretName(owner *metav1.OwnerReference) string {
+	return ownerSecretNamePrefix + strings.ToLower(string(owner.UID))
+}
+
+func hasOwnerUID(refs []metav1.OwnerReference, uid types.UID) bool {
+	for _, ref := range refs {
+		if ref.UID == uid {
+			return true
+		}
+	}
+	return false
+}
+
+func (i *EmbeddedSecretManagerInjector) canUseOwnerSecret(pod *corev1.Pod) (*metav1.OwnerReference, bool) {
+	if i.directClient == nil || pod.GetNamespace() == "" {
+		return nil, false
+	}
+	owner := primaryOwnerRef(pod)
+	return owner, owner != nil
+}
+
+// upsertOwnerSecret ensures the owner-scoped Secret in namespace holds value under dataKey.
+// The Secret is owned by owner (non-controller, non-blocking) so Kubernetes garbage-collects it
+// when the owning workload object (for example a ReplicaSet) is deleted.
+func (i *EmbeddedSecretManagerInjector) upsertOwnerSecret(
+	ctx context.Context,
+	namespace string,
+	owner *metav1.OwnerReference,
+	dataKey string,
+	value []byte,
+) (string, error) {
+	name := ownerSecretName(owner)
+	if isDryRun(ctx) {
+		return name, nil
+	}
+
+	controller := false
+	blockOwnerDeletion := false
+	ownerRef := metav1.OwnerReference{
+		APIVersion:         owner.APIVersion,
+		Kind:               owner.Kind,
+		Name:               owner.Name,
+		UID:                owner.UID,
+		Controller:         &controller,
+		BlockOwnerDeletion: &blockOwnerDeletion,
+	}
+
+	key := types.NamespacedName{Name: name, Namespace: namespace}
+	var lastErr error
+	for range ownerSecretUpsertMaxAttempts {
+		existing := &corev1.Secret{}
+		err := i.directClient.Get(ctx, key, existing)
+		if k8sError.IsNotFound(err) {
+			newSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            name,
+					Namespace:       namespace,
+					Labels:          map[string]string{ownerSecretManagedByLabel: ownerSecretManagedByValue},
+					OwnerReferences: []metav1.OwnerReference{ownerRef},
+				},
+				Type: corev1.SecretTypeOpaque,
+				Data: map[string][]byte{dataKey: bytes.Clone(value)},
+			}
+			err = i.directClient.Create(ctx, newSecret)
+			if err == nil {
+				return name, nil
+			}
+			if k8sError.IsAlreadyExists(err) {
+				lastErr = err
+				continue
+			}
+			return "", fmt.Errorf("failed to create owner-scoped secret [%s/%s]: %w", namespace, name, err)
+		}
+		if err != nil {
+			return "", fmt.Errorf("failed to get owner-scoped secret [%s/%s]: %w", namespace, name, err)
+		}
+		if !hasOwnerUID(existing.OwnerReferences, owner.UID) {
+			return "", fmt.Errorf("secret [%s/%s] exists without expected owner UID [%s]", namespace, name, owner.UID)
+		}
+		if bytes.Equal(existing.Data[dataKey], value) {
+			return name, nil
+		}
+		if existing.Data == nil {
+			existing.Data = make(map[string][]byte, 1)
+		}
+		existing.Data[dataKey] = bytes.Clone(value)
+		err = i.directClient.Update(ctx, existing)
+		if err == nil {
+			return name, nil
+		}
+		if k8sError.IsConflict(err) {
+			lastErr = err
+			continue
+		}
+		return "", fmt.Errorf("failed to update owner-scoped secret [%s/%s]: %w", namespace, name, err)
+	}
+	return "", fmt.Errorf("failed to upsert owner-scoped secret [%s/%s] after %d attempts: %w",
+		namespace, name, ownerSecretUpsertMaxAttempts, lastErr)
+}
+
+func (i *EmbeddedSecretManagerInjector) injectAsSecretFile(
+	secret *core.Secret, secretName, dataKey string, pod *corev1.Pod,
+) {
+	item := corev1.KeyToPath{
+		Key:  dataKey,
+		Path: strings.ToLower(secret.GetKey()),
+	}
+	volIdx := slices.IndexFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.Name == EmbeddedSecretsFileMountVolumeName && v.Secret != nil
+	})
+	if volIdx != -1 {
+		secretVol := pod.Spec.Volumes[volIdx].Secret
+		if !slices.ContainsFunc(secretVol.Items, func(existing corev1.KeyToPath) bool {
+			return existing.Key == item.Key
+		}) {
+			secretVol.Items = append(secretVol.Items, item)
+		}
+	} else {
+		pod.Spec.Volumes = appendVolumeIfNotExists(pod.Spec.Volumes, corev1.Volume{
+			Name: EmbeddedSecretsFileMountVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				Secret: &corev1.SecretVolumeSource{
+					SecretName: secretName,
+					Items:      []corev1.KeyToPath{item},
+				},
+			},
+		})
+	}
+
+	volumeMount := corev1.VolumeMount{
+		Name:      EmbeddedSecretsFileMountVolumeName,
+		ReadOnly:  true,
+		MountPath: EmbeddedSecretsFileMountPath,
+	}
+	pod.Spec.InitContainers = AppendVolumeMounts(pod.Spec.InitContainers, volumeMount)
+	pod.Spec.Containers = AppendVolumeMounts(pod.Spec.Containers, volumeMount)
+
+	envVars := []corev1.EnvVar{
+		{Name: SecretPathDefaultDirEnvVar, Value: EmbeddedSecretsFileMountPath},
+		{Name: SecretPathFilePrefixEnvVar, Value: ""},
+	}
+	if secret.GetEnvVar() != "" {
+		envVars = append(envVars, corev1.EnvVar{
+			Name:  secret.GetEnvVar(),
+			Value: filepath.Join(EmbeddedSecretsFileMountPath, strings.ToLower(secret.GetKey())),
+		})
+	}
+	pod.Spec.InitContainers = AppendEnvVars(pod.Spec.InitContainers, envVars...)
+	pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, envVars...)
+}
+
 func (i *EmbeddedSecretManagerInjector) injectAsFile(secret *core.Secret, secretValue []byte, pod *corev1.Pod) {
 	initContainer, exists := i.getOrAppendFileMountInitContainer(pod)
 	appendSecretToFileMountInitContainer(initContainer, secret.GetKey(), secretValue)
 
 	if exists {
+		if secret.GetEnvVar() != "" {
+			envVar := corev1.EnvVar{
+				Name:  secret.GetEnvVar(),
+				Value: filepath.Join(EmbeddedSecretsFileMountPath, strings.ToLower(secret.GetKey())),
+			}
+			pod.Spec.InitContainers = AppendEnvVars(pod.Spec.InitContainers, envVar)
+			pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, envVar)
+		}
 		return
 	}
 
@@ -582,6 +804,7 @@ func NewEmbeddedSecretManagerInjector(
 		cfg:                cfg,
 		secretFetchers:     secretFetchers,
 		k8sClient:          k8sClient,
+		directClient:       k8sClient,
 		referenceNamespace: referenceNamespace,
 		secretCache:        secretCache,
 		parentCfg:          parentCfg,
