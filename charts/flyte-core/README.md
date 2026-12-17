@@ -452,6 +452,7 @@ Distributed Flyte 2 core services
 | configuration.executor.gc.interval | string | `"30m"` |  |
 | configuration.executor.gc.maxTTL | string | `"1h"` |  |
 | configuration.executor.healthProbePort | int | `8081` |  |
+| configuration.executor.interruptibleFailureThreshold | int | `-1` | Attempt count at which an interruptible task falls back to non-interruptible capacity. -1 runs only the last attempt there; a value above the retry budget disables the fallback; 0 is rejected. Needs nodes matching the k8s plugin's `non-interruptible-node-selector-requirement` (set via `configuration.inline`). |
 | configuration.executor.leaderElect | bool | `false` |  |
 | configuration.executor.maxConcurrentReconciles | int | `512` |  |
 | configuration.executor.maxSystemFailures | int | `3` |  |
