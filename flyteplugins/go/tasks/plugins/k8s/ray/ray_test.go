@@ -2448,6 +2448,77 @@ func TestGetTaskPhaseHeadPodImagePullBackOff(t *testing.T) {
 	assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
 }
 
+func TestGetTaskPhaseInitializingHeadPod(t *testing.T) {
+	// KubeRay reports Initializing from the moment it creates the RayCluster, so the head pod decides
+	// whether the task is still queued or already starting.
+	testCases := []struct {
+		name           string
+		status         corev1.PodStatus
+		expectedPhase  pluginsCore.Phase
+		expectedReason string
+	}{
+		{
+			name: "unschedulable head pod is queued",
+			status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				Conditions: []corev1.PodCondition{{
+					Type:               corev1.PodScheduled,
+					Status:             corev1.ConditionFalse,
+					Reason:             corev1.PodReasonUnschedulable,
+					Message:            "0/4 nodes are available: 4 Insufficient nvidia.com/gpu.",
+					LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Minute)),
+				}},
+			},
+			expectedPhase:  pluginsCore.PhaseQueued,
+			expectedReason: "Insufficient nvidia.com/gpu",
+		},
+		{
+			name: "scheduled head pod is initializing",
+			status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				Conditions: []corev1.PodCondition{
+					{Type: corev1.PodScheduled, Status: corev1.ConditionTrue},
+					{
+						Type:               corev1.PodReady,
+						Status:             corev1.ConditionFalse,
+						LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Minute)),
+					},
+				},
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name:  RayHeadContainerName,
+					State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+				}},
+			},
+			expectedPhase:  pluginsCore.PhaseInitializing,
+			expectedReason: "cluster is creating",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-raycluster-head-x7k2p", Namespace: "ns"},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: RayHeadContainerName}}},
+				Status:     tc.status,
+			}
+			rayObject := &rayv1.RayJob{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-rayjob", Namespace: "ns"},
+				Status: rayv1.RayJobStatus{
+					JobDeploymentStatus: rayv1.JobDeploymentStatusInitializing,
+					RayClusterName:      "test-raycluster",
+					RayClusterStatus:    rayv1.RayClusterStatus{Head: rayv1.HeadInfo{PodName: pod.Name}},
+				},
+			}
+
+			pluginCtx := rayPluginContextWithPods(k8s.PluginState{}, pod)
+			phaseInfo, err := rayJobResourceHandler{}.GetTaskPhase(context.Background(), pluginCtx, rayObject)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedPhase, phaseInfo.Phase())
+			assert.Contains(t, phaseInfo.Reason(), tc.expectedReason)
+		})
+	}
+}
+
 func TestGetEventInfo_LogTemplates_HeadPodName(t *testing.T) {
 	rayJob := &rayv1.RayJob{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-rayjob", Namespace: "ns"},
