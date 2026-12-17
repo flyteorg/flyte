@@ -1769,10 +1769,13 @@ func (s *RunService) WatchClusterEvents(
 	for {
 		offset := 0
 		isTerminal := IsTerminalPhase(common.ActionPhase(action.Phase))
+		// Keep the checkpoint fixed while paging: offset is relative to it, so
+		// advancing it mid-drain would skip a page of events.
+		since := lastUpdatedAt
 
 		// Drain all available cluster events for current action since lastUpdatedAt
 		for {
-			info, err := s.getClusterEventsInfo(ctx, actionID, attempt, lastUpdatedAt, offset, maxEvents)
+			info, err := s.getClusterEventsInfo(ctx, actionID, attempt, since, offset, maxEvents)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, err)
 			}
