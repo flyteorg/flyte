@@ -93,3 +93,24 @@ func TestEnqueueTrace_AcceptedRecordNotifiesSubscribers(t *testing.T) {
 		t.Fatal("no update delivered for an accepted trace")
 	}
 }
+
+func TestEnqueueTrace_FailedTraceNotifiesFailed(t *testing.T) {
+	mockClient := runmocks.NewInternalRunServiceClient(t)
+	mockClient.On("RecordAction", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.RecordActionResponse{
+			Status: &status.Status{Code: int32(code.Code_OK)},
+		}), nil).Once()
+	c := newTraceClient(mockClient)
+	action := newTraceAction()
+	action.GetTrace().Phase = common.ActionPhase_ACTION_PHASE_FAILED
+	updates := c.Subscribe(action.GetActionId().GetRun(), traceParent)
+
+	require.NoError(t, c.Enqueue(context.Background(), action, nil))
+
+	select {
+	case update := <-updates:
+		assert.Equal(t, common.ActionPhase_ACTION_PHASE_FAILED, update.Phase)
+	case <-time.After(time.Second):
+		t.Fatal("no update delivered for a failed trace")
+	}
+}
