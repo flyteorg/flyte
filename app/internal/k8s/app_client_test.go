@@ -128,6 +128,27 @@ func TestDeploy_Create(t *testing.T) {
 	assert.Equal(t, "proj/dev/myapp", ksvc.Annotations[annotationAppID])
 }
 
+func TestDeploy_InvalidResourceQuantityReturnsError(t *testing.T) {
+	c := testClient(t)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.GetContainer().Resources = &flytecoreapp.Resources{
+		Requests: []*flytecoreapp.Resources_ResourceEntry{
+			{Name: flytecoreapp.Resources_MEMORY, Value: "1GB"},
+		},
+	}
+
+	var err error
+	require.NotPanics(t, func() { err = c.Deploy(context.Background(), app) })
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrInvalidAppSpec)
+	assert.Contains(t, err.Error(), "1GB")
+
+	ksvc := &servingv1.Service{}
+	err = c.k8sClient.Get(context.Background(),
+		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc)
+	assert.True(t, k8serrors.IsNotFound(err))
+}
+
 func TestDeploy_InjectsInternalAppEndpointPattern(t *testing.T) {
 	c := testClient(t)
 	c.cfg.NamespacedNameSuffixTemplate = "{{ project }}-{{ domain }}"

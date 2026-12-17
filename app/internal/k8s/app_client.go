@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -66,6 +67,9 @@ const (
 	// maxKServiceNameLen is the Kubernetes DNS label limit.
 	maxKServiceNameLen = 63
 )
+
+// ErrInvalidAppSpec marks deploy failures caused by an invalid app spec supplied by the caller.
+var ErrInvalidAppSpec = errors.New("invalid app spec")
 
 // AppK8sClientInterface defines the KService lifecycle operations for the App service.
 type AppK8sClientInterface interface {
@@ -760,7 +764,11 @@ func buildPodSpec(spec *flyteapp.Spec) (corev1.PodSpec, error) {
 				Name:          p.GetName(),
 			})
 		}
-		container.Resources = buildResourceRequirements(c.GetResources())
+		resources, err := buildResourceRequirements(c.GetResources())
+		if err != nil {
+			return corev1.PodSpec{}, err
+		}
+		container.Resources = resources
 		return corev1.PodSpec{
 			Containers:         []corev1.Container{container},
 			EnableServiceLinks: boolPtr(false),
@@ -795,16 +803,20 @@ func primaryContainerName(spec *flyteapp.Spec, podSpec corev1.PodSpec) string {
 }
 
 // buildResourceRequirements maps flyteidl2 Resources to corev1.ResourceRequirements.
-func buildResourceRequirements(res *flytecore.Resources) corev1.ResourceRequirements {
+func buildResourceRequirements(res *flytecore.Resources) (corev1.ResourceRequirements, error) {
 	if res == nil {
-		return corev1.ResourceRequirements{}
+		return corev1.ResourceRequirements{}, nil
 	}
 	reqs := corev1.ResourceRequirements{}
 	if len(res.GetRequests()) > 0 {
 		reqs.Requests = make(corev1.ResourceList)
 		for _, e := range res.GetRequests() {
 			if name, ok := protoResourceName(e.GetName()); ok {
-				reqs.Requests[name] = k8sresource.MustParse(e.GetValue())
+				q, err := parseResourceQuantity(name, e.GetValue())
+				if err != nil {
+					return corev1.ResourceRequirements{}, err
+				}
+				reqs.Requests[name] = q
 			}
 		}
 	}
@@ -812,11 +824,23 @@ func buildResourceRequirements(res *flytecore.Resources) corev1.ResourceRequirem
 		reqs.Limits = make(corev1.ResourceList)
 		for _, e := range res.GetLimits() {
 			if name, ok := protoResourceName(e.GetName()); ok {
-				reqs.Limits[name] = k8sresource.MustParse(e.GetValue())
+				q, err := parseResourceQuantity(name, e.GetValue())
+				if err != nil {
+					return corev1.ResourceRequirements{}, err
+				}
+				reqs.Limits[name] = q
 			}
 		}
 	}
-	return reqs
+	return reqs, nil
+}
+
+func parseResourceQuantity(name corev1.ResourceName, value string) (k8sresource.Quantity, error) {
+	q, err := k8sresource.ParseQuantity(value)
+	if err != nil {
+		return k8sresource.Quantity{}, fmt.Errorf("%w: invalid %s quantity %q: %v", ErrInvalidAppSpec, name, value, err)
+	}
+	return q, nil
 }
 
 // protoResourceName maps a flyteidl2 ResourceName to the equivalent corev1.ResourceName.

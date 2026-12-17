@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	appk8s "github.com/flyteorg/flyte/v2/app/internal/k8s"
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app/appconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
@@ -363,6 +364,7 @@ func TestDeployErrorCode_K8sRejections(t *testing.T) {
 		"invalid object": {k8serrors.NewInvalid(gk, "a_b", field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), "a_b", "bad")}), connect.CodeInvalidArgument},
 		"webhook denial": {k8serrors.NewBadRequest(`admission webhook "x" denied the request`), connect.CodeInvalidArgument},
 		"webhook down":   {k8serrors.NewInternalError(fmt.Errorf("failed calling webhook")), connect.CodeInternal},
+		"invalid spec":   {fmt.Errorf("%w: bad memory quantity", appk8s.ErrInvalidAppSpec), connect.CodeInvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, deployErrorCode(fmt.Errorf("failed to create KService: %w", tc.err)))
