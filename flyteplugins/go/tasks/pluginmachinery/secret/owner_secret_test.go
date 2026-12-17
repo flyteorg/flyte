@@ -3,6 +3,7 @@ package secret
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -19,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
+	secretUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -27,6 +29,7 @@ const (
 	testAPIKeyName     = "API_KEY"
 	testOtherKeyName   = "OTHER_KEY"
 	testCertFileName   = "CERT_FILE"
+	testAppsV1         = "apps/v1"
 )
 
 func newTestFakeClient(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) client.Client {
@@ -71,7 +74,7 @@ func TestEmbeddedSecretManagerInjector_OwnerScopedSecret(t *testing.T) {
 	isController := true
 	rsUID := types.UID("B8280A37-095A-4FA7-997B-75FE179E2DBC")
 	rsOwner := metav1.OwnerReference{
-		APIVersion: "apps/v1",
+		APIVersion: testAppsV1,
 		Kind:       "ReplicaSet",
 		Name:       "gateway-rs-1",
 		UID:        rsUID,
@@ -192,7 +195,7 @@ func TestEmbeddedSecretManagerInjector_OwnerScopedSecret(t *testing.T) {
 							Name:      expectedSecretName,
 							Namespace: testOwnerNamespace,
 							OwnerReferences: []metav1.OwnerReference{{
-								APIVersion: "apps/v1",
+								APIVersion: testAppsV1,
 								Kind:       "ReplicaSet",
 								Name:       "gateway-rs-1",
 								UID:        rsUID,
@@ -379,5 +382,160 @@ func TestEmbeddedSecretManagerInjector_OwnerScopedSecret(t *testing.T) {
 		secretList := &corev1.SecretList{}
 		require.NoError(t, fakeClient.List(ctx, secretList, client.InNamespace(testOwnerNamespace)))
 		assert.Empty(t, secretList.Items)
+	})
+
+	t.Run("Mutate batches all secrets into a single Create and coalesces concurrent replicas", func(t *testing.T) {
+		ctx := t.Context()
+		var getCalls, createCalls, updateCalls atomic.Int32
+		started := make(chan struct{})
+		gate := make(chan struct{})
+		var closeOnce sync.Once
+		fakeClient := newTestFakeClient(t, interceptor.Funcs{
+			Get: func(
+				ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption,
+			) error {
+				getCalls.Add(1)
+				return c.Get(ctx, key, obj, opts...)
+			},
+			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if createCalls.Add(1) == 1 {
+					close(started)
+					<-gate
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				updateCalls.Add(1)
+				return c.Update(ctx, obj, opts...)
+			},
+		})
+		injector := NewEmbeddedSecretManagerInjector(
+			config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeAWS},
+			[]SecretFetcher{fetcher},
+			fakeClient,
+			testReferenceNamespace,
+			newAlwaysMissCache(t),
+			parentCfg,
+		)
+		mutator := NewSecretsMutatorFromInjectors(
+			[]config.SecretManagerType{config.SecretManagerTypeEmbedded},
+			map[config.SecretManagerType]SecretsInjector{config.SecretManagerTypeEmbedded: injector},
+		)
+
+		annotations, err := secretUtils.MarshalSecretsToMapStrings([]*core.Secret{
+			apiEnvSecret,
+			{Key: testOtherKeyName, MountRequirement: core.Secret_ENV_VAR},
+			{Key: testCertFileName, MountRequirement: core.Secret_FILE},
+		})
+		require.NoError(t, err)
+
+		const replicas = 20
+		var wg sync.WaitGroup
+		wg.Add(replicas)
+		for range replicas {
+			go func() {
+				defer wg.Done()
+				pod := newOwnedTestPod(rsOwner)
+				pod.Annotations = annotations
+				mutated, changed, resp := mutator.Mutate(ctx, pod)
+				assert.Nil(t, resp)
+				assert.True(t, changed)
+				assert.Empty(t, mutated.Spec.InitContainers)
+			}()
+		}
+		<-started
+		closeOnce.Do(func() { close(gate) })
+		wg.Wait()
+
+		assert.Equal(t, int32(1), createCalls.Load())
+		assert.Equal(t, int32(0), getCalls.Load())
+		assert.Equal(t, int32(0), updateCalls.Load())
+
+		stored := &corev1.Secret{}
+		require.NoError(t, fakeClient.Get(ctx, secretKey, stored))
+		assert.Len(t, stored.Data, 3)
+	})
+
+	t.Run("Mutate writes no Secret when a later secret fails to resolve", func(t *testing.T) {
+		ctx := t.Context()
+		fakeClient := newTestFakeClient(t, interceptor.Funcs{})
+		injector := NewEmbeddedSecretManagerInjector(
+			config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeAWS},
+			[]SecretFetcher{fetcher},
+			fakeClient,
+			testReferenceNamespace,
+			newAlwaysMissCache(t),
+			parentCfg,
+		)
+		mutator := NewSecretsMutatorFromInjectors(
+			[]config.SecretManagerType{config.SecretManagerTypeEmbedded},
+			map[config.SecretManagerType]SecretsInjector{config.SecretManagerTypeEmbedded: injector},
+		)
+		annotations, err := secretUtils.MarshalSecretsToMapStrings([]*core.Secret{
+			apiEnvSecret,
+			{Key: "DOES_NOT_EXIST", MountRequirement: core.Secret_ENV_VAR},
+		})
+		require.NoError(t, err)
+
+		pod := newOwnedTestPod(rsOwner)
+		pod.Annotations = annotations
+		_, changed, resp := mutator.Mutate(ctx, pod)
+		assert.NotNil(t, resp)
+		assert.False(t, changed)
+
+		secretList := &corev1.SecretList{}
+		require.NoError(t, fakeClient.List(ctx, secretList, client.InNamespace(testOwnerNamespace)))
+		assert.Empty(t, secretList.Items)
+	})
+
+	t.Run("scopes strictly to long-lived apps/v1 owners and skips ephemeral workloads", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			owner       metav1.OwnerReference
+			wantCreated bool
+		}{
+			{"StatefulSet", metav1.OwnerReference{APIVersion: testAppsV1, Kind: "StatefulSet", Name: "s", UID: "u-sts"}, true},
+			{"DaemonSet", metav1.OwnerReference{APIVersion: testAppsV1, Kind: "DaemonSet", Name: "d", UID: "u-ds"}, true},
+			{"Spark executor Pod", metav1.OwnerReference{APIVersion: "v1", Kind: "Pod", Name: "driver", UID: "u-pod"}, false},
+			{
+				"SparkApplication",
+				metav1.OwnerReference{
+					APIVersion: "sparkoperator.k8s.io/v1beta2", Kind: "SparkApplication", Name: "sp", UID: "u-sp",
+				},
+				false,
+			},
+			{"RayCluster", metav1.OwnerReference{APIVersion: "ray.io/v1", Kind: "RayCluster", Name: "rc", UID: "u-rc"}, false},
+			{"Job", metav1.OwnerReference{APIVersion: "batch/v1", Kind: "Job", Name: "j", UID: "u-job"}, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				ctx := t.Context()
+				fakeClient := newTestFakeClient(t, interceptor.Funcs{})
+				injector := NewEmbeddedSecretManagerInjector(
+					config.EmbeddedSecretManagerConfig{
+						Type:              config.EmbeddedSecretManagerTypeAWS,
+						EnvVarsFromValues: true,
+					},
+					[]SecretFetcher{fetcher},
+					fakeClient,
+					testReferenceNamespace,
+					newAlwaysMissCache(t),
+					parentCfg,
+				)
+				owner := tc.owner
+				owner.Controller = &isController
+				pod := newOwnedTestPod(owner)
+				_, injected, err := injector.Inject(ctx, apiEnvSecret, pod)
+				require.NoError(t, err)
+				require.True(t, injected)
+
+				secretList := &corev1.SecretList{}
+				require.NoError(t, fakeClient.List(ctx, secretList, client.InNamespace(testOwnerNamespace)))
+				if tc.wantCreated {
+					assert.Len(t, secretList.Items, 1)
+				} else {
+					assert.Empty(t, secretList.Items)
+				}
+			})
+		}
 	})
 }

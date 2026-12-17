@@ -3,15 +3,19 @@ package secret
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	goCache "github.com/eko/gocache/lib/v4/cache"
 	slices2 "golang.org/x/exp/slices"
+	"golang.org/x/sync/singleflight"
 	corev1 "k8s.io/api/core/v1"
 	k8sError "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,6 +73,8 @@ const (
 	ownerSecretManagedByLabel    = "app.kubernetes.io/managed-by"
 	ownerSecretManagedByValue    = "flyte-pod-webhook"
 	ownerSecretUpsertMaxAttempts = 5
+	ownerSecretCacheTTL          = 5 * time.Minute
+	ownerSecretCacheMaxOwners    = 4096
 )
 
 type dryRunContextKey struct{}
@@ -82,6 +88,33 @@ func WithDryRun(ctx context.Context) context.Context {
 func isDryRun(ctx context.Context) bool {
 	dryRun, _ := ctx.Value(dryRunContextKey{}).(bool)
 	return dryRun
+}
+
+type ownerSecretBatchContextKey struct{}
+
+type ownerSecretBatch struct {
+	injector  *EmbeddedSecretManagerInjector
+	namespace string
+	owner     *metav1.OwnerReference
+	entries   map[string][]byte
+}
+
+func withOwnerSecretBatch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownerSecretBatchContextKey{}, &ownerSecretBatch{})
+}
+
+func flushOwnerSecretBatch(ctx context.Context) error {
+	batch, _ := ctx.Value(ownerSecretBatchContextKey{}).(*ownerSecretBatch)
+	if batch == nil || batch.injector == nil || len(batch.entries) == 0 {
+		return nil
+	}
+	_, err := batch.injector.upsertOwnerSecrets(ctx, batch.namespace, batch.owner, batch.entries)
+	return err
+}
+
+type ownerSecretCacheEntry struct {
+	digests   map[string][32]byte
+	expiresAt time.Time
 }
 
 // AWSSecretManagerInjector allows injecting of secrets from AWS Secret Manager as environment variable. It uses AWS-provided SideCar
@@ -98,6 +131,9 @@ type EmbeddedSecretManagerInjector struct {
 	referenceNamespace string
 	secretCache        goCache.CacheInterface[SecretValue]
 	parentCfg          *config.Config
+	ownerSecretGroup   singleflight.Group
+	ownerSecretCacheMu sync.Mutex
+	ownerSecretCache   map[string]ownerSecretCacheEntry
 }
 
 func (i *EmbeddedSecretManagerInjector) Type() config.SecretManagerType {
@@ -531,17 +567,31 @@ func hasOwnerUID(refs []metav1.OwnerReference, uid types.UID) bool {
 	return false
 }
 
+func isLongLivedOwner(ref *metav1.OwnerReference) bool {
+	if ref == nil || ref.APIVersion != "apps/v1" {
+		return false
+	}
+	switch ref.Kind {
+	case "ReplicaSet", "StatefulSet", "DaemonSet":
+		return true
+	default:
+		return false
+	}
+}
+
 func (i *EmbeddedSecretManagerInjector) canUseOwnerSecret(pod *corev1.Pod) (*metav1.OwnerReference, bool) {
 	if i.directClient == nil || pod.GetNamespace() == "" {
 		return nil, false
 	}
 	owner := primaryOwnerRef(pod)
-	return owner, owner != nil
+	if !isLongLivedOwner(owner) {
+		return nil, false
+	}
+	return owner, true
 }
 
-// upsertOwnerSecret ensures the owner-scoped Secret in namespace holds value under dataKey.
-// The Secret is owned by owner (non-controller, non-blocking) so Kubernetes garbage-collects it
-// when the owning workload object (for example a ReplicaSet) is deleted.
+// upsertOwnerSecret stages value into the per-admission batch when present in ctx (so a pod with
+// multiple secrets writes once after every secret resolves), or flushes immediately otherwise.
 func (i *EmbeddedSecretManagerInjector) upsertOwnerSecret(
 	ctx context.Context,
 	namespace string,
@@ -553,7 +603,120 @@ func (i *EmbeddedSecretManagerInjector) upsertOwnerSecret(
 	if isDryRun(ctx) {
 		return name, nil
 	}
+	if batch, _ := ctx.Value(ownerSecretBatchContextKey{}).(*ownerSecretBatch); batch != nil {
+		if batch.injector == nil {
+			batch.injector = i
+			batch.namespace = namespace
+			batch.owner = owner
+			batch.entries = make(map[string][]byte)
+		}
+		batch.entries[dataKey] = bytes.Clone(value)
+		return name, nil
+	}
+	return i.upsertOwnerSecrets(ctx, namespace, owner, map[string][]byte{dataKey: value})
+}
 
+func ownerSecretCacheKey(namespace string, uid types.UID) string {
+	return namespace + "\x00" + string(uid)
+}
+
+func computeSecretDigests(entries map[string][]byte) map[string][32]byte {
+	digests := make(map[string][32]byte, len(entries))
+	for k, v := range entries {
+		digests[k] = sha256.Sum256(v)
+	}
+	return digests
+}
+
+func (i *EmbeddedSecretManagerInjector) ownerSecretCached(cacheKey string, want map[string][32]byte) bool {
+	i.ownerSecretCacheMu.Lock()
+	defer i.ownerSecretCacheMu.Unlock()
+	entry, ok := i.ownerSecretCache[cacheKey]
+	if !ok || time.Now().After(entry.expiresAt) {
+		return false
+	}
+	for k, sum := range want {
+		if got, exists := entry.digests[k]; !exists || got != sum {
+			return false
+		}
+	}
+	return true
+}
+
+func (i *EmbeddedSecretManagerInjector) recordOwnerSecret(cacheKey string, digests map[string][32]byte) {
+	i.ownerSecretCacheMu.Lock()
+	defer i.ownerSecretCacheMu.Unlock()
+	if i.ownerSecretCache == nil || len(i.ownerSecretCache) >= ownerSecretCacheMaxOwners {
+		i.ownerSecretCache = make(map[string]ownerSecretCacheEntry)
+	}
+	now := time.Now()
+	entry, ok := i.ownerSecretCache[cacheKey]
+	if !ok || now.After(entry.expiresAt) {
+		entry = ownerSecretCacheEntry{digests: make(map[string][32]byte, len(digests))}
+	}
+	for k, sum := range digests {
+		entry.digests[k] = sum
+	}
+	entry.expiresAt = now.Add(ownerSecretCacheTTL)
+	i.ownerSecretCache[cacheKey] = entry
+}
+
+// upsertOwnerSecrets ensures the owner-scoped Secret in namespace holds every entry. Concurrent
+// admissions for the same owner coalesce via singleflight, and a bounded digest cache skips API
+// server calls once all requested entries are already materialized. The Secret is owned by owner
+// (non-controller, non-blocking) so Kubernetes garbage-collects it when the owner is deleted.
+func (i *EmbeddedSecretManagerInjector) upsertOwnerSecrets(
+	ctx context.Context,
+	namespace string,
+	owner *metav1.OwnerReference,
+	entries map[string][]byte,
+) (string, error) {
+	name := ownerSecretName(owner)
+	if isDryRun(ctx) || len(entries) == 0 {
+		return name, nil
+	}
+
+	cacheKey := ownerSecretCacheKey(namespace, owner.UID)
+	digests := computeSecretDigests(entries)
+	if i.ownerSecretCached(cacheKey, digests) {
+		return name, nil
+	}
+
+	for {
+		ch := i.ownerSecretGroup.DoChan(cacheKey, func() (any, error) {
+			if i.ownerSecretCached(cacheKey, digests) {
+				return name, nil
+			}
+			// Detach cancellation so one aborted admission does not fail sibling waiters.
+			writeCtx := context.WithoutCancel(ctx)
+			if err := i.writeOwnerSecrets(writeCtx, namespace, name, owner, entries); err != nil {
+				return "", err
+			}
+			i.recordOwnerSecret(cacheKey, digests)
+			return name, nil
+		})
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case res := <-ch:
+			if res.Err != nil {
+				return "", res.Err
+			}
+			if i.ownerSecretCached(cacheKey, digests) {
+				return name, nil
+			}
+			// A coalesced call wrote a different subset of keys; retry once to merge ours.
+		}
+	}
+}
+
+func (i *EmbeddedSecretManagerInjector) writeOwnerSecrets(
+	ctx context.Context,
+	namespace string,
+	name string,
+	owner *metav1.OwnerReference,
+	entries map[string][]byte,
+) error {
 	controller := false
 	blockOwnerDeletion := false
 	ownerRef := metav1.OwnerReference{
@@ -565,56 +728,78 @@ func (i *EmbeddedSecretManagerInjector) upsertOwnerSecret(
 		BlockOwnerDeletion: &blockOwnerDeletion,
 	}
 
+	newSecret := func() *corev1.Secret {
+		data := make(map[string][]byte, len(entries))
+		for k, v := range entries {
+			data[k] = bytes.Clone(v)
+		}
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:            name,
+				Namespace:       namespace,
+				Labels:          map[string]string{ownerSecretManagedByLabel: ownerSecretManagedByValue},
+				OwnerReferences: []metav1.OwnerReference{ownerRef},
+			},
+			Type: corev1.SecretTypeOpaque,
+			Data: data,
+		}
+	}
+
+	// Optimistically create so the first pod for an owner issues a single API server call.
+	err := i.directClient.Create(ctx, newSecret())
+	if err == nil {
+		return nil
+	}
+	if !k8sError.IsAlreadyExists(err) {
+		return fmt.Errorf("failed to create owner-scoped secret [%s/%s]: %w", namespace, name, err)
+	}
+
 	key := types.NamespacedName{Name: name, Namespace: namespace}
-	var lastErr error
+	lastErr := err
 	for range ownerSecretUpsertMaxAttempts {
 		existing := &corev1.Secret{}
-		err := i.directClient.Get(ctx, key, existing)
+		err = i.directClient.Get(ctx, key, existing)
 		if k8sError.IsNotFound(err) {
-			newSecret := &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:            name,
-					Namespace:       namespace,
-					Labels:          map[string]string{ownerSecretManagedByLabel: ownerSecretManagedByValue},
-					OwnerReferences: []metav1.OwnerReference{ownerRef},
-				},
-				Type: corev1.SecretTypeOpaque,
-				Data: map[string][]byte{dataKey: bytes.Clone(value)},
-			}
-			err = i.directClient.Create(ctx, newSecret)
+			err = i.directClient.Create(ctx, newSecret())
 			if err == nil {
-				return name, nil
+				return nil
 			}
 			if k8sError.IsAlreadyExists(err) {
 				lastErr = err
 				continue
 			}
-			return "", fmt.Errorf("failed to create owner-scoped secret [%s/%s]: %w", namespace, name, err)
+			return fmt.Errorf("failed to create owner-scoped secret [%s/%s]: %w", namespace, name, err)
 		}
 		if err != nil {
-			return "", fmt.Errorf("failed to get owner-scoped secret [%s/%s]: %w", namespace, name, err)
+			return fmt.Errorf("failed to get owner-scoped secret [%s/%s]: %w", namespace, name, err)
 		}
 		if !hasOwnerUID(existing.OwnerReferences, owner.UID) {
-			return "", fmt.Errorf("secret [%s/%s] exists without expected owner UID [%s]", namespace, name, owner.UID)
+			return fmt.Errorf("secret [%s/%s] exists without expected owner UID [%s]", namespace, name, owner.UID)
 		}
-		if bytes.Equal(existing.Data[dataKey], value) {
-			return name, nil
-		}
+		changed := false
 		if existing.Data == nil {
-			existing.Data = make(map[string][]byte, 1)
+			existing.Data = make(map[string][]byte, len(entries))
 		}
-		existing.Data[dataKey] = bytes.Clone(value)
+		for k, v := range entries {
+			if !bytes.Equal(existing.Data[k], v) {
+				existing.Data[k] = bytes.Clone(v)
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
 		err = i.directClient.Update(ctx, existing)
 		if err == nil {
-			return name, nil
+			return nil
 		}
 		if k8sError.IsConflict(err) {
 			lastErr = err
 			continue
 		}
-		return "", fmt.Errorf("failed to update owner-scoped secret [%s/%s]: %w", namespace, name, err)
+		return fmt.Errorf("failed to update owner-scoped secret [%s/%s]: %w", namespace, name, err)
 	}
-	return "", fmt.Errorf("failed to upsert owner-scoped secret [%s/%s] after %d attempts: %w",
+	return fmt.Errorf("failed to upsert owner-scoped secret [%s/%s] after %d attempts: %w",
 		namespace, name, ownerSecretUpsertMaxAttempts, lastErr)
 }
 
