@@ -3199,6 +3199,58 @@ func TestWatchRuns_RelistsOnResync(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, stream.Msg().GetRuns()[0].GetAction().GetStatus().GetPhase())
 }
 
+// A WatchRuns stream targeted at a task must only carry that task's runs, in both the
+// initial snapshot and the live updates, the same as ListRuns scoped by task_id.
+func TestWatchRuns_TaskIdTarget(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+	client := newRunServiceTestClient(t, svc)
+
+	taskID := &task.TaskIdentifier{Project: "p", Domain: "d", Name: "wf.main", Version: "v1"}
+	run := func(name, taskName, version string) *models.Run {
+		return &models.Run{
+			Project: "p", Domain: "d", RunName: name, Name: "a0",
+			TaskProject: sql.NullString{String: "p", Valid: true},
+			TaskDomain:  sql.NullString{String: "d", Valid: true},
+			TaskName:    sql.NullString{String: taskName, Valid: true},
+			TaskVersion: sql.NullString{String: version, Valid: true},
+		}
+	}
+	actionRepo.On("WatchAllRunUpdates", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			updates := args.Get(1).(chan<- *models.Run)
+			updates <- run("other-task", "wf.other", "v1")
+			updates <- run("other-version", "wf.main", "v2")
+			updates <- run("match", "wf.main", "v1")
+			<-args.Get(0).(context.Context).Done()
+		}).Once()
+	var captured interfaces.ListResourceInput
+	actionRepo.On("ListActions", mock.Anything, mock.MatchedBy(func(input interfaces.ListResourceInput) bool {
+		captured = input
+		return true
+	})).Return([]*models.Run{}, nil).Once()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stream, err := client.WatchRuns(ctx, connect.NewRequest(&workflow.WatchRunsRequest{
+		Target: &workflow.WatchRunsRequest_TaskId{TaskId: taskID},
+	}))
+	require.NoError(t, err)
+
+	require.True(t, stream.Receive())
+	runs := stream.Msg().GetRuns()
+	require.Len(t, runs, 1)
+	assert.Equal(t, "match", runs[0].GetAction().GetId().GetRun().GetName(),
+		"runs of other tasks must not be streamed to a task-targeted watch")
+
+	require.NotNil(t, captured.Filter)
+	expr, err := captured.Filter.QueryExpression("")
+	require.NoError(t, err)
+	assert.Contains(t, expr.Query, "task_name = ?")
+	assert.Contains(t, expr.Query, "task_version = ?")
+	assert.Contains(t, expr.Args, "wf.main")
+	assert.Contains(t, expr.Args, "v1")
+}
+
 func TestWatchActions_RelistsOnResync(t *testing.T) {
 	actionRepo, _, svc := newTestService(t)
 	client := newRunServiceTestClient(t, svc)
