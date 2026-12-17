@@ -2283,13 +2283,36 @@ func validateTaskAction(taskAction *flyteorgv1.TaskAction, registry pluginResolv
 	return p, timeouts, "", nil
 }
 
-// setCondition sets or updates a condition on the TaskAction.
+const (
+	// maxConditionMessageBytes is the maximum size of a condition message. It matches the
+	// maxLength on status.conditions[].message in the TaskAction CRD (the metav1.Condition limit);
+	// the API server rejects status updates carrying a longer message. The API server counts
+	// characters (runes) while this limit is applied in bytes on purpose: a message of at most
+	// this many bytes has at most this many characters, so it is always within the CRD limit.
+	maxConditionMessageBytes = 32768
+
+	// conditionMessageTruncationMarker is appended to condition messages that were shortened.
+	conditionMessageTruncationMarker = "... (truncated)"
+)
+
+// truncateConditionMessage shortens message to at most maxConditionMessageBytes, keeping the
+// start of the message and appending a truncation marker. The result is always valid UTF-8.
+func truncateConditionMessage(message string) string {
+	if len(message) <= maxConditionMessageBytes {
+		return message
+	}
+	return truncateUTF8(message, maxConditionMessageBytes-len(conditionMessageTruncationMarker)) +
+		conditionMessageTruncationMarker
+}
+
+// setCondition sets or updates a condition on the TaskAction. Messages longer than the CRD limit
+// are truncated so the status update is not rejected by the API server.
 func setCondition(taskAction *flyteorgv1.TaskAction, conditionType flyteorgv1.TaskActionConditionType, status metav1.ConditionStatus, reason flyteorgv1.TaskActionConditionReason, message string) {
 	condition := metav1.Condition{
 		Type:    string(conditionType),
 		Status:  status,
 		Reason:  string(reason),
-		Message: message,
+		Message: truncateConditionMessage(message),
 	}
 	meta.SetStatusCondition(&taskAction.Status.Conditions, condition)
 }
