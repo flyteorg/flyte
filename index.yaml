@@ -2,7 +2,7 @@ apiVersion: v1
 entries:
   flyte:
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.871216252Z"
+    created: "2026-12-18T06:15:13.715680435Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -34,7 +34,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.8.tgz
     version: v1.16.8
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.850465573Z"
+    created: "2026-12-18T06:15:13.694093641Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -66,7 +66,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.7.tgz
     version: v1.16.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.829691964Z"
+    created: "2026-12-18T06:15:13.672101671Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -98,7 +98,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.6.tgz
     version: v1.16.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.813744687Z"
+    created: "2026-12-18T06:15:13.656078727Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -130,7 +130,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.5.tgz
     version: v1.16.5
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.798298993Z"
+    created: "2026-12-18T06:15:13.638891664Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -162,7 +162,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.4.tgz
     version: v1.16.4
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.783159032Z"
+    created: "2026-12-18T06:15:13.622890624Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -194,7 +194,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.3.tgz
     version: v1.16.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.766751254Z"
+    created: "2026-12-18T06:15:13.605832422Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -226,7 +226,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.2.tgz
     version: v1.16.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.750526006Z"
+    created: "2026-12-18T06:15:13.589732522Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -258,7 +258,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.1.tgz
     version: v1.16.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.734930925Z"
+    created: "2026-12-18T06:15:13.572235593Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -290,7 +290,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0.tgz
     version: v1.16.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.719886529Z"
+    created: "2026-12-18T06:15:13.556413655Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -322,7 +322,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0-beta.1.tgz
     version: v1.16.0-beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.703587853Z"
+    created: "2026-12-18T06:15:13.540647943Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -354,7 +354,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0-b4.tgz
     version: v1.16.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.688938201Z"
+    created: "2026-12-18T06:15:13.52382414Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -386,7 +386,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0-b3.tgz
     version: v1.16.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.674111512Z"
+    created: "2026-12-18T06:15:13.508299542Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -418,7 +418,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0-b2.tgz
     version: v1.16.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.658217985Z"
+    created: "2026-12-18T06:15:13.49141993Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -450,7 +450,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.16.0--beta.1.tgz
     version: v1.16.0--beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.643536248Z"
+    created: "2026-12-18T06:15:13.476058199Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -482,7 +482,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.15.3.tgz
     version: v1.15.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.628568532Z"
+    created: "2026-12-18T06:15:13.460319136Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -514,7 +514,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.15.2.tgz
     version: v1.15.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.612682854Z"
+    created: "2026-12-18T06:15:13.44366858Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -546,7 +546,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.15.1.tgz
     version: v1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.841950635Z"
+    created: "2026-12-18T06:15:11.613046675Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -578,7 +578,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-1.15.1.tgz
     version: 1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.598341319Z"
+    created: "2026-12-18T06:15:13.428318273Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -610,7 +610,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.15.0.tgz
     version: v1.15.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.582593749Z"
+    created: "2026-12-18T06:15:13.412834115Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -642,7 +642,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.14.1.tgz
     version: v1.14.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.567326741Z"
+    created: "2026-12-18T06:15:13.394229191Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -674,7 +674,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.14.0.tgz
     version: v1.14.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.551544449Z"
+    created: "2026-12-18T06:15:13.378840742Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -706,7 +706,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.3.tgz
     version: v1.13.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.536940182Z"
+    created: "2026-12-18T06:15:13.36377486Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -738,7 +738,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.2.tgz
     version: v1.13.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.521087587Z"
+    created: "2026-12-18T06:15:13.347180115Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -770,7 +770,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.1.tgz
     version: v1.13.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.50631377Z"
+    created: "2026-12-18T06:15:13.331797467Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -802,7 +802,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.1-rc1.tgz
     version: v1.13.1-rc1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.490351232Z"
+    created: "2026-12-18T06:15:13.316587518Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -834,7 +834,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.1-rc0.tgz
     version: v1.13.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.476051263Z"
+    created: "2026-12-18T06:15:13.300019881Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -866,7 +866,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.0.tgz
     version: v1.13.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.462249452Z"
+    created: "2026-12-18T06:15:13.285106077Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -898,7 +898,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.13.0-rc0.tgz
     version: v1.13.0-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.445549818Z"
+    created: "2026-12-18T06:15:13.270185694Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -930,7 +930,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.12.1-rc0.tgz
     version: v1.12.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.427912958Z"
+    created: "2026-12-18T06:15:13.254563955Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -962,7 +962,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.12.0.tgz
     version: v1.12.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.41347572Z"
+    created: "2026-12-18T06:15:13.239556654Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -994,7 +994,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.12.0-b0.tgz
     version: v1.12.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.397659996Z"
+    created: "2026-12-18T06:15:13.224658656Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1026,7 +1026,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.11.1-b1.tgz
     version: v1.11.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.383156194Z"
+    created: "2026-12-18T06:15:13.208611013Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1058,7 +1058,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.11.1-b0.tgz
     version: v1.11.1-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.365201056Z"
+    created: "2026-12-18T06:15:13.193661508Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1090,7 +1090,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.11.0.tgz
     version: v1.11.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.351002841Z"
+    created: "2026-12-18T06:15:13.17728835Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1122,7 +1122,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.11.0-b1.tgz
     version: v1.11.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.334093175Z"
+    created: "2026-12-18T06:15:13.161355394Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1154,7 +1154,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.11.0-b0.tgz
     version: v1.11.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.319468178Z"
+    created: "2026-12-18T06:15:13.146038985Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1186,7 +1186,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7.tgz
     version: v1.10.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.303103528Z"
+    created: "2026-12-18T06:15:13.13106289Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1218,7 +1218,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7-b4.tgz
     version: v1.10.7-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.288104347Z"
+    created: "2026-12-18T06:15:13.116350431Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1250,7 +1250,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7-b3.tgz
     version: v1.10.7-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.274028968Z"
+    created: "2026-12-18T06:15:13.100861849Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1282,7 +1282,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7-b2.tgz
     version: v1.10.7-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.259375527Z"
+    created: "2026-12-18T06:15:13.086400275Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1314,7 +1314,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7-b1.tgz
     version: v1.10.7-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.245337033Z"
+    created: "2026-12-18T06:15:13.071564624Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1346,7 +1346,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.7-b0.tgz
     version: v1.10.7-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.231113796Z"
+    created: "2026-12-18T06:15:13.055892076Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1378,7 +1378,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.6.tgz
     version: v1.10.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.217270087Z"
+    created: "2026-12-18T06:15:13.041117445Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1410,7 +1410,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.6-b0.tgz
     version: v1.10.6-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.203253435Z"
+    created: "2026-12-18T06:15:13.026115003Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1442,7 +1442,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.0.tgz
     version: v1.10.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.188598069Z"
+    created: "2026-12-18T06:15:13.010049035Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1474,7 +1474,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.10.0-b0.tgz
     version: v1.10.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.319490758Z"
+    created: "2026-12-18T06:15:14.1877449Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1506,7 +1506,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.9.1.tgz
     version: v1.9.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.305475819Z"
+    created: "2026-12-18T06:15:14.173422564Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1538,7 +1538,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.9.0.tgz
     version: v1.9.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.290505365Z"
+    created: "2026-12-18T06:15:14.157262396Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1570,7 +1570,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.8.1.tgz
     version: v1.8.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.276758818Z"
+    created: "2026-12-18T06:15:14.142536669Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1602,7 +1602,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.8.0.tgz
     version: v1.8.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.262115428Z"
+    created: "2026-12-18T06:15:14.127426224Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1634,7 +1634,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.7.0.tgz
     version: v1.7.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.248388985Z"
+    created: "2026-12-18T06:15:14.111119205Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1666,7 +1666,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.6.2.tgz
     version: v1.6.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.235112108Z"
+    created: "2026-12-18T06:15:14.096746184Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1698,7 +1698,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.6.1.tgz
     version: v1.6.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.220095748Z"
+    created: "2026-12-18T06:15:14.082397841Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1730,7 +1730,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.6.0.tgz
     version: v1.6.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.206585883Z"
+    created: "2026-12-18T06:15:14.067835087Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1762,7 +1762,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.6.0-b1.tgz
     version: v1.6.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.192716877Z"
+    created: "2026-12-18T06:15:14.05233385Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1794,7 +1794,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.5.1.tgz
     version: v1.5.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.179044275Z"
+    created: "2026-12-18T06:15:14.038018624Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1826,7 +1826,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.5.0.tgz
     version: v1.5.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.164260871Z"
+    created: "2026-12-18T06:15:14.023863524Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1858,7 +1858,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.5.0-a0.tgz
     version: v1.5.0-a0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.150645712Z"
+    created: "2026-12-18T06:15:14.008441396Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1890,7 +1890,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.4.3.tgz
     version: v1.4.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.137260199Z"
+    created: "2026-12-18T06:15:13.994214203Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1922,7 +1922,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.4.2.tgz
     version: v1.4.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.123714016Z"
+    created: "2026-12-18T06:15:13.980391078Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1954,7 +1954,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.4.1.tgz
     version: v1.4.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.11011786Z"
+    created: "2026-12-18T06:15:13.9663712Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -1986,7 +1986,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.4.0.tgz
     version: v1.4.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.095441062Z"
+    created: "2026-12-18T06:15:13.951020206Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2018,7 +2018,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.4.0-b0.tgz
     version: v1.4.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.081881013Z"
+    created: "2026-12-18T06:15:13.936542729Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2050,7 +2050,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0.tgz
     version: v1.3.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.067310917Z"
+    created: "2026-12-18T06:15:13.922340039Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2077,7 +2077,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b9.tgz
     version: v1.3.0-b9
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.055420899Z"
+    created: "2026-12-18T06:15:13.909241634Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2104,7 +2104,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b8.tgz
     version: v1.3.0-b8
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.043322293Z"
+    created: "2026-12-18T06:15:13.896328438Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2131,7 +2131,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b7.tgz
     version: v1.3.0-b7
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.031394823Z"
+    created: "2026-12-18T06:15:13.883652635Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2158,7 +2158,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b6.tgz
     version: v1.3.0-b6
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.019005793Z"
+    created: "2026-12-18T06:15:13.870961229Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2185,7 +2185,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b5.tgz
     version: v1.3.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.005848098Z"
+    created: "2026-12-18T06:15:13.858115038Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2212,7 +2212,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b4.tgz
     version: v1.3.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.993689609Z"
+    created: "2026-12-18T06:15:13.845070645Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2239,7 +2239,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b3.tgz
     version: v1.3.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.981204776Z"
+    created: "2026-12-18T06:15:13.832014277Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2266,7 +2266,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b2.tgz
     version: v1.3.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.968998369Z"
+    created: "2026-12-18T06:15:13.818927607Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2293,7 +2293,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.3.0-b1.tgz
     version: v1.3.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.956614877Z"
+    created: "2026-12-18T06:15:13.804953865Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2320,7 +2320,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.1.tgz
     version: v1.2.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.94444183Z"
+    created: "2026-12-18T06:15:13.791745072Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2347,7 +2347,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.1-b1.tgz
     version: v1.2.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.932124463Z"
+    created: "2026-12-18T06:15:13.778932335Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2374,7 +2374,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.0.tgz
     version: v1.2.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.919592197Z"
+    created: "2026-12-18T06:15:13.766515536Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2401,7 +2401,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.0-b5.tgz
     version: v1.2.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.907366279Z"
+    created: "2026-12-18T06:15:13.753967855Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2428,7 +2428,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.0-b3.tgz
     version: v1.2.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.89526549Z"
+    created: "2026-12-18T06:15:13.741431398Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2455,7 +2455,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.0-b2.tgz
     version: v1.2.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.882531686Z"
+    created: "2026-12-18T06:15:13.728567886Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2482,7 +2482,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-v1.2.0-b1.tgz
     version: v1.2.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.174581054Z"
+    created: "2026-12-18T06:15:12.99517006Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -2510,7 +2510,21 @@ entries:
     version: v1.1.0
   flyte-binary:
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.031046159Z"
+    created: "2026-12-18T06:15:11.807591462Z"
+    dependencies:
+    - condition: flyteconnector.enabled
+      name: flyteconnector
+      repository: file://../flyteconnector
+      version: v2.0.60
+    description: Chart for basic single Flyte executable deployment
+    digest: f7fd1033058d4295651e682c953ef4a0626158cc653c63f03c4d471f5e130e36
+    name: flyte-binary
+    type: application
+    urls:
+    - https://flyteorg.github.io/flyte/flyte-binary-v2.0.60.tgz
+    version: v2.0.60
+  - apiVersion: v2
+    created: "2026-12-18T06:15:11.805503033Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2524,7 +2538,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.59.tgz
     version: v2.0.59
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.029006237Z"
+    created: "2026-12-18T06:15:11.803361676Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2538,7 +2552,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.58.tgz
     version: v2.0.58
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.026110342Z"
+    created: "2026-12-18T06:15:11.800244895Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2552,7 +2566,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.57.tgz
     version: v2.0.57
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.024229718Z"
+    created: "2026-12-18T06:15:11.798325568Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2566,7 +2580,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.56.tgz
     version: v2.0.56
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.022360996Z"
+    created: "2026-12-18T06:15:11.796370136Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2580,7 +2594,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.55.tgz
     version: v2.0.55
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.020467577Z"
+    created: "2026-12-18T06:15:11.794373Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2594,7 +2608,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.54.tgz
     version: v2.0.54
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.018527142Z"
+    created: "2026-12-18T06:15:11.791674223Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2608,7 +2622,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.53.tgz
     version: v2.0.53
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.015704589Z"
+    created: "2026-12-18T06:15:11.789613638Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2622,7 +2636,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.52.tgz
     version: v2.0.52
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.013823083Z"
+    created: "2026-12-18T06:15:11.787532545Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2636,7 +2650,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.51.tgz
     version: v2.0.51
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.011979027Z"
+    created: "2026-12-18T06:15:11.785563256Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2650,7 +2664,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.50.tgz
     version: v2.0.50
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.010116577Z"
+    created: "2026-12-18T06:15:11.783657285Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2664,7 +2678,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.49.tgz
     version: v2.0.49
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.007747249Z"
+    created: "2026-12-18T06:15:11.780773494Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2678,7 +2692,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.48.tgz
     version: v2.0.48
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.00554984Z"
+    created: "2026-12-18T06:15:11.778862499Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2692,7 +2706,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.47.tgz
     version: v2.0.47
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.003038046Z"
+    created: "2026-12-18T06:15:11.776940102Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2706,7 +2720,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.46.tgz
     version: v2.0.46
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.000618667Z"
+    created: "2026-12-18T06:15:11.775037475Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2720,7 +2734,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.45.tgz
     version: v2.0.45
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.998713598Z"
+    created: "2026-12-18T06:15:11.77310705Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2734,7 +2748,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.44.tgz
     version: v2.0.44
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.996038985Z"
+    created: "2026-12-18T06:15:11.770540031Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2748,7 +2762,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.42.tgz
     version: v2.0.42
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.994185471Z"
+    created: "2026-12-18T06:15:11.768495854Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2762,7 +2776,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.41.tgz
     version: v2.0.41
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.992335172Z"
+    created: "2026-12-18T06:15:11.766541471Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2776,7 +2790,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.40.tgz
     version: v2.0.40
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.990513165Z"
+    created: "2026-12-18T06:15:11.764628369Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2790,7 +2804,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.39.tgz
     version: v2.0.39
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.988655622Z"
+    created: "2026-12-18T06:15:11.762742407Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2804,7 +2818,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.38.tgz
     version: v2.0.38
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.986011921Z"
+    created: "2026-12-18T06:15:11.759834509Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2818,7 +2832,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.37.tgz
     version: v2.0.37
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.984242419Z"
+    created: "2026-12-18T06:15:11.757988125Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2832,7 +2846,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.36.tgz
     version: v2.0.36
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.982538726Z"
+    created: "2026-12-18T06:15:11.756192834Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2846,7 +2860,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.35.tgz
     version: v2.0.35
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.980775585Z"
+    created: "2026-12-18T06:15:11.754410085Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2860,7 +2874,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.34.tgz
     version: v2.0.34
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.978975948Z"
+    created: "2026-12-18T06:15:11.752596415Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2874,7 +2888,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.33.tgz
     version: v2.0.33
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.976206443Z"
+    created: "2026-12-18T06:15:11.749762129Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2888,7 +2902,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.32.tgz
     version: v2.0.32
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.974438093Z"
+    created: "2026-12-18T06:15:11.747954277Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2902,7 +2916,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.31.tgz
     version: v2.0.31
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.972650007Z"
+    created: "2026-12-18T06:15:11.746114752Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2916,7 +2930,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.30.tgz
     version: v2.0.30
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.970920858Z"
+    created: "2026-12-18T06:15:11.74432447Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2930,7 +2944,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.29.tgz
     version: v2.0.29
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.969182573Z"
+    created: "2026-12-18T06:15:11.742534482Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2944,7 +2958,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.28.tgz
     version: v2.0.28
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.966711507Z"
+    created: "2026-12-18T06:15:11.739705413Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -2958,7 +2972,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.27.tgz
     version: v2.0.27
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.9648177Z"
+    created: "2026-12-18T06:15:11.737956225Z"
     description: Chart for basic single Flyte executable deployment
     digest: 4e7723bd9b1799c88c6e3e91f6773a7e88c65a9e059f67c1e80c77d408e8db73
     name: flyte-binary
@@ -2967,7 +2981,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.26.tgz
     version: v2.0.26
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.963548085Z"
+    created: "2026-12-18T06:15:11.73666422Z"
     description: Chart for basic single Flyte executable deployment
     digest: 15cf029b1ca20798fa83b29d96c612c730066905ee3afbf2ce0114fff48fd105
     name: flyte-binary
@@ -2976,7 +2990,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.25.tgz
     version: v2.0.25
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.962251451Z"
+    created: "2026-12-18T06:15:11.73530135Z"
     description: Chart for basic single Flyte executable deployment
     digest: 324e17a832f96915b19606dd0e1c59f1e87777bcceb3bcab2f4fd362d6d4b53b
     name: flyte-binary
@@ -2985,7 +2999,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.24.tgz
     version: v2.0.24
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.960975145Z"
+    created: "2026-12-18T06:15:11.73396641Z"
     description: Chart for basic single Flyte executable deployment
     digest: b0c28776302aa4e34ea8a4c94872f23c44eb9d75b0500dbc4698aebb0c09deed
     name: flyte-binary
@@ -2994,7 +3008,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.23.tgz
     version: v2.0.23
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.959564303Z"
+    created: "2026-12-18T06:15:11.732502475Z"
     description: Chart for basic single Flyte executable deployment
     digest: 29fa09c31d120a9d975360c9df95c5a87007dc5c29d2004269a5d60a645e4ba4
     name: flyte-binary
@@ -3003,7 +3017,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.22.tgz
     version: v2.0.22
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.957215539Z"
+    created: "2026-12-18T06:15:11.729934041Z"
     description: Chart for basic single Flyte executable deployment
     digest: 18d2ff350f39ac575e3fc53e459294ab2e9583f586e0356550d9af8d524e24a4
     name: flyte-binary
@@ -3012,7 +3026,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-binary-v2.0.21.tgz
     version: v2.0.21
   - apiVersion: v2
-    created: "2026-12-08T21:09:40.955863865Z"
+    created: "2026-12-18T06:15:11.72854945Z"
     description: Chart for basic single Flyte executable deployment
     digest: 644255b4802731dcb36da790798b61169a953c8a200119f54dfc898621fe0f8f
     name: flyte-binary
@@ -3022,7 +3036,7 @@ entries:
     version: v2.0.20
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.928941921Z"
+    created: "2026-12-18T06:15:11.701608345Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3038,7 +3052,7 @@ entries:
     version: v1.16.8
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.927210398Z"
+    created: "2026-12-18T06:15:11.69982545Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3054,7 +3068,7 @@ entries:
     version: v1.16.7
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.92544865Z"
+    created: "2026-12-18T06:15:11.697976983Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3070,7 +3084,7 @@ entries:
     version: v1.16.6
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.923444251Z"
+    created: "2026-12-18T06:15:11.69618717Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3086,7 +3100,7 @@ entries:
     version: v1.16.5
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.920594999Z"
+    created: "2026-12-18T06:15:11.69352371Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3102,7 +3116,7 @@ entries:
     version: v1.16.4
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.918801012Z"
+    created: "2026-12-18T06:15:11.69178841Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3118,7 +3132,7 @@ entries:
     version: v1.16.3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.917109982Z"
+    created: "2026-12-18T06:15:11.690034673Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3134,7 +3148,7 @@ entries:
     version: v1.16.2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.915328108Z"
+    created: "2026-12-18T06:15:11.688267903Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3150,7 +3164,7 @@ entries:
     version: v1.16.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.91355561Z"
+    created: "2026-12-18T06:15:11.68655208Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3166,7 +3180,7 @@ entries:
     version: v1.16.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.910981009Z"
+    created: "2026-12-18T06:15:11.683915231Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3182,7 +3196,7 @@ entries:
     version: v1.16.0-beta.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.909275873Z"
+    created: "2026-12-18T06:15:11.682155255Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3198,7 +3212,7 @@ entries:
     version: v1.16.0-b4
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.907561081Z"
+    created: "2026-12-18T06:15:11.680437022Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3214,7 +3228,7 @@ entries:
     version: v1.16.0-b3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.905888905Z"
+    created: "2026-12-18T06:15:11.678714899Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3230,7 +3244,7 @@ entries:
     version: v1.16.0-b2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.904182427Z"
+    created: "2026-12-18T06:15:11.676915657Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -3246,7 +3260,7 @@ entries:
     version: v1.16.0--beta.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.901613562Z"
+    created: "2026-12-18T06:15:11.67427208Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3262,7 +3276,7 @@ entries:
     version: v1.15.3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.899927992Z"
+    created: "2026-12-18T06:15:11.672543649Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3278,23 +3292,7 @@ entries:
     version: v1.15.2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.84465795Z"
-    dependencies:
-    - alias: flyteagent
-      condition: flyteagent.enabled
-      name: flyteagent
-      repository: file://../flyteagent
-      version: 1.15.1
-    description: Chart for basic single Flyte executable deployment
-    digest: c22e5db266c0739c53365e8fb42f37f1ff2baa8955a0ea9687596581c8a6fefe
-    name: flyte-binary
-    type: application
-    urls:
-    - https://flyteorg.github.io/flyte/flyte-binary-1.15.1.tgz
-    version: 1.15.1
-  - apiVersion: v2
-    appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.898229599Z"
+    created: "2026-12-18T06:15:11.670821069Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3310,7 +3308,23 @@ entries:
     version: v1.15.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.896574524Z"
+    created: "2026-12-18T06:15:11.616032728Z"
+    dependencies:
+    - alias: flyteagent
+      condition: flyteagent.enabled
+      name: flyteagent
+      repository: file://../flyteagent
+      version: 1.15.1
+    description: Chart for basic single Flyte executable deployment
+    digest: c22e5db266c0739c53365e8fb42f37f1ff2baa8955a0ea9687596581c8a6fefe
+    name: flyte-binary
+    type: application
+    urls:
+    - https://flyteorg.github.io/flyte/flyte-binary-1.15.1.tgz
+    version: 1.15.1
+  - apiVersion: v2
+    appVersion: 1.16.0
+    created: "2026-12-18T06:15:11.669114595Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3326,7 +3340,7 @@ entries:
     version: v1.15.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.894854993Z"
+    created: "2026-12-18T06:15:11.667342337Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3342,7 +3356,7 @@ entries:
     version: v1.14.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.892352199Z"
+    created: "2026-12-18T06:15:11.664651853Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3358,7 +3372,7 @@ entries:
     version: v1.14.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.890588017Z"
+    created: "2026-12-18T06:15:11.662850833Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3374,7 +3388,7 @@ entries:
     version: v1.13.3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.88897045Z"
+    created: "2026-12-18T06:15:11.661128134Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3390,7 +3404,7 @@ entries:
     version: v1.13.2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.887328971Z"
+    created: "2026-12-18T06:15:11.659431266Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3406,7 +3420,7 @@ entries:
     version: v1.13.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.88564826Z"
+    created: "2026-12-18T06:15:11.657674154Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3422,7 +3436,7 @@ entries:
     version: v1.13.1-rc1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.883043844Z"
+    created: "2026-12-18T06:15:11.65487373Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3438,7 +3452,7 @@ entries:
     version: v1.13.1-rc0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.881423483Z"
+    created: "2026-12-18T06:15:11.653167593Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3454,7 +3468,7 @@ entries:
     version: v1.13.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.879790789Z"
+    created: "2026-12-18T06:15:11.651464324Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3470,7 +3484,7 @@ entries:
     version: v1.13.0-rc0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.878192087Z"
+    created: "2026-12-18T06:15:11.64980271Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3486,7 +3500,7 @@ entries:
     version: v1.12.1-rc0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.876521484Z"
+    created: "2026-12-18T06:15:11.648100181Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3502,7 +3516,7 @@ entries:
     version: v1.12.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.873929607Z"
+    created: "2026-12-18T06:15:11.64526854Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3518,7 +3532,7 @@ entries:
     version: v1.12.0-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.872290351Z"
+    created: "2026-12-18T06:15:11.64355431Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3534,7 +3548,7 @@ entries:
     version: v1.11.1-b1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.87067561Z"
+    created: "2026-12-18T06:15:11.641868Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3550,7 +3564,7 @@ entries:
     version: v1.11.1-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.869106701Z"
+    created: "2026-12-18T06:15:11.640189769Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3566,7 +3580,7 @@ entries:
     version: v1.11.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.867303598Z"
+    created: "2026-12-18T06:15:11.638523648Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3582,7 +3596,7 @@ entries:
     version: v1.11.0-b1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.864662687Z"
+    created: "2026-12-18T06:15:11.635928451Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3598,7 +3612,7 @@ entries:
     version: v1.11.0-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.862965305Z"
+    created: "2026-12-18T06:15:11.634236098Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3614,7 +3628,7 @@ entries:
     version: v1.10.7
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.861317243Z"
+    created: "2026-12-18T06:15:11.632604273Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3630,7 +3644,7 @@ entries:
     version: v1.10.7-b4
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.859754206Z"
+    created: "2026-12-18T06:15:11.630935439Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3646,7 +3660,7 @@ entries:
     version: v1.10.7-b3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.858163919Z"
+    created: "2026-12-18T06:15:11.629241484Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3662,7 +3676,7 @@ entries:
     version: v1.10.7-b2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.855247102Z"
+    created: "2026-12-18T06:15:11.626686207Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3678,7 +3692,7 @@ entries:
     version: v1.10.7-b1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.853358684Z"
+    created: "2026-12-18T06:15:11.625045301Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3694,7 +3708,7 @@ entries:
     version: v1.10.7-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.851428971Z"
+    created: "2026-12-18T06:15:11.623464301Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3710,7 +3724,7 @@ entries:
     version: v1.10.6
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.849521428Z"
+    created: "2026-12-18T06:15:11.621900979Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3726,7 +3740,7 @@ entries:
     version: v1.10.6-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.847763988Z"
+    created: "2026-12-18T06:15:11.62027007Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3742,7 +3756,7 @@ entries:
     version: v1.10.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.846173531Z"
+    created: "2026-12-18T06:15:11.617798468Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -3758,7 +3772,7 @@ entries:
     version: v1.10.0-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.95461625Z"
+    created: "2026-12-18T06:15:11.727152436Z"
     description: Chart for basic single Flyte executable deployment
     digest: 940b56d767719264fc81acbef842e1d88eb4aaab634055b00bca35671d94ca24
     name: flyte-binary
@@ -3768,7 +3782,7 @@ entries:
     version: v1.9.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.953308556Z"
+    created: "2026-12-18T06:15:11.725804391Z"
     description: Chart for basic single Flyte executable deployment
     digest: 639ceb4fca820a9801a36cf98632be12a4736ba86ec195ebf625856ca45794b1
     name: flyte-binary
@@ -3778,7 +3792,7 @@ entries:
     version: v1.9.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.951884792Z"
+    created: "2026-12-18T06:15:11.724452519Z"
     description: Chart for basic single Flyte executable deployment
     digest: ce431711a4b32e1c53be2f905f6ab57e0be7aabf1a83073117ff1638cc5b2ae5
     name: flyte-binary
@@ -3788,7 +3802,7 @@ entries:
     version: v1.8.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.950504677Z"
+    created: "2026-12-18T06:15:11.723087504Z"
     description: Chart for basic single Flyte executable deployment
     digest: 88b7af95aca316ad8b7df9ccce769310fe20e91c9fc1fe29a7d714420777b46b
     name: flyte-binary
@@ -3798,7 +3812,7 @@ entries:
     version: v1.8.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.948232843Z"
+    created: "2026-12-18T06:15:11.721176701Z"
     description: Chart for basic single Flyte executable deployment
     digest: d69f7b5e3fb0862b2f99168515d6a088c17c83c8119ef2ac1ee06b4e45c0457a
     name: flyte-binary
@@ -3808,7 +3822,7 @@ entries:
     version: v1.7.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.947043604Z"
+    created: "2026-12-18T06:15:11.719850491Z"
     description: Chart for basic single Flyte executable deployment
     digest: 2e5d599277d21f30750b25afa120026cc3b282945f2f91a114c44fb72db3c76a
     name: flyte-binary
@@ -3818,7 +3832,7 @@ entries:
     version: v1.6.2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.945993778Z"
+    created: "2026-12-18T06:15:11.718796403Z"
     description: Chart for basic single Flyte executable deployment
     digest: 49f51da7a244fc404849eea12f5e7d6cb9425ae72b6b3be27ff85da64d0e4871
     name: flyte-binary
@@ -3828,7 +3842,7 @@ entries:
     version: v1.6.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.944950735Z"
+    created: "2026-12-18T06:15:11.717730413Z"
     description: Chart for basic single Flyte executable deployment
     digest: 466c662ff4e06d9d141cce09fdd76cfe279676e41f2609a37efd47b2ce6ee18e
     name: flyte-binary
@@ -3838,7 +3852,7 @@ entries:
     version: v1.6.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.943952233Z"
+    created: "2026-12-18T06:15:11.716694938Z"
     description: Chart for basic single Flyte executable deployment
     digest: c6d937f8334cf756a40f777d6b72bd459f26949221975d40b2fd15bb6ed33ba7
     name: flyte-binary
@@ -3848,7 +3862,7 @@ entries:
     version: v1.6.0-b1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.942951907Z"
+    created: "2026-12-18T06:15:11.715659838Z"
     description: Chart for basic single Flyte executable deployment
     digest: 9e0525567ad7887fb1a19d9c21503d1c639281e3f19afe2e5a35a33d96041ebe
     name: flyte-binary
@@ -3858,7 +3872,7 @@ entries:
     version: v1.5.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.94192908Z"
+    created: "2026-12-18T06:15:11.714667838Z"
     description: Chart for basic single Flyte executable deployment
     digest: 57c8dceeb84d6297855b4deedc08f2f35b5961f8f50f39d6d3b58f8cb56b360e
     name: flyte-binary
@@ -3868,7 +3882,7 @@ entries:
     version: v1.5.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.940681045Z"
+    created: "2026-12-18T06:15:11.713648899Z"
     description: Chart for basic single Flyte executable deployment
     digest: 1964e1d82980c2597a47949f025d19d49e32bceef1e2cb46cf36b13511002072
     name: flyte-binary
@@ -3878,7 +3892,7 @@ entries:
     version: v1.5.0-a0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.938930736Z"
+    created: "2026-12-18T06:15:11.712231949Z"
     description: Chart for basic single Flyte executable deployment
     digest: 2e140f73088c2b742b61e6eebe7b2823730d9550231a37b965fcb5e08615770d
     name: flyte-binary
@@ -3888,7 +3902,7 @@ entries:
     version: v1.4.3
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.937962088Z"
+    created: "2026-12-18T06:15:11.71083122Z"
     description: Chart for basic single Flyte executable deployment
     digest: b980147e2cc5c92afa7923248b274821d14913f768660ea5fab38e25c5271f52
     name: flyte-binary
@@ -3898,7 +3912,7 @@ entries:
     version: v1.4.2
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.937040054Z"
+    created: "2026-12-18T06:15:11.709840082Z"
     description: Chart for basic single Flyte executable deployment
     digest: 6d9828205c65dd1a8a41ee1baf41627e5f51554646eb30ce990fcd71a6c58584
     name: flyte-binary
@@ -3908,7 +3922,7 @@ entries:
     version: v1.4.1
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.936070424Z"
+    created: "2026-12-18T06:15:11.708880275Z"
     description: Chart for basic single Flyte executable deployment
     digest: a0edb5df48ac7020337416bf4b1cf1b1b4a2e131e7c3dacb0a142884ba4a7798
     name: flyte-binary
@@ -3918,7 +3932,7 @@ entries:
     version: v1.4.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.935174407Z"
+    created: "2026-12-18T06:15:11.707920767Z"
     description: Chart for basic single Flyte executable deployment
     digest: 93de3707c8f57127f3b4068c545eca2d0bbdaed827f283a608d70b0150cc9797
     name: flyte-binary
@@ -3928,7 +3942,7 @@ entries:
     version: v1.4.0-b0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.934285293Z"
+    created: "2026-12-18T06:15:11.707008937Z"
     description: Chart for basic single Flyte executable deployment
     digest: 344ae54271d0a23836b3816dfff94e5636063b622fe2f6fa1b646a4ee4fd6556
     name: flyte-binary
@@ -3938,7 +3952,7 @@ entries:
     version: v1.3.0
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.93340742Z"
+    created: "2026-12-18T06:15:11.706161943Z"
     description: Chart for basic single Flyte executable deployment
     digest: 0bb7dfde79936024adb66a83acc2cb95d487586d0f09e457b46b031dad5c553d
     name: flyte-binary
@@ -3948,7 +3962,7 @@ entries:
     version: v1.3.0-b9
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.932523305Z"
+    created: "2026-12-18T06:15:11.705284729Z"
     description: Chart for basic single Flyte executable deployment
     digest: 00c904a7e1559458ac96bb535c5920cf5879c0f52a14cd075de9b80e16b0eb09
     name: flyte-binary
@@ -3958,7 +3972,7 @@ entries:
     version: v1.3.0-b8
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.930673705Z"
+    created: "2026-12-18T06:15:11.704340043Z"
     description: Chart for basic single Flyte executable deployment
     digest: a598b0232eaf3cc15e8a212754fb54cbd82cdccac40977848303eedc2a359d2f
     name: flyte-binary
@@ -3968,7 +3982,7 @@ entries:
     version: v1.3.0-b7
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.929800419Z"
+    created: "2026-12-18T06:15:11.702491008Z"
     description: Chart for basic single Flyte executable deployment
     digest: 927e3efc2f537bffcbebda1596df30eb0536ae84d393f9cd8f5d0d21beb2f8d0
     name: flyte-binary
@@ -3978,7 +3992,7 @@ entries:
     version: v1.3.0-b6
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-08T21:09:40.842944299Z"
+    created: "2026-12-18T06:15:11.614096169Z"
     description: Chart for basic single Flyte executable deployment
     digest: c760c40b5949ee665949b1b944209750f9225d3959e035bf71b36fcc1ad20eec
     name: flyte-binary
@@ -3988,7 +4002,21 @@ entries:
     version: 0.1.0
   flyte-core:
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.371844385Z"
+    created: "2026-12-18T06:15:12.154997212Z"
+    dependencies:
+    - condition: flyteconnector.enabled
+      name: flyteconnector
+      repository: file://../flyteconnector
+      version: v2.0.60
+    description: Distributed Flyte 2 core services
+    digest: 43ab78cc05336d1e6d91f9c485ee6b4d4ea5878a3e5b99fb078845f1806d482f
+    name: flyte-core
+    type: application
+    urls:
+    - https://flyteorg.github.io/flyte/flyte-core-v2.0.60.tgz
+    version: v2.0.60
+  - apiVersion: v2
+    created: "2026-12-18T06:15:12.151344092Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4002,7 +4030,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.59.tgz
     version: v2.0.59
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.367167485Z"
+    created: "2026-12-18T06:15:12.147805551Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4016,7 +4044,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.58.tgz
     version: v2.0.58
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.363640475Z"
+    created: "2026-12-18T06:15:12.143772494Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4030,7 +4058,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.57.tgz
     version: v2.0.57
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.359433917Z"
+    created: "2026-12-18T06:15:12.139371476Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4044,7 +4072,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.56.tgz
     version: v2.0.56
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.355924399Z"
+    created: "2026-12-18T06:15:12.13590058Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4058,7 +4086,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.55.tgz
     version: v2.0.55
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.352314654Z"
+    created: "2026-12-18T06:15:12.131355777Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4072,7 +4100,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.54.tgz
     version: v2.0.54
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.347838496Z"
+    created: "2026-12-18T06:15:12.12792573Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4086,7 +4114,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.53.tgz
     version: v2.0.53
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.344522489Z"
+    created: "2026-12-18T06:15:12.123616553Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4100,7 +4128,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.52.tgz
     version: v2.0.52
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.340060794Z"
+    created: "2026-12-18T06:15:12.120221103Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4114,7 +4142,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.51.tgz
     version: v2.0.51
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.336986428Z"
+    created: "2026-12-18T06:15:12.117084371Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4128,7 +4156,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.50.tgz
     version: v2.0.50
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.333865897Z"
+    created: "2026-12-18T06:15:12.112882475Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4142,7 +4170,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.49.tgz
     version: v2.0.49
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.329251351Z"
+    created: "2026-12-18T06:15:12.109853607Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4156,7 +4184,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.48.tgz
     version: v2.0.48
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.326457631Z"
+    created: "2026-12-18T06:15:12.106041016Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4170,7 +4198,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.47.tgz
     version: v2.0.47
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.323565356Z"
+    created: "2026-12-18T06:15:12.103143562Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4184,7 +4212,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.46.tgz
     version: v2.0.46
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.319638249Z"
+    created: "2026-12-18T06:15:12.10029356Z"
     dependencies:
     - condition: flyteconnector.enabled
       name: flyteconnector
@@ -4198,7 +4226,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v2.0.45.tgz
     version: v2.0.45
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.219192591Z"
+    created: "2026-12-18T06:15:11.999284702Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4213,7 +4241,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.8.tgz
     version: v1.16.8
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.214920187Z"
+    created: "2026-12-18T06:15:11.993825799Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4228,7 +4256,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.7.tgz
     version: v1.16.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.209814038Z"
+    created: "2026-12-18T06:15:11.98932066Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4243,7 +4271,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.6.tgz
     version: v1.16.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.205393367Z"
+    created: "2026-12-18T06:15:11.984064669Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4258,7 +4286,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.5.tgz
     version: v1.16.5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.200538394Z"
+    created: "2026-12-18T06:15:11.979647058Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4273,7 +4301,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.4.tgz
     version: v1.16.4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.195670858Z"
+    created: "2026-12-18T06:15:11.974589912Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4288,7 +4316,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.3.tgz
     version: v1.16.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.191320739Z"
+    created: "2026-12-18T06:15:11.970248832Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4303,7 +4331,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.2.tgz
     version: v1.16.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.185774131Z"
+    created: "2026-12-18T06:15:11.965150809Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4318,7 +4346,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.1.tgz
     version: v1.16.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.18155709Z"
+    created: "2026-12-18T06:15:11.960854426Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4333,7 +4361,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0.tgz
     version: v1.16.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.176283656Z"
+    created: "2026-12-18T06:15:11.956519513Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4348,7 +4376,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0-beta.1.tgz
     version: v1.16.0-beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.172363661Z"
+    created: "2026-12-18T06:15:11.951173337Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4363,7 +4391,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0-b4.tgz
     version: v1.16.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.167480976Z"
+    created: "2026-12-18T06:15:11.947055127Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4378,7 +4406,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0-b3.tgz
     version: v1.16.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.163712714Z"
+    created: "2026-12-18T06:15:11.942179359Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4393,7 +4421,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0-b2.tgz
     version: v1.16.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.159846149Z"
+    created: "2026-12-18T06:15:11.938161706Z"
     dependencies:
     - alias: flyteconnector
       condition: flyteconnector.enabled
@@ -4408,7 +4436,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.16.0--beta.1.tgz
     version: v1.16.0--beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.154995023Z"
+    created: "2026-12-18T06:15:11.934114785Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4423,7 +4451,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.15.3.tgz
     version: v1.15.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.151315066Z"
+    created: "2026-12-18T06:15:11.929198953Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4438,7 +4466,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.15.2.tgz
     version: v1.15.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.14651137Z"
+    created: "2026-12-18T06:15:11.925459848Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4453,7 +4481,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.15.1.tgz
     version: v1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.034761623Z"
+    created: "2026-12-18T06:15:11.812579739Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4468,7 +4496,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-1.15.1.tgz
     version: 1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.142652188Z"
+    created: "2026-12-18T06:15:11.920805343Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4483,7 +4511,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.15.0.tgz
     version: v1.15.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.138865301Z"
+    created: "2026-12-18T06:15:11.916827598Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4498,7 +4526,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.14.1.tgz
     version: v1.14.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.134156892Z"
+    created: "2026-12-18T06:15:11.912927819Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4513,7 +4541,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.14.0.tgz
     version: v1.14.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.130475282Z"
+    created: "2026-12-18T06:15:11.907752849Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4528,7 +4556,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.3.tgz
     version: v1.13.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.125918579Z"
+    created: "2026-12-18T06:15:11.904048714Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4543,7 +4571,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.2.tgz
     version: v1.13.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.12230159Z"
+    created: "2026-12-18T06:15:11.899653557Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4558,7 +4586,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.1.tgz
     version: v1.13.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.118597328Z"
+    created: "2026-12-18T06:15:11.895926107Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4573,7 +4601,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.1-rc1.tgz
     version: v1.13.1-rc1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.113783069Z"
+    created: "2026-12-18T06:15:11.892136815Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4588,7 +4616,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.1-rc0.tgz
     version: v1.13.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.11018222Z"
+    created: "2026-12-18T06:15:11.887340009Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4603,7 +4631,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.0.tgz
     version: v1.13.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.105506816Z"
+    created: "2026-12-18T06:15:11.88382463Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4618,7 +4646,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.13.0-rc0.tgz
     version: v1.13.0-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.10212144Z"
+    created: "2026-12-18T06:15:11.880001043Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4633,7 +4661,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.12.1-rc0.tgz
     version: v1.12.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.098745752Z"
+    created: "2026-12-18T06:15:11.876157573Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4648,7 +4676,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.12.0.tgz
     version: v1.12.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.094259989Z"
+    created: "2026-12-18T06:15:11.872840268Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4663,7 +4691,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.12.0-b0.tgz
     version: v1.12.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.090820341Z"
+    created: "2026-12-18T06:15:11.868545781Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4678,7 +4706,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.11.1-b1.tgz
     version: v1.11.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.087506739Z"
+    created: "2026-12-18T06:15:11.865209703Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4693,7 +4721,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.11.1-b0.tgz
     version: v1.11.1-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.082823263Z"
+    created: "2026-12-18T06:15:11.860699482Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4708,7 +4736,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.11.0.tgz
     version: v1.11.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.079590152Z"
+    created: "2026-12-18T06:15:11.857322665Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4723,7 +4751,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.11.0-b1.tgz
     version: v1.11.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.076261461Z"
+    created: "2026-12-18T06:15:11.853995248Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4738,7 +4766,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.11.0-b0.tgz
     version: v1.11.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.072007542Z"
+    created: "2026-12-18T06:15:11.849496105Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4753,7 +4781,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7.tgz
     version: v1.10.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.068862525Z"
+    created: "2026-12-18T06:15:11.846294805Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4768,7 +4796,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7-b4.tgz
     version: v1.10.7-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.065130222Z"
+    created: "2026-12-18T06:15:11.843060529Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4783,7 +4811,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7-b3.tgz
     version: v1.10.7-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.06169325Z"
+    created: "2026-12-18T06:15:11.838873797Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4798,7 +4826,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7-b2.tgz
     version: v1.10.7-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.05855253Z"
+    created: "2026-12-18T06:15:11.835706924Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4813,7 +4841,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7-b1.tgz
     version: v1.10.7-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.054408457Z"
+    created: "2026-12-18T06:15:11.832539982Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4828,7 +4856,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.7-b0.tgz
     version: v1.10.7-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.051348909Z"
+    created: "2026-12-18T06:15:11.82837053Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4843,7 +4871,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.6.tgz
     version: v1.10.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.048225442Z"
+    created: "2026-12-18T06:15:11.825236987Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4858,7 +4886,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.6-b0.tgz
     version: v1.10.6-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.044146267Z"
+    created: "2026-12-18T06:15:11.821989294Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4873,7 +4901,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.0.tgz
     version: v1.10.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.041150458Z"
+    created: "2026-12-18T06:15:11.817980748Z"
     dependencies:
     - alias: flyteagent
       condition: flyteagent.enabled
@@ -4888,7 +4916,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.10.0-b0.tgz
     version: v1.10.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.316702874Z"
+    created: "2026-12-18T06:15:12.096429143Z"
     description: A Helm chart for Flyte core
     digest: aa174ded0f4032c398d15ed59333b2c8e85baaa2d8f41ef8ed7e6288368c92ca
     name: flyte-core
@@ -4897,7 +4925,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.9.1.tgz
     version: v1.9.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.313924182Z"
+    created: "2026-12-18T06:15:12.093603869Z"
     description: A Helm chart for Flyte core
     digest: fb6ed735d8dfcddf3aecd06db1afa5a90424e3acd90d76cb9dcb23f82aa64bb8
     name: flyte-core
@@ -4906,7 +4934,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.9.0.tgz
     version: v1.9.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.310108749Z"
+    created: "2026-12-18T06:15:12.090873127Z"
     description: A Helm chart for Flyte core
     digest: 5c73d24d6de70840321a32fbeb06c6dfd92209c6d6b00aea07e658354882e89c
     name: flyte-core
@@ -4915,7 +4943,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.8.1.tgz
     version: v1.8.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.307371835Z"
+    created: "2026-12-18T06:15:12.088070674Z"
     description: A Helm chart for Flyte core
     digest: 9e3dfa5517c0114a2e1fb71dd33a3c5dd990caf2fe1a6a7912b736330fd6136f
     name: flyte-core
@@ -4924,7 +4952,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.8.0.tgz
     version: v1.8.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.304562314Z"
+    created: "2026-12-18T06:15:12.084188032Z"
     description: A Helm chart for Flyte core
     digest: ba64ad708fa11afdf023d1727690d3af5a2ec202363dbfa3762d330009637860
     name: flyte-core
@@ -4933,7 +4961,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.7.0.tgz
     version: v1.7.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.300726699Z"
+    created: "2026-12-18T06:15:12.081468502Z"
     description: A Helm chart for Flyte core
     digest: 53148e56b6171ec78ccc20f499ef094e0b0d94d6dbf2244f209f00490a0fb7c9
     name: flyte-core
@@ -4942,7 +4970,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.6.2.tgz
     version: v1.6.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.298223371Z"
+    created: "2026-12-18T06:15:12.07886963Z"
     description: A Helm chart for Flyte core
     digest: 7853472fbbfc48910fcba9eef0ed92362e6a822da359c8d15856302a2efb8245
     name: flyte-core
@@ -4951,7 +4979,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.6.1.tgz
     version: v1.6.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.295694224Z"
+    created: "2026-12-18T06:15:12.075230443Z"
     description: A Helm chart for Flyte core
     digest: 1be7a888cd4a540f6362474ad55106da6a7747a19f2f8614a1bac3931d845a8b
     name: flyte-core
@@ -4960,7 +4988,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.6.0.tgz
     version: v1.6.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.293087674Z"
+    created: "2026-12-18T06:15:12.07264969Z"
     description: A Helm chart for Flyte core
     digest: 3fb45d3245970654fb06d83016ba1d07c899b876eb72aaf418fa563f2d424df6
     name: flyte-core
@@ -4969,7 +4997,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.6.0-b1.tgz
     version: v1.6.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.289637356Z"
+    created: "2026-12-18T06:15:12.070009417Z"
     description: A Helm chart for Flyte core
     digest: 72c5014d456f1eb86a45cade49eaf4b686a17064c75b7b40baa373887055bc38
     name: flyte-core
@@ -4978,7 +5006,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.5.1.tgz
     version: v1.5.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.287029463Z"
+    created: "2026-12-18T06:15:12.067081049Z"
     description: A Helm chart for Flyte core
     digest: 85de8e815832c246233f571e9259830a229a986dd712e43af0a2b762be309c5d
     name: flyte-core
@@ -4987,7 +5015,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.5.0.tgz
     version: v1.5.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.28444865Z"
+    created: "2026-12-18T06:15:12.063852693Z"
     description: A Helm chart for Flyte core
     digest: f4e2c23f5e2566d8dfe1c91a552c609c4ce4aa582b4b44057f050d7daca6bdaf
     name: flyte-core
@@ -4996,7 +5024,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.5.0-a0.tgz
     version: v1.5.0-a0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.280835265Z"
+    created: "2026-12-18T06:15:12.061238781Z"
     description: A Helm chart for Flyte core
     digest: 264f79c94e6ad3d1846d4e417fb59f1922285622a30cfcfa9a91a21fd0b7e8a1
     name: flyte-core
@@ -5005,7 +5033,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.4.3.tgz
     version: v1.4.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.278335724Z"
+    created: "2026-12-18T06:15:12.05865348Z"
     description: A Helm chart for Flyte core
     digest: 9016a97bddd58ddfb65f326ab5217ab496839972c56d6478365a96413232efa8
     name: flyte-core
@@ -5014,7 +5042,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.4.2.tgz
     version: v1.4.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.275782583Z"
+    created: "2026-12-18T06:15:12.055046659Z"
     description: A Helm chart for Flyte core
     digest: 23fa2125d6fb630c126f1c0d2ddf72fcba41ce922de607747f4fa1dfcbec96b9
     name: flyte-core
@@ -5023,7 +5051,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.4.1.tgz
     version: v1.4.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.273202Z"
+    created: "2026-12-18T06:15:12.052479656Z"
     description: A Helm chart for Flyte core
     digest: bdf4a2a071c22a91639e990193caac1ca56e4a7812a427fbb2c3ae55c15aa9ac
     name: flyte-core
@@ -5032,7 +5060,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.4.0.tgz
     version: v1.4.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.269648981Z"
+    created: "2026-12-18T06:15:12.049907626Z"
     description: A Helm chart for Flyte core
     digest: 8a981239b134c630a6518044973dd1effb2a0af5cc55870564cfd4316ec9710b
     name: flyte-core
@@ -5041,7 +5069,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.4.0-b0.tgz
     version: v1.4.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.267188653Z"
+    created: "2026-12-18T06:15:12.04702549Z"
     description: A Helm chart for Flyte core
     digest: 1f3f9839a5adb30e15891f5d0e3680b7178b7fcfbdf0118de72d95ca76f3fea4
     name: flyte-core
@@ -5050,7 +5078,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0.tgz
     version: v1.3.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.26470931Z"
+    created: "2026-12-18T06:15:12.044006661Z"
     description: A Helm chart for Flyte core
     digest: 8c7ec679c13aac23b87b5c8917ae29bc459305a27bd9ff7ba8f4258e3d4cc285
     name: flyte-core
@@ -5059,7 +5087,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b9.tgz
     version: v1.3.0-b9
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.261073888Z"
+    created: "2026-12-18T06:15:12.041492092Z"
     description: A Helm chart for Flyte core
     digest: 75afcc38581cabad977ac4873744831803edbf2f6611320e80ca773f121d8c28
     name: flyte-core
@@ -5068,7 +5096,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b8.tgz
     version: v1.3.0-b8
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.258582172Z"
+    created: "2026-12-18T06:15:12.038899043Z"
     description: A Helm chart for Flyte core
     digest: 70d08af866bfe9b4bf5b8c111d2065ba05ed731d6928731897a4752b72bfe3bb
     name: flyte-core
@@ -5077,7 +5105,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b7.tgz
     version: v1.3.0-b7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.256083132Z"
+    created: "2026-12-18T06:15:12.035444838Z"
     description: A Helm chart for Flyte core
     digest: e176d1341f00f48540c44e1f9e71232720a556f0a542f6762e9129b835a97064
     name: flyte-core
@@ -5086,7 +5114,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b6.tgz
     version: v1.3.0-b6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.253521485Z"
+    created: "2026-12-18T06:15:12.032869239Z"
     description: A Helm chart for Flyte core
     digest: 144a45aa5c27adc1df6a6429022de60029445d0263a832df6a3125ad8903435f
     name: flyte-core
@@ -5095,7 +5123,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b5.tgz
     version: v1.3.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.249877857Z"
+    created: "2026-12-18T06:15:12.030354187Z"
     description: A Helm chart for Flyte core
     digest: b5e788ed9f592e66886448902af5635c29bf9a71359a4d4ff4b1a3656453f951
     name: flyte-core
@@ -5104,7 +5132,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b4.tgz
     version: v1.3.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.247362376Z"
+    created: "2026-12-18T06:15:12.027771351Z"
     description: A Helm chart for Flyte core
     digest: ceabf2d198976d47cd78820e6648438433375e23912aeb54ce3b694a1d92cfb7
     name: flyte-core
@@ -5113,7 +5141,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b3.tgz
     version: v1.3.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.244781523Z"
+    created: "2026-12-18T06:15:12.024094351Z"
     description: A Helm chart for Flyte core
     digest: 93ea7de18b8075740907217ccc024cc80e802906bb6bcb452860409cf69c20a8
     name: flyte-core
@@ -5122,7 +5150,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b2.tgz
     version: v1.3.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.241795991Z"
+    created: "2026-12-18T06:15:12.021560044Z"
     description: A Helm chart for Flyte core
     digest: 823fb89a99ae4c5706ad1ab0367c2c2a79bc32ae2a6209f0b9738ebd543ea298
     name: flyte-core
@@ -5131,7 +5159,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.3.0-b1.tgz
     version: v1.3.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.238856668Z"
+    created: "2026-12-18T06:15:12.018981908Z"
     description: A Helm chart for Flyte core
     digest: 51151430958260e6a1c3498a7ffd92c1f17e957cbd292e98312460a1591b2f9a
     name: flyte-core
@@ -5140,7 +5168,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.1.tgz
     version: v1.2.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.236297195Z"
+    created: "2026-12-18T06:15:12.015459007Z"
     description: A Helm chart for Flyte core
     digest: 52b69681b9363e9b57d643ae8f2128fabb3278a00ac1fcdd3203fd5e5fc55083
     name: flyte-core
@@ -5149,7 +5177,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.1-b1.tgz
     version: v1.2.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.233747761Z"
+    created: "2026-12-18T06:15:12.012871886Z"
     description: A Helm chart for Flyte core
     digest: 1409b354c12f41e76c621f29d2b6d0d0c6d08b20691ad49c295cc46ff1721698
     name: flyte-core
@@ -5158,7 +5186,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.0.tgz
     version: v1.2.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.22987681Z"
+    created: "2026-12-18T06:15:12.010332201Z"
     description: A Helm chart for Flyte core
     digest: d1057d2a92ab8a3a6107a2f51ebbb4763fa36b163a32dd8919221e4129938e3e
     name: flyte-core
@@ -5167,7 +5195,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.0-b5.tgz
     version: v1.2.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.227405272Z"
+    created: "2026-12-18T06:15:12.007818332Z"
     description: A Helm chart for Flyte core
     digest: 3401eb9add341629773bc1dedebe3878b93cb762d1b08708c974acb232d06a8e
     name: flyte-core
@@ -5176,7 +5204,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.0-b3.tgz
     version: v1.2.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.224993435Z"
+    created: "2026-12-18T06:15:12.004132938Z"
     description: A Helm chart for Flyte core
     digest: b225fedcdd234f48eb3a2c465979d22d55d8fae3d46c201ace9405c48e8740aa
     name: flyte-core
@@ -5185,7 +5213,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.0-b2.tgz
     version: v1.2.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.22247591Z"
+    created: "2026-12-18T06:15:12.001665404Z"
     description: A Helm chart for Flyte core
     digest: 617ac37e094fc056bbbca888b16c76254d936b0fb02bea40bd700775131acb0d
     name: flyte-core
@@ -5194,7 +5222,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-core-v1.2.0-b1.tgz
     version: v1.2.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.038120426Z"
+    created: "2026-12-18T06:15:11.814937843Z"
     description: A Helm chart for Flyte core
     digest: 6a8c7b21b9b884c03a96b588cfa438dc5d57c76088b85056b6eacbd32bd0e157
     name: flyte-core
@@ -5204,7 +5232,7 @@ entries:
     version: v1.1.0
   flyte-deps:
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.833825457Z"
+    created: "2026-12-18T06:15:12.634996694Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5232,7 +5260,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.8.tgz
     version: v1.16.8
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.818595792Z"
+    created: "2026-12-18T06:15:12.619578953Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5260,7 +5288,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.7.tgz
     version: v1.16.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.804527092Z"
+    created: "2026-12-18T06:15:12.604109008Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5288,7 +5316,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.6.tgz
     version: v1.16.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.794746126Z"
+    created: "2026-12-18T06:15:12.593979843Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5316,7 +5344,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.5.tgz
     version: v1.16.5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.785266578Z"
+    created: "2026-12-18T06:15:12.584296267Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5344,7 +5372,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.4.tgz
     version: v1.16.4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.774938212Z"
+    created: "2026-12-18T06:15:12.574305092Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5372,7 +5400,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.3.tgz
     version: v1.16.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.76526768Z"
+    created: "2026-12-18T06:15:12.563669164Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5400,7 +5428,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.2.tgz
     version: v1.16.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.755535001Z"
+    created: "2026-12-18T06:15:12.553583259Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5428,7 +5456,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.1.tgz
     version: v1.16.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.745670558Z"
+    created: "2026-12-18T06:15:12.543680417Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5456,7 +5484,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0.tgz
     version: v1.16.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.735971153Z"
+    created: "2026-12-18T06:15:12.53383477Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5484,7 +5512,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0-beta.1.tgz
     version: v1.16.0-beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.726167116Z"
+    created: "2026-12-18T06:15:12.524089029Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5512,7 +5540,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0-b4.tgz
     version: v1.16.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.71653701Z"
+    created: "2026-12-18T06:15:12.514167904Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5540,7 +5568,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0-b3.tgz
     version: v1.16.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.707087541Z"
+    created: "2026-12-18T06:15:12.504263964Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5568,7 +5596,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0-b2.tgz
     version: v1.16.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.697512158Z"
+    created: "2026-12-18T06:15:12.493976075Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5596,7 +5624,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.16.0--beta.1.tgz
     version: v1.16.0--beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.687915014Z"
+    created: "2026-12-18T06:15:12.483740892Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5624,7 +5652,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.15.3.tgz
     version: v1.15.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.67822004Z"
+    created: "2026-12-18T06:15:12.473474305Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5652,7 +5680,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.15.2.tgz
     version: v1.15.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.668665738Z"
+    created: "2026-12-18T06:15:12.463615308Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5680,7 +5708,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.15.1.tgz
     version: v1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.382332256Z"
+    created: "2026-12-18T06:15:12.166244936Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5708,7 +5736,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-1.15.1.tgz
     version: 1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.659117362Z"
+    created: "2026-12-18T06:15:12.453501701Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5736,7 +5764,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.15.0.tgz
     version: v1.15.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.649820572Z"
+    created: "2026-12-18T06:15:12.443500546Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5764,7 +5792,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.14.1.tgz
     version: v1.14.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.640373627Z"
+    created: "2026-12-18T06:15:12.43221316Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5792,7 +5820,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.14.0.tgz
     version: v1.14.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.630706262Z"
+    created: "2026-12-18T06:15:12.422228786Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5820,7 +5848,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.3.tgz
     version: v1.13.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.621309834Z"
+    created: "2026-12-18T06:15:12.41249589Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5848,7 +5876,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.2.tgz
     version: v1.13.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.611734962Z"
+    created: "2026-12-18T06:15:12.402269488Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5876,7 +5904,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.1.tgz
     version: v1.13.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.602173275Z"
+    created: "2026-12-18T06:15:12.392598847Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5904,7 +5932,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.1-rc1.tgz
     version: v1.13.1-rc1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.59293226Z"
+    created: "2026-12-18T06:15:12.382852356Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5932,7 +5960,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.1-rc0.tgz
     version: v1.13.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.583483059Z"
+    created: "2026-12-18T06:15:12.372994094Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5960,7 +5988,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.0.tgz
     version: v1.13.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.573710799Z"
+    created: "2026-12-18T06:15:12.363022102Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -5988,7 +6016,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.13.0-rc0.tgz
     version: v1.13.0-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.563073585Z"
+    created: "2026-12-18T06:15:12.353089227Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6016,7 +6044,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.12.1-rc0.tgz
     version: v1.12.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.553469445Z"
+    created: "2026-12-18T06:15:12.343294643Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6044,7 +6072,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.12.0.tgz
     version: v1.12.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.544130097Z"
+    created: "2026-12-18T06:15:12.33356105Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6072,7 +6100,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.12.0-b0.tgz
     version: v1.12.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.534689966Z"
+    created: "2026-12-18T06:15:12.323749176Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6100,7 +6128,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.11.1-b1.tgz
     version: v1.11.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.525320946Z"
+    created: "2026-12-18T06:15:12.314000175Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6128,7 +6156,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.11.1-b0.tgz
     version: v1.11.1-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.515812811Z"
+    created: "2026-12-18T06:15:12.303947644Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6156,7 +6184,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.11.0.tgz
     version: v1.11.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.50635229Z"
+    created: "2026-12-18T06:15:12.294399983Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6184,7 +6212,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.11.0-b1.tgz
     version: v1.11.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.496624847Z"
+    created: "2026-12-18T06:15:12.284486162Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6212,7 +6240,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.11.0-b0.tgz
     version: v1.11.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.487088696Z"
+    created: "2026-12-18T06:15:12.274657406Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6240,7 +6268,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7.tgz
     version: v1.10.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.477525694Z"
+    created: "2026-12-18T06:15:12.264809902Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6268,7 +6296,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7-b4.tgz
     version: v1.10.7-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.468101384Z"
+    created: "2026-12-18T06:15:12.254843575Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6296,7 +6324,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7-b3.tgz
     version: v1.10.7-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.458578298Z"
+    created: "2026-12-18T06:15:12.245028701Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6324,7 +6352,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7-b2.tgz
     version: v1.10.7-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.448998661Z"
+    created: "2026-12-18T06:15:12.235166901Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6352,7 +6380,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7-b1.tgz
     version: v1.10.7-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.439342086Z"
+    created: "2026-12-18T06:15:12.225199319Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6380,7 +6408,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.7-b0.tgz
     version: v1.10.7-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.428822155Z"
+    created: "2026-12-18T06:15:12.215206144Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6408,7 +6436,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.6.tgz
     version: v1.10.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.419200899Z"
+    created: "2026-12-18T06:15:12.205201482Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6436,7 +6464,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.6-b0.tgz
     version: v1.10.6-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.409703953Z"
+    created: "2026-12-18T06:15:12.19499879Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6464,7 +6492,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.0.tgz
     version: v1.10.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.400014224Z"
+    created: "2026-12-18T06:15:12.184965429Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6492,7 +6520,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.10.0-b0.tgz
     version: v1.10.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.134375607Z"
+    created: "2026-12-18T06:15:12.952953507Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6520,7 +6548,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.9.1.tgz
     version: v1.9.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.124776597Z"
+    created: "2026-12-18T06:15:12.94304043Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6548,7 +6576,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.9.0.tgz
     version: v1.9.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.114866111Z"
+    created: "2026-12-18T06:15:12.932907081Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6576,7 +6604,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.8.1.tgz
     version: v1.8.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.105037693Z"
+    created: "2026-12-18T06:15:12.922542891Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6604,7 +6632,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.8.0.tgz
     version: v1.8.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.095515753Z"
+    created: "2026-12-18T06:15:12.91225153Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6632,7 +6660,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.7.0.tgz
     version: v1.7.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.085832648Z"
+    created: "2026-12-18T06:15:12.901708085Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6660,7 +6688,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.6.2.tgz
     version: v1.6.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.076494118Z"
+    created: "2026-12-18T06:15:12.891179161Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6688,7 +6716,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.6.1.tgz
     version: v1.6.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.067411456Z"
+    created: "2026-12-18T06:15:12.880708785Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6716,7 +6744,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.6.0.tgz
     version: v1.6.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.057963761Z"
+    created: "2026-12-18T06:15:12.869842343Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6744,7 +6772,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.6.0-b1.tgz
     version: v1.6.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.048597156Z"
+    created: "2026-12-18T06:15:12.859165923Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6772,7 +6800,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.5.1.tgz
     version: v1.5.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.03896123Z"
+    created: "2026-12-18T06:15:12.848957528Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6800,7 +6828,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.5.0.tgz
     version: v1.5.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.02939611Z"
+    created: "2026-12-18T06:15:12.838860181Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6828,7 +6856,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.5.0-a0.tgz
     version: v1.5.0-a0
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.019952432Z"
+    created: "2026-12-18T06:15:12.828854382Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6856,7 +6884,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.4.3.tgz
     version: v1.4.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.010445889Z"
+    created: "2026-12-18T06:15:12.818536659Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6884,7 +6912,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.4.2.tgz
     version: v1.4.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.000121042Z"
+    created: "2026-12-18T06:15:12.808321459Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6912,7 +6940,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.4.1.tgz
     version: v1.4.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.989663774Z"
+    created: "2026-12-18T06:15:12.798343272Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6940,7 +6968,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.4.0.tgz
     version: v1.4.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.980045952Z"
+    created: "2026-12-18T06:15:12.787998156Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6968,7 +6996,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.4.0-b0.tgz
     version: v1.4.0-b0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.970398825Z"
+    created: "2026-12-18T06:15:12.778116641Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -6996,7 +7024,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0.tgz
     version: v1.3.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.960918831Z"
+    created: "2026-12-18T06:15:12.767348082Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7019,7 +7047,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b9.tgz
     version: v1.3.0-b9
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.952814454Z"
+    created: "2026-12-18T06:15:12.75971156Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7042,7 +7070,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b8.tgz
     version: v1.3.0-b8
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.944453102Z"
+    created: "2026-12-18T06:15:12.751007848Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7065,7 +7093,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b7.tgz
     version: v1.3.0-b7
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.9365815Z"
+    created: "2026-12-18T06:15:12.742816929Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7088,7 +7116,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b6.tgz
     version: v1.3.0-b6
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.928292904Z"
+    created: "2026-12-18T06:15:12.735036024Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7111,7 +7139,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b5.tgz
     version: v1.3.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.921089915Z"
+    created: "2026-12-18T06:15:12.726879161Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7134,7 +7162,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b4.tgz
     version: v1.3.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.911766923Z"
+    created: "2026-12-18T06:15:12.718113231Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7157,7 +7185,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b3.tgz
     version: v1.3.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.90370185Z"
+    created: "2026-12-18T06:15:12.709397947Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7180,7 +7208,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b2.tgz
     version: v1.3.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.896515492Z"
+    created: "2026-12-18T06:15:12.701036715Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7203,7 +7231,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.3.0-b1.tgz
     version: v1.3.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.888555768Z"
+    created: "2026-12-18T06:15:12.692818091Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7226,7 +7254,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.1.tgz
     version: v1.2.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.880435246Z"
+    created: "2026-12-18T06:15:12.684703917Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7249,7 +7277,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.1-b1.tgz
     version: v1.2.1-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.872390772Z"
+    created: "2026-12-18T06:15:12.675997351Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7272,7 +7300,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.0.tgz
     version: v1.2.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.865183243Z"
+    created: "2026-12-18T06:15:12.668220623Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7295,7 +7323,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.0-b5.tgz
     version: v1.2.0-b5
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.856316755Z"
+    created: "2026-12-18T06:15:12.659161114Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7318,7 +7346,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.0-b3.tgz
     version: v1.2.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.849029818Z"
+    created: "2026-12-18T06:15:12.651604517Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7341,7 +7369,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.0-b2.tgz
     version: v1.2.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.840849853Z"
+    created: "2026-12-18T06:15:12.643306345Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7364,7 +7392,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyte-deps-v1.2.0-b1.tgz
     version: v1.2.0-b1
   - apiVersion: v2
-    created: "2026-12-08T21:09:41.390402355Z"
+    created: "2026-12-18T06:15:12.173822607Z"
     dependencies:
     - condition: contour.enabled
       name: contour
@@ -7389,7 +7417,7 @@ entries:
   flyte-devbox:
   - apiVersion: v2
     appVersion: 1.16.1
-    created: "2026-12-08T21:09:42.140832272Z"
+    created: "2026-12-18T06:15:12.959512009Z"
     dependencies:
     - condition: docker-registry.enabled
       name: docker-registry
@@ -7408,7 +7436,7 @@ entries:
       repository: https://rustfs.github.io/helm
       version: 0.0.94
     description: A Helm chart for the Flyte local demo cluster
-    digest: fe0a252418f01e5b8fc6822626e14e7f44c4a1fd77e782e289506a3042c87e94
+    digest: 85733258a730afa517ea919a660517a869158bc035f0f32015371066f9c2bb33
     name: flyte-devbox
     type: application
     urls:
@@ -7416,7 +7444,7 @@ entries:
     version: 0.1.0
   flyte-sandbox:
   - apiVersion: v2
-    created: "2026-12-08T21:09:42.162754197Z"
+    created: "2026-12-18T06:15:12.982599312Z"
     dependencies:
     - alias: flyte
       name: flyte-core
@@ -7444,7 +7472,7 @@ entries:
     version: v0.18.2-b1
   - apiVersion: v2
     appVersion: 1.16.1
-    created: "2026-12-08T21:09:42.152865896Z"
+    created: "2026-12-18T06:15:12.971978853Z"
     dependencies:
     - condition: docker-registry.enabled
       name: docker-registry
@@ -7475,7 +7503,7 @@ entries:
     version: 0.1.0
   flyteagent:
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.324509236Z"
+    created: "2026-12-18T06:15:14.192670041Z"
     description: A Helm chart for Flyte agent
     digest: 2978f3e48b373055e7bc1eab9f72585f6d28d787e9f195e96a4ed5c22d9504ed
     name: flyteagent
@@ -7484,7 +7512,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.15.3.tgz
     version: v1.15.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.324146929Z"
+    created: "2026-12-18T06:15:14.192300339Z"
     description: A Helm chart for Flyte agent
     digest: 73bf02810df6d24f556056809d3a1bf6bf556ee95cb03944114cb2731ebac0eb
     name: flyteagent
@@ -7493,7 +7521,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.15.2.tgz
     version: v1.15.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.323735059Z"
+    created: "2026-12-18T06:15:14.191950409Z"
     description: A Helm chart for Flyte agent
     digest: 780162d110b99bda640c095242b786c6e2ddd843d12ef3784ce79da672120891
     name: flyteagent
@@ -7502,7 +7530,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.15.1.tgz
     version: v1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.31992011Z"
+    created: "2026-12-18T06:15:14.188150348Z"
     description: A Helm chart for Flyte agent
     digest: 9c875bcbdfb2e20fb3a9866bf161f6f9a4a766729c885a2df795cb5721a34d0c
     name: flyteagent
@@ -7511,7 +7539,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-1.15.1.tgz
     version: 1.15.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.323371189Z"
+    created: "2026-12-18T06:15:14.191577319Z"
     description: A Helm chart for Flyte agent
     digest: 6b4489cec887cd6f7000756a951cc73bbb1251a127ed6189d512143d93a622f4
     name: flyteagent
@@ -7520,7 +7548,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.15.0.tgz
     version: v1.15.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.322998212Z"
+    created: "2026-12-18T06:15:14.191189947Z"
     description: A Helm chart for Flyte agent
     digest: 60641cb0319a85adee894d4bb9c7a8fb25f9bfbbcaaa57dbe5159fef2ecc8998
     name: flyteagent
@@ -7529,7 +7557,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.14.1.tgz
     version: v1.14.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.322592093Z"
+    created: "2026-12-18T06:15:14.190833271Z"
     description: A Helm chart for Flyte agent
     digest: a2c9b1b576f361c771bb84c433560eda7d388f4c3a64bb96e53de247162c65dd
     name: flyteagent
@@ -7538,7 +7566,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.14.0.tgz
     version: v1.14.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.32221055Z"
+    created: "2026-12-18T06:15:14.190423416Z"
     description: A Helm chart for Flyte agent
     digest: 1427585300231bbcdfd14dc73ee51f562689c1e5d57b938860ddeefadc82b29b
     name: flyteagent
@@ -7547,7 +7575,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.13.3.tgz
     version: v1.13.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.321821924Z"
+    created: "2026-12-18T06:15:14.190052595Z"
     description: A Helm chart for Flyte agent
     digest: 140908d95bcdd896ff8e01935364973f2bd2794fd87d88d851b09f7c5816acd2
     name: flyteagent
@@ -7556,7 +7584,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.13.2.tgz
     version: v1.13.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.321448907Z"
+    created: "2026-12-18T06:15:14.18969614Z"
     description: A Helm chart for Flyte agent
     digest: ea04c64605e7f6ed5d82945ad5b2f17f95ca15a3a852bcefcda33a3800215ac2
     name: flyteagent
@@ -7565,7 +7593,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.13.1.tgz
     version: v1.13.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.321076942Z"
+    created: "2026-12-18T06:15:14.18930078Z"
     description: A Helm chart for Flyte agent
     digest: 388d8ab8a39515581733f25a6e57af736454df237547b143cffb9d8acef94d0c
     name: flyteagent
@@ -7574,7 +7602,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.13.1-rc1.tgz
     version: v1.13.1-rc1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.320682705Z"
+    created: "2026-12-18T06:15:14.18890544Z"
     description: A Helm chart for Flyte agent
     digest: 10ccc7afebeea4027b85bad266ae116f04d6f889fcadec236c4da677c65fa325
     name: flyteagent
@@ -7583,7 +7611,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteagent-v1.13.1-rc0.tgz
     version: v1.13.1-rc0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.320306562Z"
+    created: "2026-12-18T06:15:14.188537934Z"
     description: A Helm chart for Flyte agent
     digest: 58ab15124b2acce2b0db8ea3da6c8788dfc91a95f26c16aab8633c94007e48d4
     name: flyteagent
@@ -7593,7 +7621,16 @@ entries:
     version: v0.1.10
   flyteconnector:
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.332186725Z"
+    created: "2026-12-18T06:15:14.200448063Z"
+    description: A Helm chart for Flyte connector
+    digest: 97714eb908e97d0bc75234304b77a70fd1ca3fcc708850edbd91e2fbeca437b7
+    name: flyteconnector
+    type: application
+    urls:
+    - https://flyteorg.github.io/flyte/flyteconnector-v2.0.60.tgz
+    version: v2.0.60
+  - apiVersion: v2
+    created: "2026-12-18T06:15:14.200024426Z"
     description: A Helm chart for Flyte connector
     digest: 42a7036e39448d4e1bf4809b2fa1ed458ab4785799e7503c2e9f9a5ffdfd62ce
     name: flyteconnector
@@ -7602,7 +7639,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v2.0.59.tgz
     version: v2.0.59
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.331739069Z"
+    created: "2026-12-18T06:15:14.199574591Z"
     description: A Helm chart for Flyte connector
     digest: 3a7275d8f0e5c434e2c35f95bd7d753ea6461fef6f3c4d4fd1e33a23a6502257
     name: flyteconnector
@@ -7611,7 +7648,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v2.0.0.tgz
     version: v2.0.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.33132733Z"
+    created: "2026-12-18T06:15:14.199153621Z"
     description: A Helm chart for Flyte connector
     digest: d14a44a6b5b8c0f0870b662ad8f6f33de607fbb1e1ac2c094eb89c868515d3ec
     name: flyteconnector
@@ -7620,7 +7657,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.8.tgz
     version: v1.16.8
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.330885504Z"
+    created: "2026-12-18T06:15:14.19874842Z"
     description: A Helm chart for Flyte connector
     digest: 48673d7c1204bfca925cd5012690c62aa5a62eb05538e9cda75fd035c2fbf615
     name: flyteconnector
@@ -7629,7 +7666,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.7.tgz
     version: v1.16.7
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.330467864Z"
+    created: "2026-12-18T06:15:14.198295929Z"
     description: A Helm chart for Flyte connector
     digest: 1c90aec41d701e156afa4b0c905f01a3a894430b99b0c10f40def423aee73601
     name: flyteconnector
@@ -7638,7 +7675,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.6.tgz
     version: v1.16.6
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.330037319Z"
+    created: "2026-12-18T06:15:14.197874554Z"
     description: A Helm chart for Flyte connector
     digest: 57ea039e1e06868e12c8828c2b4cfa7140cfff3c119519aa4f136c6627183b11
     name: flyteconnector
@@ -7647,7 +7684,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.5.tgz
     version: v1.16.5
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.329597647Z"
+    created: "2026-12-18T06:15:14.197413344Z"
     description: A Helm chart for Flyte connector
     digest: 8425112a28fad362c2d159a05f4b43c5bd73c09ef22ee6a024fd9b3d7cca41b7
     name: flyteconnector
@@ -7656,7 +7693,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.4.tgz
     version: v1.16.4
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.329223298Z"
+    created: "2026-12-18T06:15:14.196620921Z"
     description: A Helm chart for Flyte connector
     digest: 43ea56e89b4bc1c6afc34bd2aebadfacd1063b6f878a83edaf47de7d79117ea3
     name: flyteconnector
@@ -7665,7 +7702,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.3.tgz
     version: v1.16.3
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.328817099Z"
+    created: "2026-12-18T06:15:14.195619888Z"
     description: A Helm chart for Flyte connector
     digest: 0d1b2aa7854f589ba0b38b485cea9704d91aab1e1b96996b7f47c1617ac21644
     name: flyteconnector
@@ -7674,7 +7711,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.2.tgz
     version: v1.16.2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.328438071Z"
+    created: "2026-12-18T06:15:14.195224453Z"
     description: A Helm chart for Flyte connector
     digest: 71468857de3b2c05243d45f73bf3a19eca17c28047c99eaeb3bdf7d409fae4af
     name: flyteconnector
@@ -7683,7 +7720,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.1.tgz
     version: v1.16.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.328060996Z"
+    created: "2026-12-18T06:15:14.194865759Z"
     description: A Helm chart for Flyte connector
     digest: 0adb55933d8a331aa9fb01f2f81e73779ccfedb74900afb7f10e6647f162ca78
     name: flyteconnector
@@ -7692,7 +7729,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0.tgz
     version: v1.16.0
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.327646972Z"
+    created: "2026-12-18T06:15:14.194492184Z"
     description: A Helm chart for Flyte connector
     digest: fe7ed18558a30a3fe40bd7c7520a419525f6f1d87c0eefa6c442c6b385a5e786
     name: flyteconnector
@@ -7701,7 +7738,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0-beta.1.tgz
     version: v1.16.0-beta.1
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.327267353Z"
+    created: "2026-12-18T06:15:14.194124914Z"
     description: A Helm chart for Flyte connector
     digest: 6b8a1f9b8f1e9dafdab1f35991b5ed0dabf6cef338d47bd2bf87e81d424bb118
     name: flyteconnector
@@ -7710,7 +7747,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0-b4.tgz
     version: v1.16.0-b4
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.326835175Z"
+    created: "2026-12-18T06:15:14.193773002Z"
     description: A Helm chart for Flyte connector
     digest: 120525925ae70f0665a9291e069b9aaca9d32b4cb5c2b814dc462e2dbd5a071d
     name: flyteconnector
@@ -7719,7 +7756,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0-b3.tgz
     version: v1.16.0-b3
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.326004861Z"
+    created: "2026-12-18T06:15:14.193410606Z"
     description: A Helm chart for Flyte connector
     digest: 7311c53c1fb818544c1ac8e57e66248c6f59eb99cf244de61842e60bdd062b99
     name: flyteconnector
@@ -7728,7 +7765,7 @@ entries:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0-b2.tgz
     version: v1.16.0-b2
   - apiVersion: v2
-    created: "2026-12-08T21:09:43.325128793Z"
+    created: "2026-12-18T06:15:14.193035776Z"
     description: A Helm chart for Flyte connector
     digest: 1933279d201231ba3a50faeebd691850626995ddf0adb7feeee0bc6b12b847b6
     name: flyteconnector
@@ -7736,4 +7773,4 @@ entries:
     urls:
     - https://flyteorg.github.io/flyte/flyteconnector-v1.16.0--beta.1.tgz
     version: v1.16.0--beta.1
-generated: "2026-12-08T21:09:40.82371393Z"
+generated: "2026-12-18T06:15:11.595776595Z"
