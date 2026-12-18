@@ -14,7 +14,7 @@ _sym_db = _symbol_database.Default()
 from buf.validate import validate_pb2 as buf_dot_validate_dot_validate__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!flyteidl2/common/identifier.proto\x12\x10\x66lyteidl2.common\x1a\x1b\x62uf/validate/validate.proto\"~\n\x11ProjectIdentifier\x12+\n\x0corganization\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x0corganization\x12\x1f\n\x06\x64omain\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x06\x64omain\x12\x1b\n\x04name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"\\\n\x10\x44omainIdentifier\x12+\n\x0corganization\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"T\n\x11\x43lusterIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"O\n\x15\x43lusterPoolIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\"\x90\x02\n\x0fQueueIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x16\n\x06\x64omain\x18\x02 \x01(\tR\x06\x64omain\x12\x18\n\x07project\x18\x03 \x01(\tR\x07project\x12\x1b\n\x04name\x18\x04 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name:\x89\x01\xbaH\x85\x01\x1a\x82\x01\n+queue_identifier.domain_project_combination\x12\'project requires domain to be specified\x1a*!(this.domain == \'\' && this.project != \'\')\"_\n\x17\x43lusterConfigIdentifier\x12+\n\x0corganization\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x0corganization\x12\x17\n\x02id\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x02id\"\x88\x01\n\x19\x43lusterNodepoolIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12*\n\x0c\x63luster_name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x0b\x63lusterName\x12\x1b\n\x04name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"3\n\x0eUserIdentifier\x12!\n\x07subject\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x07subject\":\n\x15\x41pplicationIdentifier\x12!\n\x07subject\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x07subject\"Q\n\x0eRoleIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"O\n\rOrgIdentifier\x12>\n\x04name\x18\x01 \x01(\tB*\xbaH\'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\x04name\"x\n\x18ManagedClusterIdentifier\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\x12\x39\n\x03org\x18\x03 \x01(\x0b\x32\x1f.flyteidl2.common.OrgIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x03orgJ\x04\x08\x01\x10\x02\"S\n\x10PolicyIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"\x93\x01\n\rRunIdentifier\x12\x1b\n\x03org\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1d\n\x04name\x18\x04 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18\x1eR\x04name\"l\n\x10\x41\x63tionIdentifier\x12\x39\n\x03run\x18\x01 \x01(\x0b\x32\x1f.flyteidl2.common.RunIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x03run\x12\x1d\n\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18\x1eR\x04name\"\x85\x01\n\x17\x41\x63tionAttemptIdentifier\x12G\n\taction_id\x18\x01 \x01(\x0b\x32\".flyteidl2.common.ActionIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x08\x61\x63tionId\x12!\n\x07\x61ttempt\x18\x02 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x07\x61ttempt\"\xbb\x01\n\x0bTriggerName\x12\x1b\n\x03org\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12\'\n\ttask_name\x18\x05 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x08taskName\"s\n\x11TriggerIdentifier\x12\x39\n\x04name\x18\x01 \x01(\x0b\x32\x1d.flyteidl2.common.TriggerNameB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12#\n\x08revision\x18\x02 \x01(\x04\x42\x07\xbaH\x04\x32\x02 \x00R\x08revisionB\xc0\x01\n\x14\x63om.flyteidl2.commonB\x0fIdentifierProtoH\x02P\x01Z4github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common\xa2\x02\x03\x46\x43X\xaa\x02\x10\x46lyteidl2.Common\xca\x02\x10\x46lyteidl2\\Common\xe2\x02\x1c\x46lyteidl2\\Common\\GPBMetadata\xea\x02\x11\x46lyteidl2::Commonb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n!flyteidl2/common/identifier.proto\x12\x10\x66lyteidl2.common\x1a\x1b\x62uf/validate/validate.proto\"u\n\x11ProjectIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1f\n\x06\x64omain\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x06\x64omain\x12\x1b\n\x04name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"S\n\x10\x44omainIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"T\n\x11\x43lusterIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"O\n\x15\x43lusterPoolIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\"\x90\x02\n\x0fQueueIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x16\n\x06\x64omain\x18\x02 \x01(\tR\x06\x64omain\x12\x18\n\x07project\x18\x03 \x01(\tR\x07project\x12\x1b\n\x04name\x18\x04 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name:\x89\x01\xbaH\x85\x01\x1a\x82\x01\n+queue_identifier.domain_project_combination\x12\'project requires domain to be specified\x1a*!(this.domain == \'\' && this.project != \'\')\"V\n\x17\x43lusterConfigIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x17\n\x02id\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x02id\"\x88\x01\n\x19\x43lusterNodepoolIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12*\n\x0c\x63luster_name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x0b\x63lusterName\x12\x1b\n\x04name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"3\n\x0eUserIdentifier\x12!\n\x07subject\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x07subject\":\n\x15\x41pplicationIdentifier\x12!\n\x07subject\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x07subject\"Q\n\x0eRoleIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"O\n\rOrgIdentifier\x12>\n\x04name\x18\x01 \x01(\tB*\xbaH\'r%\x10\x01\x18?2\x1f^[a-z0-9]([-a-z0-9]*[a-z0-9])?$R\x04name\"x\n\x18ManagedClusterIdentifier\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\x12\x39\n\x03org\x18\x03 \x01(\x0b\x32\x1f.flyteidl2.common.OrgIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x03orgJ\x04\x08\x01\x10\x02\"S\n\x10PolicyIdentifier\x12\"\n\x0corganization\x18\x01 \x01(\tR\x0corganization\x12\x1b\n\x04name\x18\x02 \x01(\tB\x07\xbaH\x04r\x02\x10\x01R\x04name\"\x91\x01\n\rRunIdentifier\x12\x19\n\x03org\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1d\n\x04name\x18\x04 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18\x1eR\x04name\"l\n\x10\x41\x63tionIdentifier\x12\x39\n\x03run\x18\x01 \x01(\x0b\x32\x1f.flyteidl2.common.RunIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x03run\x12\x1d\n\x04name\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18\x1eR\x04name\"\x85\x01\n\x17\x41\x63tionAttemptIdentifier\x12G\n\taction_id\x18\x01 \x01(\x0b\x32\".flyteidl2.common.ActionIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x08\x61\x63tionId\x12!\n\x07\x61ttempt\x18\x02 \x01(\rB\x07\xbaH\x04*\x02 \x00R\x07\x61ttempt\"\xb9\x01\n\x0bTriggerName\x12\x19\n\x03org\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12\'\n\ttask_name\x18\x05 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x08taskName\"s\n\x11TriggerIdentifier\x12\x39\n\x04name\x18\x01 \x01(\x0b\x32\x1d.flyteidl2.common.TriggerNameB\x06\xbaH\x03\xc8\x01\x01R\x04name\x12#\n\x08revision\x18\x02 \x01(\x04\x42\x07\xbaH\x04\x32\x02 \x00R\x08revisionB\xc0\x01\n\x14\x63om.flyteidl2.commonB\x0fIdentifierProtoH\x02P\x01Z4github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common\xa2\x02\x03\x46\x43X\xaa\x02\x10\x46lyteidl2.Common\xca\x02\x10\x46lyteidl2\\Common\xe2\x02\x1c\x46lyteidl2\\Common\\GPBMetadata\xea\x02\x11\x46lyteidl2::Commonb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -22,14 +22,10 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'flyteidl2.common.identifier
 if _descriptor._USE_C_DESCRIPTORS == False:
   DESCRIPTOR._options = None
   DESCRIPTOR._serialized_options = b'\n\024com.flyteidl2.commonB\017IdentifierProtoH\002P\001Z4github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common\242\002\003FCX\252\002\020Flyteidl2.Common\312\002\020Flyteidl2\\Common\342\002\034Flyteidl2\\Common\\GPBMetadata\352\002\021Flyteidl2::Common'
-  _PROJECTIDENTIFIER.fields_by_name['organization']._options = None
-  _PROJECTIDENTIFIER.fields_by_name['organization']._serialized_options = b'\272H\004r\002\020\001'
   _PROJECTIDENTIFIER.fields_by_name['domain']._options = None
   _PROJECTIDENTIFIER.fields_by_name['domain']._serialized_options = b'\272H\004r\002\020\001'
   _PROJECTIDENTIFIER.fields_by_name['name']._options = None
   _PROJECTIDENTIFIER.fields_by_name['name']._serialized_options = b'\272H\004r\002\020\001'
-  _DOMAINIDENTIFIER.fields_by_name['organization']._options = None
-  _DOMAINIDENTIFIER.fields_by_name['organization']._serialized_options = b'\272H\004r\002\020\001'
   _DOMAINIDENTIFIER.fields_by_name['name']._options = None
   _DOMAINIDENTIFIER.fields_by_name['name']._serialized_options = b'\272H\004r\002\020\001'
   _CLUSTERIDENTIFIER.fields_by_name['name']._options = None
@@ -38,8 +34,6 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _QUEUEIDENTIFIER.fields_by_name['name']._serialized_options = b'\272H\004r\002\020\001'
   _QUEUEIDENTIFIER._options = None
   _QUEUEIDENTIFIER._serialized_options = b'\272H\205\001\032\202\001\n+queue_identifier.domain_project_combination\022\'project requires domain to be specified\032*!(this.domain == \'\' && this.project != \'\')'
-  _CLUSTERCONFIGIDENTIFIER.fields_by_name['organization']._options = None
-  _CLUSTERCONFIGIDENTIFIER.fields_by_name['organization']._serialized_options = b'\272H\004r\002\020\001'
   _CLUSTERCONFIGIDENTIFIER.fields_by_name['id']._options = None
   _CLUSTERCONFIGIDENTIFIER.fields_by_name['id']._serialized_options = b'\272H\004r\002\020\001'
   _CLUSTERNODEPOOLIDENTIFIER.fields_by_name['cluster_name']._options = None
@@ -61,7 +55,7 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _POLICYIDENTIFIER.fields_by_name['name']._options = None
   _POLICYIDENTIFIER.fields_by_name['name']._serialized_options = b'\272H\004r\002\020\001'
   _RUNIDENTIFIER.fields_by_name['org']._options = None
-  _RUNIDENTIFIER.fields_by_name['org']._serialized_options = b'\272H\006r\004\020\001\030?'
+  _RUNIDENTIFIER.fields_by_name['org']._serialized_options = b'\272H\004r\002\030?'
   _RUNIDENTIFIER.fields_by_name['project']._options = None
   _RUNIDENTIFIER.fields_by_name['project']._serialized_options = b'\272H\006r\004\020\001\030?'
   _RUNIDENTIFIER.fields_by_name['domain']._options = None
@@ -77,7 +71,7 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _ACTIONATTEMPTIDENTIFIER.fields_by_name['attempt']._options = None
   _ACTIONATTEMPTIDENTIFIER.fields_by_name['attempt']._serialized_options = b'\272H\004*\002 \000'
   _TRIGGERNAME.fields_by_name['org']._options = None
-  _TRIGGERNAME.fields_by_name['org']._serialized_options = b'\272H\006r\004\020\001\030?'
+  _TRIGGERNAME.fields_by_name['org']._serialized_options = b'\272H\004r\002\030?'
   _TRIGGERNAME.fields_by_name['project']._options = None
   _TRIGGERNAME.fields_by_name['project']._serialized_options = b'\272H\006r\004\020\001\030?'
   _TRIGGERNAME.fields_by_name['domain']._options = None
@@ -91,39 +85,39 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _TRIGGERIDENTIFIER.fields_by_name['revision']._options = None
   _TRIGGERIDENTIFIER.fields_by_name['revision']._serialized_options = b'\272H\0042\002 \000'
   _globals['_PROJECTIDENTIFIER']._serialized_start=84
-  _globals['_PROJECTIDENTIFIER']._serialized_end=210
-  _globals['_DOMAINIDENTIFIER']._serialized_start=212
-  _globals['_DOMAINIDENTIFIER']._serialized_end=304
-  _globals['_CLUSTERIDENTIFIER']._serialized_start=306
-  _globals['_CLUSTERIDENTIFIER']._serialized_end=390
-  _globals['_CLUSTERPOOLIDENTIFIER']._serialized_start=392
-  _globals['_CLUSTERPOOLIDENTIFIER']._serialized_end=471
-  _globals['_QUEUEIDENTIFIER']._serialized_start=474
-  _globals['_QUEUEIDENTIFIER']._serialized_end=746
-  _globals['_CLUSTERCONFIGIDENTIFIER']._serialized_start=748
-  _globals['_CLUSTERCONFIGIDENTIFIER']._serialized_end=843
-  _globals['_CLUSTERNODEPOOLIDENTIFIER']._serialized_start=846
-  _globals['_CLUSTERNODEPOOLIDENTIFIER']._serialized_end=982
-  _globals['_USERIDENTIFIER']._serialized_start=984
-  _globals['_USERIDENTIFIER']._serialized_end=1035
-  _globals['_APPLICATIONIDENTIFIER']._serialized_start=1037
-  _globals['_APPLICATIONIDENTIFIER']._serialized_end=1095
-  _globals['_ROLEIDENTIFIER']._serialized_start=1097
-  _globals['_ROLEIDENTIFIER']._serialized_end=1178
-  _globals['_ORGIDENTIFIER']._serialized_start=1180
-  _globals['_ORGIDENTIFIER']._serialized_end=1259
-  _globals['_MANAGEDCLUSTERIDENTIFIER']._serialized_start=1261
-  _globals['_MANAGEDCLUSTERIDENTIFIER']._serialized_end=1381
-  _globals['_POLICYIDENTIFIER']._serialized_start=1383
-  _globals['_POLICYIDENTIFIER']._serialized_end=1466
-  _globals['_RUNIDENTIFIER']._serialized_start=1469
-  _globals['_RUNIDENTIFIER']._serialized_end=1616
-  _globals['_ACTIONIDENTIFIER']._serialized_start=1618
-  _globals['_ACTIONIDENTIFIER']._serialized_end=1726
-  _globals['_ACTIONATTEMPTIDENTIFIER']._serialized_start=1729
-  _globals['_ACTIONATTEMPTIDENTIFIER']._serialized_end=1862
-  _globals['_TRIGGERNAME']._serialized_start=1865
-  _globals['_TRIGGERNAME']._serialized_end=2052
-  _globals['_TRIGGERIDENTIFIER']._serialized_start=2054
-  _globals['_TRIGGERIDENTIFIER']._serialized_end=2169
+  _globals['_PROJECTIDENTIFIER']._serialized_end=201
+  _globals['_DOMAINIDENTIFIER']._serialized_start=203
+  _globals['_DOMAINIDENTIFIER']._serialized_end=286
+  _globals['_CLUSTERIDENTIFIER']._serialized_start=288
+  _globals['_CLUSTERIDENTIFIER']._serialized_end=372
+  _globals['_CLUSTERPOOLIDENTIFIER']._serialized_start=374
+  _globals['_CLUSTERPOOLIDENTIFIER']._serialized_end=453
+  _globals['_QUEUEIDENTIFIER']._serialized_start=456
+  _globals['_QUEUEIDENTIFIER']._serialized_end=728
+  _globals['_CLUSTERCONFIGIDENTIFIER']._serialized_start=730
+  _globals['_CLUSTERCONFIGIDENTIFIER']._serialized_end=816
+  _globals['_CLUSTERNODEPOOLIDENTIFIER']._serialized_start=819
+  _globals['_CLUSTERNODEPOOLIDENTIFIER']._serialized_end=955
+  _globals['_USERIDENTIFIER']._serialized_start=957
+  _globals['_USERIDENTIFIER']._serialized_end=1008
+  _globals['_APPLICATIONIDENTIFIER']._serialized_start=1010
+  _globals['_APPLICATIONIDENTIFIER']._serialized_end=1068
+  _globals['_ROLEIDENTIFIER']._serialized_start=1070
+  _globals['_ROLEIDENTIFIER']._serialized_end=1151
+  _globals['_ORGIDENTIFIER']._serialized_start=1153
+  _globals['_ORGIDENTIFIER']._serialized_end=1232
+  _globals['_MANAGEDCLUSTERIDENTIFIER']._serialized_start=1234
+  _globals['_MANAGEDCLUSTERIDENTIFIER']._serialized_end=1354
+  _globals['_POLICYIDENTIFIER']._serialized_start=1356
+  _globals['_POLICYIDENTIFIER']._serialized_end=1439
+  _globals['_RUNIDENTIFIER']._serialized_start=1442
+  _globals['_RUNIDENTIFIER']._serialized_end=1587
+  _globals['_ACTIONIDENTIFIER']._serialized_start=1589
+  _globals['_ACTIONIDENTIFIER']._serialized_end=1697
+  _globals['_ACTIONATTEMPTIDENTIFIER']._serialized_start=1700
+  _globals['_ACTIONATTEMPTIDENTIFIER']._serialized_end=1833
+  _globals['_TRIGGERNAME']._serialized_start=1836
+  _globals['_TRIGGERNAME']._serialized_end=2021
+  _globals['_TRIGGERIDENTIFIER']._serialized_start=2023
+  _globals['_TRIGGERIDENTIFIER']._serialized_end=2138
 # @@protoc_insertion_point(module_scope)
