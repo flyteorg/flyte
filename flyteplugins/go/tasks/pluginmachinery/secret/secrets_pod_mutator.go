@@ -51,6 +51,7 @@ func (s *SecretsPodMutator) Mutate(ctx context.Context, pod *corev1.Pod) (newP *
 
 	initialInitContainerCount := len(pod.Spec.InitContainers)
 	securityContext := primaryContainerSecurityContext(pod)
+	ctx = withOwnerSecretBatch(ctx)
 
 	for _, secret := range secrets {
 		mutatedPod, injected, err := s.injectSecret(ctx, secret, pod)
@@ -65,6 +66,11 @@ func (s *SecretsPodMutator) Mutate(ctx context.Context, pod *corev1.Pod) (newP *
 		}
 
 		pod = mutatedPod
+	}
+
+	if err := flushOwnerSecretBatch(ctx); err != nil {
+		admissionError := admission.Errored(http.StatusInternalServerError, err)
+		return pod, false, &admissionError
 	}
 
 	if securityContext != nil {

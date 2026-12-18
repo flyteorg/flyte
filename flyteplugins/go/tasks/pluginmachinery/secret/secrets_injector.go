@@ -111,6 +111,14 @@ func newSecretsInjector(
 			return nil, fmt.Errorf("failed to create controller-runtime client: %w", err)
 		}
 
+		directClient := ctrlRuntimeClient
+		if useInformer {
+			directClient, err = client.New(kubeConfig, client.Options{Scheme: ctrlRuntimeScheme})
+			if err != nil {
+				return nil, fmt.Errorf("failed to create direct controller-runtime client: %w", err)
+			}
+		}
+
 		var informerReader client.Reader
 		if useInformer {
 			informerReader = ctrlRuntimeClient
@@ -139,8 +147,10 @@ func newSecretsInjector(
 			return nil, fmt.Errorf("failed to create secret cache: %w", err)
 		}
 
-		return NewEmbeddedSecretManagerInjector(webhookConfig.EmbeddedSecretManagerConfig, secretFetchers,
-			ctrlRuntimeClient, podNamespace, secretCache, webhookConfig), nil
+		injector := NewEmbeddedSecretManagerInjector(webhookConfig.EmbeddedSecretManagerConfig, secretFetchers,
+			ctrlRuntimeClient, podNamespace, secretCache, webhookConfig)
+		injector.(*EmbeddedSecretManagerInjector).directClient = directClient
+		return injector, nil
 	case config.SecretManagerTypeAzure:
 		return NewAzureSecretManagerInjector(webhookConfig.AzureSecretManagerConfig), nil
 	default:
