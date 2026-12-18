@@ -77,6 +77,21 @@ type PluginManager struct {
 
 	// eventWatcher is shared by every PluginManager in the executor. Nil disables event lookups.
 	eventWatcher ObjectEventWatcher
+
+	// quotaBackoff is shared by every PluginManager in the executor. Nil disables it.
+	quotaBackoff *QuotaBackoff
+}
+
+// PluginManagerOption configures optional PluginManager behavior.
+type PluginManagerOption func(*PluginManager)
+
+// WithQuotaBackoff makes the PluginManager hold back pod creates in namespaces whose
+// ResourceQuota recently rejected a pod. The backoff should be shared by every
+// PluginManager in the executor.
+func WithQuotaBackoff(backoff *QuotaBackoff) PluginManagerOption {
+	return func(pm *PluginManager) {
+		pm.quotaBackoff = backoff
+	}
 }
 
 // NewPluginManager creates a PluginManager that wraps a k8s.Plugin. eventWatcher is the
@@ -86,13 +101,18 @@ func NewPluginManager(
 	plugin k8s.Plugin,
 	kubeClient pluginsCore.KubeClient,
 	eventWatcher ObjectEventWatcher,
+	opts ...PluginManagerOption,
 ) *PluginManager {
-	return &PluginManager{
+	pm := &PluginManager{
 		id:           id,
 		plugin:       plugin,
 		kubeClient:   kubeClient,
 		eventWatcher: eventWatcher,
 	}
+	for _, opt := range opts {
+		opt(pm)
+	}
+	return pm
 }
 
 func (pm *PluginManager) GetID() string {
@@ -151,7 +171,22 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 	pm.addObjectMetadata(tCtx.TaskExecutionMetadata(), o, config.GetK8sPluginConfig(), taskTemplate)
 	logger.Infof(ctx, "Creating Object: Type:[%v], Object:[%v/%v]", o.GetObjectKind().GroupVersionKind(), o.GetNamespace(), o.GetName())
 
+	// Only pods take part in the quota backoff: their quota usage can be read off the spec,
+	// while a custom resource's pods are created, and admitted, by its operator.
+	pod, backoff := o.(*v1.Pod)
+	backoff = backoff && pm.quotaBackoff != nil
+	if backoff {
+		if reason, held := pm.quotaBackoff.holdBack(o.GetNamespace(), podQuotaUsage(pod)); held {
+			logger.Debugf(ctx, "Holding back pod create during the quota backoff of namespace %s", o.GetNamespace())
+			return pluginsCore.DoTransition(pluginsCore.PhaseInfoWaitingForResources(
+				time.Now(), pluginsCore.DefaultPhaseVersion, reason)), nil
+		}
+	}
+
 	err = pm.kubeClient.GetClient().Create(ctx, o)
+	if err == nil && backoff {
+		pm.quotaBackoff.admitted(o.GetNamespace())
+	}
 	if k8serrors.IsAlreadyExists(err) && !pm.canAdoptExisting(ctx, o) {
 		// The name is taken by the previous incarnation of this resource, still draining
 		// its grace period after a system retry aborted it. It is not this launch's
@@ -177,6 +212,9 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 				if quotaRequestExceedsHardLimit(err) {
 					return pluginsCore.DoTransition(pluginsCore.PhaseInfoFailure("QuotaRequestExceedsHardLimit",
 						fmt.Sprintf("resource request exceeds a hard quota limit and cannot fit even without other usage: %v", err), nil)), nil
+				}
+				if backoff {
+					pm.quotaBackoff.rejected(o.GetNamespace(), err)
 				}
 				// The task's queued timeout bounds this wait.
 				logger.Infof(ctx, "Waiting for resource quota admission: %v", err)

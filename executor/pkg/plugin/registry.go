@@ -54,6 +54,8 @@ func (r *Registry) Initialize(ctx context.Context) error {
 	// Every k8s plugin shares one event watcher, so each event is stored once. It is built for
 	// the first k8s plugin, so an executor without k8s plugins never subscribes to events.
 	var eventWatcher executorK8s.ObjectEventWatcher
+	// They also share one quota backoff, since ResourceQuota is per namespace, not per plugin.
+	quotaBackoff := executorK8s.NewQuotaBackoff()
 
 	// Load k8s plugins
 	for _, entry := range r.pluginRegistry.GetK8sPlugins() {
@@ -76,6 +78,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 			entry.Plugin,
 			r.setupCtx.KubeClient(),
 			eventWatcher,
+			executorK8s.WithQuotaBackoff(quotaBackoff),
 		)
 
 		for _, taskType := range entry.RegisteredTaskTypes {
