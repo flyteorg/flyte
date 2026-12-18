@@ -2547,6 +2547,8 @@ func (s *RunService) convertWatchRequestToListInput(req *workflow.WatchRunsReque
 	switch target := req.Target.(type) {
 	case *workflow.WatchRunsRequest_ProjectId:
 		scopeFilter = scopeFilter.And(impl.NewProjectIdFilter(target.ProjectId))
+	case *workflow.WatchRunsRequest_TaskId:
+		scopeFilter = scopeFilter.And(impl.NewRunTaskIdFilter(target.TaskId))
 	}
 	return interfaces.ListResourceInput{
 		Limit:  100,
@@ -2564,6 +2566,11 @@ func (s *RunService) runMatchesFilter(run *models.Run, req *workflow.WatchRunsRe
 	case *workflow.WatchRunsRequest_ProjectId:
 		return run.Project == target.ProjectId.Name &&
 			run.Domain == target.ProjectId.Domain
+	case *workflow.WatchRunsRequest_TaskId:
+		return run.TaskProject.String == target.TaskId.GetProject() &&
+			run.TaskDomain.String == target.TaskId.GetDomain() &&
+			run.TaskName.String == target.TaskId.GetName() &&
+			run.TaskVersion.String == target.TaskId.GetVersion()
 	default:
 		return true
 	}
