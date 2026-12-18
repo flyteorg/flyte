@@ -230,6 +230,11 @@ message TaskResourceDefaults {
   // accelerator_name string. Unset when no scope sets one. The server
   // resolves it; a task's own gpu_accelerator always wins.
   flyteidl2.core.GPUAccelerator default_accelerator = 3;
+
+  // Limit for each dimension a task leaves unset (task_resource.mirror_limits_request).
+  // If true, the limit is the request. If false, it is max when max is set, and the
+  // request otherwise. A task's own limit is never replaced; max still caps it.
+  bool mirror_limits_request = 4;
 }
 
 message InlineRuleList {

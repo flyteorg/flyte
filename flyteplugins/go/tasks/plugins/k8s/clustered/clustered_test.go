@@ -133,6 +133,7 @@ func dummyTaskCtxWithLabels(taskTemplate *core.TaskTemplate, generatedName strin
 	meta.EXPECT().GetOverrides().Return(overrides)
 	meta.EXPECT().GetK8sServiceAccount().Return("")
 	meta.EXPECT().GetPlatformResources().Return(&corev1.ResourceRequirements{})
+	meta.EXPECT().GetMirrorLimitsRequest().Return(false)
 	meta.EXPECT().GetEnvironmentVariables().Return(nil)
 	meta.EXPECT().GetConsoleURL().Return("")
 	taskCtx.EXPECT().TaskExecutionMetadata().Return(meta)

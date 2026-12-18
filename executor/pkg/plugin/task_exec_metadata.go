@@ -59,19 +59,20 @@ func (t *taskExecutionID) GetUniqueNodeID() string {
 }
 
 type taskExecutionMetadata struct {
-	ownerID           types.NamespacedName
-	taskExecutionID   pluginsCore.TaskExecutionID
-	namespace         string
-	ownerReference    metav1.OwnerReference
-	labels            map[string]string
-	annotations       map[string]string
-	maxAttempts       uint32
-	overrides         pluginsCore.TaskOverrides
-	envVars           map[string]string
-	interruptible     bool
-	securityContext   *core.SecurityContext
-	serviceAccount    string
-	platformResources *v1.ResourceRequirements
+	ownerID             types.NamespacedName
+	taskExecutionID     pluginsCore.TaskExecutionID
+	namespace           string
+	ownerReference      metav1.OwnerReference
+	labels              map[string]string
+	annotations         map[string]string
+	maxAttempts         uint32
+	overrides           pluginsCore.TaskOverrides
+	envVars             map[string]string
+	interruptible       bool
+	securityContext     *core.SecurityContext
+	serviceAccount      string
+	platformResources   *v1.ResourceRequirements
+	mirrorLimitsRequest bool
 }
 
 func resolveServiceAccount(securityContext *core.SecurityContext, defaultSA string) string {
@@ -85,7 +86,7 @@ func resolveServiceAccount(securityContext *core.SecurityContext, defaultSA stri
 func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecutionMetadata, error) {
 	// Extract resource requirements from the inline task template
 	overrides := buildOverridesFromTaskTemplate(ta.Spec.TaskTemplate)
-	platformResources, err := applyTaskResourceDefaults(ta, overrides)
+	platformResources, mirrorLimitsRequest, err := applyTaskResourceDefaults(ta, overrides)
 	if err != nil {
 		return nil, err
 	}
@@ -183,38 +184,40 @@ func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecut
 			UID:        ta.UID,
 			Controller: ptr.To(true),
 		},
-		labels:            pluginsUtils.UnionMaps(ta.Labels, injectLabels),
-		annotations:       pluginsUtils.UnionMaps(ta.Annotations, secretsMap),
-		maxAttempts:       maxAttempts,
-		overrides:         overrides,
-		envVars:           envVars,
-		interruptible:     interruptible != nil && *interruptible,
-		securityContext:   securityContext,
-		serviceAccount:    resolveServiceAccount(securityContext, executorconfig.GetConfig().DefaultK8sServiceAccount),
-		platformResources: platformResources,
+		labels:              pluginsUtils.UnionMaps(ta.Labels, injectLabels),
+		annotations:         pluginsUtils.UnionMaps(ta.Annotations, secretsMap),
+		maxAttempts:         maxAttempts,
+		overrides:           overrides,
+		envVars:             envVars,
+		interruptible:       interruptible != nil && *interruptible,
+		securityContext:     securityContext,
+		serviceAccount:      resolveServiceAccount(securityContext, executorconfig.GetConfig().DefaultK8sServiceAccount),
+		platformResources:   platformResources,
+		mirrorLimitsRequest: mirrorLimitsRequest,
 	}, nil
 }
 
 // applyTaskResourceDefaults turns the run's task resource defaults into platform resources: requests fill the
 // dimensions a task leaves unset and limits cap the task's requests and limits. A task that requests GPUs but
-// names no accelerator gets the default accelerator through the overrides.
-func applyTaskResourceDefaults(ta *flyteorgv1.TaskAction, overrides *taskOverrides) (*v1.ResourceRequirements, error) {
+// names no accelerator gets the default accelerator through the overrides. It also returns the run's
+// mirror_limits_request setting.
+func applyTaskResourceDefaults(ta *flyteorgv1.TaskAction, overrides *taskOverrides) (*v1.ResourceRequirements, bool, error) {
 	platformResources := &v1.ResourceRequirements{}
 	if len(ta.Spec.TaskResourceDefaults) == 0 {
-		return platformResources, nil
+		return platformResources, false, nil
 	}
 
 	defaults := &task.TaskResourceDefaults{}
 	if err := proto.Unmarshal(ta.Spec.TaskResourceDefaults, defaults); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal task resource defaults: %w", err)
+		return nil, false, fmt.Errorf("failed to unmarshal task resource defaults: %w", err)
 	}
 	requests, err := flytek8s.ToK8sResourceList(defaults.GetRequests())
 	if err != nil {
-		return nil, fmt.Errorf("invalid task resource default requests: %w", err)
+		return nil, false, fmt.Errorf("invalid task resource default requests: %w", err)
 	}
 	limits, err := flytek8s.ToK8sResourceList(defaults.GetMax())
 	if err != nil {
-		return nil, fmt.Errorf("invalid task resource default max: %w", err)
+		return nil, false, fmt.Errorf("invalid task resource default max: %w", err)
 	}
 	platformResources.Requests = requests
 	platformResources.Limits = limits
@@ -230,7 +233,7 @@ func applyTaskResourceDefaults(ta *flyteorgv1.TaskAction, overrides *taskOverrid
 	}
 	// Task resources name GPUs after the accelerator by the time platform resources are applied.
 	flytek8s.SanitizeGPUResourceRequirements(platformResources, accelerator)
-	return platformResources, nil
+	return platformResources, defaults.GetMirrorLimitsRequest(), nil
 }
 
 // setSanitizedLabel stamps a label only when the value survives sanitization, so pods
@@ -366,6 +369,10 @@ func (m *taskExecutionMetadata) GetSecurityContext() *core.SecurityContext {
 
 func (m *taskExecutionMetadata) GetPlatformResources() *v1.ResourceRequirements {
 	return m.platformResources
+}
+
+func (m *taskExecutionMetadata) GetMirrorLimitsRequest() bool {
+	return m.mirrorLimitsRequest
 }
 
 func (m *taskExecutionMetadata) GetExternalResourceAttributes() pluginsCore.ExternalResourceAttributes {

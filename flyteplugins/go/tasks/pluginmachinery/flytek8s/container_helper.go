@@ -69,8 +69,10 @@ func resolvePlatformDefaults(platformResources v1.ResourceRequirements, configCP
 }
 
 // AdjustOrDefaultResource validates resources conform to platform limits and assigns defaults for Request and Limit values by
-// using the Request when the Limit is unset, and vice versa.
-func AdjustOrDefaultResource(request, limit, platformDefault, platformLimit resource.Quantity) ResourceRequirement {
+// using the Request when the Limit is unset, and vice versa. When mirrorLimitsRequest is false and platformLimit is
+// set, an unset Limit takes platformLimit instead of the Request.
+func AdjustOrDefaultResource(request, limit, platformDefault, platformLimit resource.Quantity,
+	mirrorLimitsRequest bool) ResourceRequirement {
 	if request.IsZero() {
 		if !limit.IsZero() {
 			request = limit
@@ -80,7 +82,11 @@ func AdjustOrDefaultResource(request, limit, platformDefault, platformLimit reso
 	}
 
 	if limit.IsZero() {
-		limit = request
+		if !mirrorLimitsRequest && !platformLimit.IsZero() {
+			limit = platformLimit
+		} else {
+			limit = request
+		}
 	}
 
 	return ensureResourceRange(request, limit, platformLimit)
@@ -114,13 +120,13 @@ func ensureResourceRange(request, limit, platformLimit resource.Quantity) Resour
 }
 
 func adjustResourceRequirement(resourceName v1.ResourceName, resourceRequirements,
-	platformResources v1.ResourceRequirements, assignIfUnset bool) {
+	platformResources v1.ResourceRequirements, assignIfUnset, mirrorLimitsRequest bool) {
 
 	var resourceValue ResourceRequirement
 	if assignIfUnset {
 		resourceValue = AdjustOrDefaultResource(resourceRequirements.Requests[resourceName],
 			resourceRequirements.Limits[resourceName], platformResources.Requests[resourceName],
-			platformResources.Limits[resourceName])
+			platformResources.Limits[resourceName], mirrorLimitsRequest)
 	} else {
 		resourceValue = ensureResourceRange(resourceRequirements.Requests[resourceName],
 			resourceRequirements.Limits[resourceName], platformResources.Limits[resourceName])
@@ -220,8 +226,10 @@ func acceleratorPlatformResources(name v1.ResourceName, platformResources v1.Res
 
 // ApplyResourceOverrides handles resource resolution, allocation and validation. Primarily, it ensures that container
 // resources do not exceed defined platformResource limits and in the case of assignIfUnset, ensures that limits and
-// requests are sensibly set for resources of all types.
-func ApplyResourceOverrides(resources, platformResources v1.ResourceRequirements, assignIfUnset bool) v1.ResourceRequirements {
+// requests are sensibly set for resources of all types. mirrorLimitsRequest decides how an unset limit is filled, as
+// described in AdjustOrDefaultResource.
+func ApplyResourceOverrides(resources, platformResources v1.ResourceRequirements,
+	assignIfUnset, mirrorLimitsRequest bool) v1.ResourceRequirements {
 	if len(resources.Requests) == 0 {
 		resources.Requests = make(v1.ResourceList)
 	}
@@ -235,15 +243,16 @@ func ApplyResourceOverrides(resources, platformResources v1.ResourceRequirements
 	platformResources = resolvePlatformDefaults(platformResources, config.GetK8sPluginConfig().DefaultCPURequest,
 		config.GetK8sPluginConfig().DefaultMemoryRequest)
 
-	adjustResourceRequirement(v1.ResourceCPU, resources, platformResources, assignIfUnset)
-	adjustResourceRequirement(v1.ResourceMemory, resources, platformResources, assignIfUnset)
+	adjustResourceRequirement(v1.ResourceCPU, resources, platformResources, assignIfUnset, mirrorLimitsRequest)
+	adjustResourceRequirement(v1.ResourceMemory, resources, platformResources, assignIfUnset, mirrorLimitsRequest)
 
 	_, ephemeralStorageRequested := resources.Requests[v1.ResourceEphemeralStorage]
 	_, ephemeralStorageLimited := resources.Limits[v1.ResourceEphemeralStorage]
 	_, ephemeralStorageDefaulted := platformResources.Requests[v1.ResourceEphemeralStorage]
 
 	if ephemeralStorageRequested || ephemeralStorageLimited || (assignIfUnset && ephemeralStorageDefaulted) {
-		adjustResourceRequirement(v1.ResourceEphemeralStorage, resources, platformResources, assignIfUnset)
+		adjustResourceRequirement(v1.ResourceEphemeralStorage, resources, platformResources, assignIfUnset,
+			mirrorLimitsRequest)
 	}
 
 	// TODO: Make configurable. 1/15/2019 Flyte Cluster doesn't support setting storage requests/limits.
@@ -260,8 +269,10 @@ func ApplyResourceOverrides(resources, platformResources v1.ResourceRequirements
 		}
 	}
 	for acceleratorResourceName := range acceleratorResourceNames {
+		// Kubernetes requires accelerator requests and limits to be equal, so an unset accelerator limit always
+		// takes the request regardless of mirrorLimitsRequest.
 		adjustResourceRequirement(acceleratorResourceName, resources,
-			acceleratorPlatformResources(acceleratorResourceName, platformResources), assignIfUnset)
+			acceleratorPlatformResources(acceleratorResourceName, platformResources), assignIfUnset, true)
 	}
 
 	return resources
@@ -398,6 +409,8 @@ func AddFlyteCustomizationsToContainer(ctx context.Context, parameters template.
 		platformResources = &v1.ResourceRequirements{}
 	}
 
+	mirrorLimitsRequest := parameters.TaskExecMetadata.GetMirrorLimitsRequest()
+
 	var overrideResources *v1.ResourceRequirements
 	if parameters.TaskExecMetadata.GetOverrides() != nil && parameters.TaskExecMetadata.GetOverrides().GetResources() != nil {
 		overrideResources = parameters.TaskExecMetadata.GetOverrides().GetResources().DeepCopy()
@@ -417,16 +430,19 @@ func AddFlyteCustomizationsToContainer(ctx context.Context, parameters template.
 	case ResourceCustomizationModeAssignResources:
 		// this will use overrideResources to set container resources and fallback to the platformResource values.
 		// it is important to note that this ignores the existing container.Resources values.
-		container.Resources = ApplyResourceOverrides(*overrideResources, *platformResources, assignIfUnset)
+		container.Resources = ApplyResourceOverrides(*overrideResources, *platformResources, assignIfUnset,
+			mirrorLimitsRequest)
 	case ResourceCustomizationModeMergeExistingResources:
 		// this merges the overrideResources on top of the existing container.Resources to apply the overrides, then it
 		// uses the platformResource values to set defaults for any missing resource.
 		MergeResources(*overrideResources, &container.Resources)
-		container.Resources = ApplyResourceOverrides(container.Resources, *platformResources, assignIfUnset)
+		container.Resources = ApplyResourceOverrides(container.Resources, *platformResources, assignIfUnset,
+			mirrorLimitsRequest)
 	case ResourceCustomizationModeEnsureExistingResourcesInRange:
 		// this use the platformResources defaults to ensure that the container.Resources values are within the
 		// platformResources limits. it will not override any existing container.Resources values.
-		container.Resources = ApplyResourceOverrides(container.Resources, *platformResources, !assignIfUnset)
+		container.Resources = ApplyResourceOverrides(container.Resources, *platformResources, !assignIfUnset,
+			mirrorLimitsRequest)
 	}
 
 	logger.Debugf(ctx, "Adjusted container resources [%v]", container.Resources)

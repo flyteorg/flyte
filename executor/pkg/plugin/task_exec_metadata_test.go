@@ -471,7 +471,7 @@ func TestNewTaskExecutionMetadata_TaskResourceDefaults(t *testing.T) {
 			}})
 			require.NoError(t, err)
 
-			got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true)
+			got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true, true)
 			require.Equal(t, len(tt.want.Requests), len(got.Requests), "requests: %v", got.Requests)
 			require.Equal(t, len(tt.want.Limits), len(got.Limits), "limits: %v", got.Limits)
 			for name, want := range tt.want.Requests {
@@ -540,4 +540,31 @@ func TestNewTaskExecutionMetadata_DefaultAccelerator(t *testing.T) {
 			require.Contains(t, meta.GetPlatformResources().Limits, v1.ResourceName("nvidia.com/gpu"))
 		})
 	}
+}
+
+func TestNewTaskExecutionMetadata_MirrorLimitsRequest(t *testing.T) {
+	newMeta := func(t *testing.T, defaults *task.TaskResourceDefaults) pluginsCore.TaskExecutionMetadata {
+		var data []byte
+		if defaults != nil {
+			var err error
+			data, err = proto.Marshal(defaults)
+			require.NoError(t, err)
+		}
+		meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{Spec: flyteorgv1.TaskActionSpec{
+			TaskResourceDefaults: data,
+		}})
+		require.NoError(t, err)
+		return meta
+	}
+
+	t.Run("defaults to false", func(t *testing.T) {
+		require.False(t, newMeta(t, nil).GetMirrorLimitsRequest())
+	})
+
+	t.Run("run defaults set it", func(t *testing.T) {
+		require.True(t, newMeta(t, &task.TaskResourceDefaults{MirrorLimitsRequest: true}).GetMirrorLimitsRequest())
+		require.False(t, newMeta(t, &task.TaskResourceDefaults{
+			Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		}).GetMirrorLimitsRequest())
+	})
 }

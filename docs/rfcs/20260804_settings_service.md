@@ -89,10 +89,10 @@ task_resource.max.memory = "64Gi"
 ```
 
 At run submission the resolved settings are applied to every task: requests
-above the max are capped, and (optionally, via
-`task_resource.mirror_limits_request`) requests are mirrored into missing
-limits. A GPU max is only ever used to cap, never to inject a GPU into a task
-that didn't ask for one.
+above the max are capped, and missing limits are filled — with the request
+when `task_resource.mirror_limits_request` is set, otherwise with the max
+(or the request if no max is set). A GPU max is only ever used to cap, never
+to inject a GPU into a task that didn't ask for one.
 
 ### Example 3 — routing runs to the right queue
 
@@ -123,7 +123,7 @@ project must *not* inherit it. Setting the project-level value to state
 | `storage.raw_data_path` | string | Base path for raw data, e.g. `s3://bucket/prefix` |
 | `task_resource.min.{cpu,gpu,memory,storage}` | quantity | Minimum resource requests injected into tasks |
 | `task_resource.max.{cpu,gpu,memory,storage}` | quantity | Maximum limits; existing values are capped |
-| `task_resource.mirror_limits_request` | bool | Copy requests into missing limits |
+| `task_resource.mirror_limits_request` | bool | Copy requests into missing limits; when false, the max is used instead if set |
 | `labels`, `annotations` | string map | Applied to task pods, additive across scopes |
 | `environment_variables` | string map | Injected into task pods, additive across scopes |
 | `pod_template_name` | string | *(proposed addition, see below)* Name of a `PodTemplate` resource used as the base for task pods |

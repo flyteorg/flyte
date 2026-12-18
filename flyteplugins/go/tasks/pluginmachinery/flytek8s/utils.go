@@ -95,7 +95,7 @@ func ApplyK8sResourceOverrides(teMetadata pluginmachinery_core.TaskExecutionMeta
 		platformResources = &v1.ResourceRequirements{}
 	}
 
-	return ApplyResourceOverrides(*resources, *platformResources, assignIfUnset)
+	return ApplyResourceOverrides(*resources, *platformResources, assignIfUnset, teMetadata.GetMirrorLimitsRequest())
 }
 
 func GetServiceAccountNameFromTaskExecutionMetadata(taskExecutionMetadata pluginmachinery_core.TaskExecutionMetadata) string {

@@ -140,6 +140,10 @@ func newTaskResourceDefaults(tr *settings.TaskResourceSettings) *task.TaskResour
 		out.DefaultAccelerator = accelerator.GetAcceleratorValue()
 	}
 
+	if mirror := tr.GetMirrorLimitsRequest(); mirror.GetState() == settings.SettingState_SETTING_STATE_VALUE {
+		out.MirrorLimitsRequest = mirror.GetBoolValue()
+	}
+
 	minRes, maxRes := tr.GetMin(), tr.GetMax()
 	dimensions := []struct {
 		name     core.Resources_ResourceName
@@ -169,7 +173,7 @@ func newTaskResourceDefaults(tr *settings.TaskResourceSettings) *task.TaskResour
 		}
 	}
 
-	if len(out.GetRequests()) == 0 && len(out.GetMax()) == 0 && out.GetDefaultAccelerator() == nil {
+	if len(out.GetRequests()) == 0 && len(out.GetMax()) == 0 && out.GetDefaultAccelerator() == nil && !out.GetMirrorLimitsRequest() {
 		return nil
 	}
 	return out
