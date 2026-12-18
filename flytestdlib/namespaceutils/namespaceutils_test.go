@@ -35,6 +35,16 @@ func TestMappedNamespace(t *testing.T) {
 		assert.Equal(t, "flyte", got)
 	})
 
+	t.Run("repeated dashes inside a value are kept", func(t *testing.T) {
+		got, err := MappedNamespace("{{ project }}", "flyte", "", "team--app", "development")
+		assert.NoError(t, err)
+		assert.Equal(t, "team--app", got)
+
+		got, err = MappedNamespace("{{ org }}-{{ project }}-{{ domain }}", "flyte", "", "team--app", "development")
+		assert.NoError(t, err)
+		assert.Equal(t, "team--app-development", got)
+	})
+
 	t.Run("template is rendered", func(t *testing.T) {
 		got, err := MappedNamespace("{{ project }}-{{ domain }}", "flyte", "", "flytesnacks", "development")
 		assert.NoError(t, err)
