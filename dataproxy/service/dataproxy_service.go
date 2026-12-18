@@ -353,6 +353,10 @@ func (s *Service) CreateDownloadLink(
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("artifact_type is required"))
 	}
+	if err := validateDownloadRequest(req.Msg, s.cfg); err != nil {
+		logger.Errorf(ctx, "CreateDownloadLink request validation failed: %v", err)
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 
 	// Set expires_in to default if not provided in request
 	if req.Msg.GetExpiresIn() == nil {

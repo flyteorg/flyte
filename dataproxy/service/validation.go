@@ -37,3 +37,18 @@ func validateUploadRequest(ctx context.Context, req *dataproxy.CreateUploadLocat
 
 	return nil
 }
+
+// validateDownloadRequest checks expires_in against the platform maximum for download links.
+func validateDownloadRequest(req *dataproxy.CreateDownloadLinkRequest, cfg config.DataProxyConfig) error {
+	if req.ExpiresIn != nil {
+		if !req.ExpiresIn.IsValid() {
+			return fmt.Errorf("expires_in (%v) is invalid", req.ExpiresIn)
+		}
+		maxExpiration := cfg.Download.MaxExpiresIn.Duration
+		if maxExpiration > 0 && req.ExpiresIn.AsDuration() > maxExpiration {
+			return fmt.Errorf("expires_in (%v) exceeds maximum allowed duration of %v",
+				req.ExpiresIn.AsDuration(), maxExpiration)
+		}
+	}
+	return nil
+}
