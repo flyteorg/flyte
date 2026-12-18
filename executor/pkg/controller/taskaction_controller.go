@@ -791,6 +791,7 @@ func (r *TaskActionReconciler) markTimeoutPending(
 		}
 		if latest.Status.TimeoutAt == nil {
 			latest.Status.TimeoutAt = &finalDeadline
+			latest.Status.PluginPhase = taskAction.Status.PluginPhase
 		}
 		finalDeadline = *latest.Status.TimeoutAt
 		mutateTaskActionState(latest, stateMgr)
@@ -835,7 +836,10 @@ func (r *TaskActionReconciler) reconcileTimedOutAttempt(
 	maxAttempts := tCtx.TaskExecutionMetadata().GetMaxAttempts()
 	// The action deadline bounds every attempt, so once it fires nothing is retried.
 	deadlineExceeded := isDeadlineTimeout(taskAction, timeouts)
-	willRetry := !deadlineExceeded && currentAttempts < maxAttempts
+	// Another attempt would wait for the same resources, so a resource wait is not retried.
+	waitingForResources := taskAction.Status.AttemptStartedAt == nil &&
+		taskAction.Status.PluginPhase == pluginsCore.PhaseWaitingForResources.String()
+	willRetry := !deadlineExceeded && !waitingForResources && currentAttempts < maxAttempts
 
 	// A serializable cache reservation has to survive the gap between tearing
 	// this attempt down and the next one starting, or another action takes the
@@ -872,6 +876,9 @@ func (r *TaskActionReconciler) reconcileTimedOutAttempt(
 			timeouts.queued,
 		)
 		requeueReason = "restarting task after queued-timeout"
+		if waitingForResources {
+			timeoutMessage += " while waiting for resources"
+		}
 	}
 	if deadlineExceeded {
 		timeoutCode = TaskDeadlineExceededCode
@@ -1402,6 +1409,8 @@ func (r *TaskActionReconciler) reconcileTask(
 		// or a failed event publication. Check the plugin before ending the attempt.
 		// The action deadline is enforced above, so it wins when both have passed.
 		if isQueuedPhase(transition.Info().Phase()) && !firstReport && !r.now().Before(deadline) {
+			// Saved with the timeout so a resumed cleanup knows the attempt was waiting for resources.
+			taskAction.Status.PluginPhase = transition.Info().Phase().String()
 			return r.setAttemptTimeout(ctx, taskAction, originalTaskActionInstance, p, tCtx, stateMgr, timeouts, deadline)
 		}
 		if initializingMissedQueuedDeadline(transition.Info(), deadline, r.now(), polledAt) {
