@@ -290,6 +290,10 @@ var retryableStatusReasons = sets.NewString(
 	"NodeShutdown",
 	// kubelet admission rejects the pod before the node gets assigned appropriate labels.
 	"NodeAffinity",
+	// kubelet admission rejects the pod because a device plugin cannot allocate the devices
+	// it was scheduled for, for example a GPU that turned unhealthy or disappeared after a
+	// node reboot. The pod never started, so the node is at fault, not the task.
+	"UnexpectedAdmissionError",
 )
 
 // AddRequiredNodeSelectorRequirements adds the provided v1.NodeSelectorRequirement
