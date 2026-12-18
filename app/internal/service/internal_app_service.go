@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"connectrpc.com/connect"
@@ -236,7 +237,7 @@ func deployErrorCode(err error) connect.Code {
 	if stdErrors.IsCausedBy(err, pluginserrors.AppleSiliconNotAvailable) {
 		return connect.CodeFailedPrecondition
 	}
-	if k8serrors.IsInvalid(err) || k8serrors.IsBadRequest(err) {
+	if errors.Is(err, appk8s.ErrInvalidAppSpec) || k8serrors.IsInvalid(err) || k8serrors.IsBadRequest(err) {
 		return connect.CodeInvalidArgument
 	}
 	return connect.CodeInternal
