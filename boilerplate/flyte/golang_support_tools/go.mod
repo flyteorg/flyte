@@ -1,6 +1,6 @@
 module github.com/flyteorg/boilerplate
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/alvaroloes/enumer v1.1.2
