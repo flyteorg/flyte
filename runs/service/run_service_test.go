@@ -986,6 +986,30 @@ func TestListRuns_Annotations(t *testing.T) {
 	assert.Equal(t, map[string]string{"example.com/branch": "feat/x"}, got.Msg.Runs[0].GetAnnotations())
 }
 
+// TestListActions_FunctionName verifies ListActions returns the function name.
+func TestListActions_FunctionName(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	actionRepo.On("ListActions", mock.Anything, mock.Anything).Return([]*models.Action{{
+		Project:      "p",
+		Domain:       "d",
+		RunName:      "run-1",
+		Name:         "a1",
+		FunctionName: "my_func",
+	}}, nil).Once()
+
+	got, err := svc.ListActions(context.Background(), connect.NewRequest(&workflow.ListActionsRequest{
+		ScopeBy: &workflow.ListActionsRequest_RunId{RunId: &common.RunIdentifier{
+			Org: "o", Project: "p", Domain: "d", Name: "run-1",
+		}},
+		Request: &common.ListRequest{Limit: 10},
+	}))
+	require.NoError(t, err)
+
+	require.Len(t, got.Msg.Actions, 1)
+	assert.Equal(t, "my_func", got.Msg.Actions[0].GetMetadata().GetFunctionName())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in
@@ -1386,6 +1410,28 @@ func TestCreateRun_ResponseUsesRunModel(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_QUEUED, run.Action.Status.Phase)
 }
 
+func TestCreateRun_RejectsUnknownQueue(t *testing.T) {
+	router, _, calls := newTestRouter(t, nil)
+	// The repo mock has no expectations, so saving the run would fail the test.
+	svc := &RunService{
+		repo:          &repoMocks.Repository{},
+		settingsRepo:  noSettings(t),
+		actionsClient: router,
+		projectClient: newMockProjectClientAlwaysOK(t),
+	}
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Org: "o", Project: "p", Domain: "d", Name: "run1"},
+		},
+		Task:    &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+		RunSpec: &task.RunSpec{Queue: "gpuu"},
+	}
+
+	_, err := svc.CreateRun(context.Background(), connect.NewRequest(req))
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Empty(t, *calls)
+}
+
 // A run whose root action cannot be enqueued (for example, its namespace does not
 // exist) is recorded failed with the reason instead of staying queued forever.
 func TestCreateRun_EnqueueFailureFailsRun(t *testing.T) {
@@ -1637,6 +1683,97 @@ func TestCreateRun_TriggerFire_CarriesRunSpecEnvVars(t *testing.T) {
 	}
 	assert.Equal(t, "from-trigger", gotEnv["TRIGGER_ENV"],
 		"trigger-fired run must carry the trigger's run-level env vars")
+}
+
+// TestCreateRun_TriggerFire_UsesInlineTriggerInputs locks in that a run fired from a trigger
+// whose inputs were stored inline (SDKs that do not offload trigger inputs) runs with those
+// inputs, merged with the kickoff-time input the scheduler sends.
+func TestCreateRun_TriggerFire_UsesInlineTriggerInputs(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	triggerRepo := &repoMocks.TriggerRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	store := &storageMocks.ComposedProtobufStore{}
+	dataStore := &storage.DataStore{ComposedProtobufStore: store}
+
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TaskRepo").Return(taskRepo)
+	repo.On("TriggerRepo").Return(triggerRepo)
+
+	svc := &RunService{
+		repo:          repo,
+		settingsRepo:  noSettings(t),
+		actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+		dataStore:     dataStore,
+	}
+
+	intLiteral := func(v int64) *core.Literal {
+		return &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{Value: &core.Scalar_Primitive{
+			Primitive: &core.Primitive{Value: &core.Primitive_Integer{Integer: v}},
+		}}}}
+	}
+
+	triggerSpecBytes, err := proto.Marshal(&triggerpb.TriggerSpec{
+		TaskVersion: "v1",
+		InputWrapper: &triggerpb.TriggerSpec_Inputs{Inputs: &task.Inputs{
+			Literals: []*task.NamedLiteral{{Name: "x", Value: intLiteral(5)}},
+		}},
+	})
+	require.NoError(t, err)
+
+	triggerRepo.On("GetTrigger", mock.Anything, mock.Anything).Return(&models.Trigger{
+		Project:        "myproj",
+		Domain:         "production",
+		TaskName:       "mytask",
+		Name:           "mytrigger",
+		TaskVersion:    "v1",
+		LatestRevision: 1,
+		Spec:           triggerSpecBytes,
+	}, nil).Once()
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).Return(&models.Task{}, nil).Once()
+	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Maybe()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
+	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).
+		Return(&models.Run{Project: "myproj", Domain: "production", RunName: "rtrig2", Name: "a0"}, nil).Once()
+
+	var written *task.Inputs
+	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			written = args.Get(3).(*task.Inputs)
+		}).Return(nil).Once()
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
+
+	kickoff := &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{Value: &core.Scalar_Primitive{
+		Primitive: &core.Primitive{Value: &core.Primitive_Datetime{Datetime: timestamppb.Now()}},
+	}}}}
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rtrig2"},
+		},
+		Task: &workflow.CreateRunRequest_TriggerName{
+			TriggerName: &common.TriggerName{Project: "myproj", Domain: "production", TaskName: "mytask", Name: "mytrigger"},
+		},
+		// What the scheduler sends for a trigger with a kickoff-time input arg.
+		InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{
+			Literals: []*task.NamedLiteral{{Name: "start_time", Value: kickoff}},
+		}},
+		Source: workflow.RunSource_RUN_SOURCE_SCHEDULE_TRIGGER,
+	}
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(req))
+	require.NoError(t, err)
+
+	require.NotNil(t, written, "inputs should have been written")
+	got := map[string]*core.Literal{}
+	for _, l := range written.GetLiterals() {
+		got[l.GetName()] = l.GetValue()
+	}
+	assert.True(t, proto.Equal(intLiteral(5), got["x"]), "trigger-fired run must carry the trigger's inline inputs, got %v", written)
+	assert.True(t, proto.Equal(kickoff, got["start_time"]), "trigger-fired run must carry the kickoff-time input, got %v", written)
 }
 
 func TestCreateRun_ActionIDUsesRunName(t *testing.T) {

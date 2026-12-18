@@ -260,7 +260,14 @@ func TestGetActionDetails_WithAttempts(t *testing.T) {
 		UpdatedTime: timestamppb.New(now.Add(-2 * time.Minute)),
 	}
 
-	// Attempt 1: succeeded
+	// Attempt 1 reused outputs from the third attempt of an earlier action.
+	source := &common.CacheMetadata{SourceActionAttempt: &common.ActionAttemptIdentifier{
+		ActionId: &common.ActionIdentifier{
+			Run:  &common.RunIdentifier{Org: "test-org", Project: "test-project", Domain: "test-domain", Name: "earlier-run"},
+			Name: "producer",
+		},
+		Attempt: 3,
+	}}
 	event3 := &workflow.ActionEvent{
 		Id:          testActionID,
 		Attempt:     1,
@@ -269,11 +276,13 @@ func TestGetActionDetails_WithAttempts(t *testing.T) {
 		UpdatedTime: timestamppb.New(now.Add(-1 * time.Minute)),
 	}
 	event4 := &workflow.ActionEvent{
-		Id:          testActionID,
-		Attempt:     1,
-		Phase:       common.ActionPhase_ACTION_PHASE_SUCCEEDED,
-		Version:     1,
-		UpdatedTime: timestamppb.New(now),
+		Id:            testActionID,
+		Attempt:       1,
+		Phase:         common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+		Version:       1,
+		CacheStatus:   core.CatalogCacheStatus_CACHE_HIT,
+		CacheMetadata: source,
+		UpdatedTime:   timestamppb.New(now),
 	}
 
 	eventModels := make([]*models.ActionEvent, 0, 4)
@@ -296,6 +305,10 @@ func TestGetActionDetails_WithAttempts(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_FAILED, attempts[0].Phase)
 	assert.Equal(t, uint32(1), attempts[1].Attempt)
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, attempts[1].Phase)
+	assert.Nil(t, attempts[0].GetCacheMetadata())
+	assert.Equal(t, core.CatalogCacheStatus_CACHE_HIT, attempts[1].GetCacheStatus())
+	assert.True(t, proto.Equal(source, attempts[1].GetCacheMetadata()), "cache hit should expose the producing attempt")
+
 }
 
 func TestIsTerminalPhase(t *testing.T) {

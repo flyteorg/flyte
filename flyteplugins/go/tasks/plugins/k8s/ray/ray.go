@@ -1029,7 +1029,13 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 	// KubeRay creates a Ray cluster first, and then submits a Ray job to the cluster
 	switch rayJob.Status.JobDeploymentStatus {
 	case rayv1.JobDeploymentStatusInitializing:
-		phaseInfo, err = pluginsCore.PhaseInfoInitializing(rayJob.CreationTimestamp.Time, pluginsCore.DefaultPhaseVersion, "cluster is creating", info), nil
+		// KubeRay reports Initializing as soon as it creates the RayCluster, also while the head pod waits
+		// to be scheduled (for example, for free GPUs). Keep the Queued phase and its scheduler reason
+		// from the head pod in that case.
+		if phaseInfo.Phase() != pluginsCore.PhaseQueued {
+			phaseInfo, err = pluginsCore.PhaseInfoInitializing(
+				rayJob.CreationTimestamp.Time, pluginsCore.DefaultPhaseVersion, "cluster is creating", info), nil
+		}
 	case rayv1.JobDeploymentStatusRunning:
 		phaseInfo, err = pluginsCore.PhaseInfoRunning(pluginsCore.DefaultPhaseVersion, info), nil
 	case rayv1.JobDeploymentStatusComplete:

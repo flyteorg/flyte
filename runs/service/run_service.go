@@ -295,6 +295,13 @@ func (s *RunService) CreateRun(
 		if offloaded := triggerDetails.GetSpec().GetOffloadedInputData(); offloaded != nil && request.GetInputWrapper() == nil {
 			request.InputWrapper = &workflow.CreateRunRequest_OffloadedInputData{OffloadedInputData: offloaded}
 		}
+		// Triggers whose inputs were kept inline (SDKs that don't offload) carry them in the spec.
+		// Launch with them, letting request inputs (e.g. the scheduler's kickoff-time input) win.
+		if inline := triggerDetails.GetSpec().GetInputs(); inline != nil {
+			if _, isOffloaded := request.GetInputWrapper().(*workflow.CreateRunRequest_OffloadedInputData); !isOffloaded {
+				request.InputWrapper = &workflow.CreateRunRequest_Inputs{Inputs: mergeInputs(inline, request.GetInputs())}
+			}
+		}
 		// Restore the run spec captured at registration (env vars, labels, annotations,
 		// interruptible, etc.) so trigger-fired runs carry them. The scheduler fires with only
 		// a TriggerName and no run spec, so without this those overrides are silently dropped.
@@ -323,6 +330,12 @@ func (s *RunService) CreateRun(
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	applyRunSettings(runSpec, resolveSettings)
+	// Reject a queue the router can't place before the run is saved; an enqueue error is only logged.
+	if router, ok := s.actionsClient.(*ActionsRouter); ok {
+		if _, err := router.pickCluster(runId.GetName(), runSpec); err != nil {
+			return nil, err
+		}
+	}
 	if err := validatePodTemplateName(runSpec.GetDefaultSettings().GetPodTemplateName()); err != nil {
 		return nil, err
 	}
@@ -1021,6 +1034,7 @@ func mergeEvents(attempt uint32, events []*workflow.ActionEvent) *workflow.Actio
 		LogContext:       logContext,
 		LogInfo:          sortedLogs,
 		CacheStatus:      lastEvent.GetCacheStatus(),
+		CacheMetadata:    lastEvent.GetCacheMetadata(),
 		ClusterEvents:    clusterEvents,
 		Cluster:          lastEvent.GetCluster(),
 		PhaseTransitions: phaseTransitions,
@@ -2168,8 +2182,9 @@ func (s *RunService) convertActionToEnrichedProto(action *models.Action) *workfl
 	}
 
 	metadata := &workflow.ActionMetadata{
-		Parent: CoalesceNullString(action.ParentActionName),
-		Group:  CoalesceNullString(action.ActionGroup),
+		Parent:       CoalesceNullString(action.ParentActionName),
+		Group:        CoalesceNullString(action.ActionGroup),
+		FunctionName: action.FunctionName,
 	}
 
 	return &workflow.EnrichedAction{
@@ -2489,6 +2504,29 @@ func fillDefaultInputs(inputs *task.Inputs, defaultInputs []*task.NamedParameter
 		}
 	}
 	return inputs
+}
+
+// mergeInputs returns a copy of base with the literals and context entries of override
+// replacing those of the same name, and any new ones appended.
+func mergeInputs(base, override *task.Inputs) *task.Inputs {
+	merged := proto.Clone(base).(*task.Inputs)
+	for _, lit := range override.GetLiterals() {
+		idx := slices.IndexFunc(merged.Literals, func(l *task.NamedLiteral) bool { return l.GetName() == lit.GetName() })
+		if idx >= 0 {
+			merged.Literals[idx] = lit
+		} else {
+			merged.Literals = append(merged.Literals, lit)
+		}
+	}
+	for _, kv := range override.GetContext() {
+		idx := slices.IndexFunc(merged.Context, func(c *core.KeyValuePair) bool { return c.GetKey() == kv.GetKey() })
+		if idx >= 0 {
+			merged.Context[idx] = kv
+		} else {
+			merged.Context = append(merged.Context, kv)
+		}
+	}
+	return merged
 }
 
 func taskIdFromTaskSpec(taskSpec *task.TaskSpec) *task.TaskIdentifier {

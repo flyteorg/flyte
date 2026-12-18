@@ -236,10 +236,14 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		}
 
 		// Notify SDK runtime informer
+		phase := common.ActionPhase_ACTION_PHASE_SUCCEEDED
+		if IsTerminalPhase(action.GetTrace().GetPhase()) {
+			phase = action.GetTrace().GetPhase()
+		}
 		c.notifySubscribers(ctx, &ActionUpdate{
 			ActionID:         actionID,
 			ParentActionName: action.GetParentActionName(),
-			Phase:            common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+			Phase:            phase,
 			OutputUri:        action.GetTrace().GetOutputs().GetOutputUri(),
 			TaskType:         "trace",
 		})
