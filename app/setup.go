@@ -79,7 +79,7 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext) error {
 
 	appSvc := service.NewAppService(internalClient, cfg.CacheTTL)
 
-	path, handler := appconnect.NewAppServiceHandler(appSvc, connect.WithInterceptors(interceptors...))
+	path, handler := appconnect.NewAppServiceHandler(appSvc, stdlibapp.ConnectHandlerOptions(interceptors...))
 	sc.Mux.Handle(path, handler)
 	logger.Infof(ctx, "Mounted AppService at %s", path)
 
@@ -89,7 +89,7 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext) error {
 		connect.WithInterceptors(otelInterceptor),
 	)
 	logsSvc := service.NewAppLogsService(internalLogsClient)
-	logsPath, logsHandler := appconnect.NewAppLogsServiceHandler(logsSvc, connect.WithInterceptors(otelInterceptor))
+	logsPath, logsHandler := appconnect.NewAppLogsServiceHandler(logsSvc, stdlibapp.ConnectHandlerOptions(otelInterceptor))
 	sc.Mux.Handle(logsPath, logsHandler)
 	logger.Infof(ctx, "Mounted AppLogsService at %s", logsPath)
 

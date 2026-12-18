@@ -12,8 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/sentryutils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	taskpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task/taskconnect"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
@@ -35,7 +37,7 @@ func (s *stubTaskService) DeployTask(context.Context, *connect.Request[taskpb.De
 func newTestClient(t *testing.T, svc taskconnect.TaskServiceHandler) taskconnect.TaskServiceClient {
 	t.Helper()
 	mux := http.NewServeMux()
-	path, handler := taskconnect.NewTaskServiceHandler(svc, connect.WithInterceptors(
+	path, handler := taskconnect.NewTaskServiceHandler(svc, app.ConnectHandlerOptions(
 		sentryutils.Interceptor(sentryOperations),
 		deployTriggerInterceptor(),
 	))
@@ -61,14 +63,38 @@ func bindMockTransport(t *testing.T) *sentry.MockTransport {
 	return transport
 }
 
+func validDeployTaskRequest() *taskpb.DeployTaskRequest {
+	return &taskpb.DeployTaskRequest{
+		TaskId: &taskpb.TaskIdentifier{Org: "org", Project: "project", Domain: "dev", Name: "task", Version: "v1"},
+		Spec:   &taskpb.TaskSpec{TaskTemplate: &core.TaskTemplate{}},
+		Triggers: []*taskpb.TaskTrigger{
+			{Name: "nightly", Spec: &taskpb.TaskTriggerSpec{}},
+			{Name: "on-merge", Spec: &taskpb.TaskTriggerSpec{}},
+		},
+	}
+}
+
+func TestDeployTaskRejectsInvalidRequest(t *testing.T) {
+	transport := bindMockTransport(t)
+	client := newTestClient(t, &stubTaskService{})
+	req := validDeployTaskRequest()
+	req.TaskId.Project = ""
+
+	_, err := client.DeployTask(context.Background(), connect.NewRequest(req))
+	var rpcErr *connect.Error
+	require.ErrorAs(t, err, &rpcErr)
+	assert.Equal(t, connect.CodeInvalidArgument, rpcErr.Code())
+	require.NotEmpty(t, rpcErr.Details())
+	assert.Equal(t, "buf.validate.Violations", rpcErr.Details()[0].Type())
+	assert.Empty(t, transport.Events())
+}
+
 // The interceptors must never change what the caller sees.
 func TestDeployTaskInterceptorsArePassThrough(t *testing.T) {
 	bindMockTransport(t)
 	client := newTestClient(t, &stubTaskService{})
 
-	resp, err := client.DeployTask(context.Background(), connect.NewRequest(&taskpb.DeployTaskRequest{
-		Triggers: []*taskpb.TaskTrigger{{Name: "nightly"}, {Name: "on-merge"}},
-	}))
+	resp, err := client.DeployTask(context.Background(), connect.NewRequest(validDeployTaskRequest()))
 	require.NoError(t, err)
 	assert.NotNil(t, resp)
 }
@@ -90,7 +116,7 @@ func TestDeployTaskReportsOnlyServerSideFailures(t *testing.T) {
 				err: connect.NewError(tc.code, errors.New("boom")),
 			})
 
-			_, err := client.DeployTask(context.Background(), connect.NewRequest(&taskpb.DeployTaskRequest{}))
+			_, err := client.DeployTask(context.Background(), connect.NewRequest(validDeployTaskRequest()))
 			require.Error(t, err)
 			assert.Len(t, transport.Events(), tc.wantEvents)
 		})
