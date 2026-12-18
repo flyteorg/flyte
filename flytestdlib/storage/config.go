@@ -57,7 +57,7 @@ var (
 // Config is a common storage config.
 type Config struct {
 	// skipInitialContainerLookup is used by clients that only access explicit object URIs.
-	skipInitialContainerLookup bool
+	skipInitialContainerLookup bool `pflag:"-"`
 	Type                       Type        `json:"type" pflag:",Sets the type of storage [s3/minio/local/mem/stow/redis]."`
 	Stow                       StowConfig  `json:"stow,omitempty" pflag:",Storage config for stow backend."`
 	Redis                      RedisConfig `json:"redis,omitempty" pflag:"-,Storage config for the redis backend."`
