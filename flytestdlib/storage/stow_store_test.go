@@ -39,6 +39,28 @@ type mockStowLoc struct {
 	CreateContainerCb func(name string) (stow.Container, error)
 }
 
+func TestStowStoreWithoutInitialContainerLookup(t *testing.T) {
+	lookups := make([]string, 0)
+	loc := &mockStowLoc{ContainerCb: func(id string) (stow.Container, error) {
+		lookups = append(lookups, id)
+		if id == "shared" {
+			return nil, errors2.New("access denied")
+		}
+		return newMockStowContainer(id), nil
+	}}
+	store, err := newStowRawStoreWithLookup(fQNFn["s3"]("shared"), loc, nil, true, metrics, false)
+	require.NoError(t, err)
+	assert.Empty(t, lookups)
+	assert.Equal(t, fQNFn["s3"]("shared"), store.GetBaseContainerFQN(context.Background()))
+
+	_, err = store.getContainer(context.Background(), locationIDMain, "domain")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"domain"}, lookups)
+
+	_, err = store.getContainer(context.Background(), locationIDMain, "shared")
+	require.ErrorContains(t, err, "access denied")
+}
+
 func (m mockStowLoc) Container(id string) (stow.Container, error) {
 	return m.ContainerCb(id)
 }
