@@ -260,6 +260,9 @@ func (c *ActionsClient) AbortAction(ctx context.Context, actionID *common.Action
 
 	taskAction := &executorv1.TaskAction{}
 	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
+		if apierrors.IsNotFound(err) {
+			return connect.NewError(connect.CodeNotFound, fmt.Errorf("action %s not found", taskActionName))
+		}
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -284,6 +287,9 @@ func (c *ActionsClient) PutStatus(ctx context.Context, actionID *common.ActionId
 	// Get current TaskAction
 	taskAction := &executorv1.TaskAction{}
 	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
+		if apierrors.IsNotFound(err) {
+			return connect.NewError(connect.CodeNotFound, fmt.Errorf("action %s not found", taskActionName))
+		}
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 

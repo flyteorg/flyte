@@ -219,6 +219,20 @@ func TestSignal(t *testing.T) {
 	})
 }
 
+func TestAbortAndPutStatus_MissingActionIsNotFound(t *testing.T) {
+	ctx := context.Background()
+	missing := &common.ActionIdentifier{
+		Run:  newConditionAction(core.SimpleType_BOOLEAN).ActionId.Run,
+		Name: "nope",
+	}
+
+	err := newConditionClient(t).AbortAction(ctx, missing, nil)
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+
+	err = newConditionClient(t).PutStatus(ctx, missing, 1, &workflow.ActionStatus{Attempts: 1}, nil)
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+}
+
 func TestNotifyRunService_Condition(t *testing.T) {
 	ctx := context.Background()
 
