@@ -63,6 +63,33 @@ func TestValidateUploadRequest(t *testing.T) {
 			errMsg:  "exceeds maximum allowed duration",
 		},
 		{
+			name: "expires_in negative",
+			req: &dataproxy.CreateUploadLocationRequest{
+				FilenameRoot: "test-root",
+				ExpiresIn:    durationpb.New(-time.Minute),
+			},
+			wantErr: true,
+			errMsg:  "must be positive",
+		},
+		{
+			name: "expires_in zero",
+			req: &dataproxy.CreateUploadLocationRequest{
+				FilenameRoot: "test-root",
+				ExpiresIn:    &durationpb.Duration{},
+			},
+			wantErr: true,
+			errMsg:  "must be positive",
+		},
+		{
+			name: "expires_in malformed",
+			req: &dataproxy.CreateUploadLocationRequest{
+				FilenameRoot: "test-root",
+				ExpiresIn:    &durationpb.Duration{Seconds: 1, Nanos: -1},
+			},
+			wantErr: true,
+			errMsg:  "is invalid",
+		},
+		{
 			name: "content_length exceeds max",
 			req: &dataproxy.CreateUploadLocationRequest{
 				FilenameRoot:  "test-root",

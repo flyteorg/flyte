@@ -832,6 +832,78 @@ func TestGetActionData(t *testing.T) {
 	}
 }
 
+func TestCreateDownloadLink_ExpiresIn(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.DataProxyConfig{
+		Download: config.DataProxyDownloadConfig{
+			MaxExpiresIn: flyteconfig.Duration{Duration: 1 * time.Hour},
+		},
+	}
+	attemptID := &common.ActionAttemptIdentifier{
+		ActionId: &common.ActionIdentifier{
+			Name: "a0",
+			Run:  &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dom", Name: "run1"},
+		},
+		Attempt: 1,
+	}
+
+	tests := []struct {
+		name      string
+		expiresIn *durationpb.Duration
+		wantCode  connect.Code
+	}{
+		{name: "default when unset", expiresIn: nil},
+		{name: "within maximum", expiresIn: durationpb.New(30 * time.Minute)},
+		{name: "exceeds maximum", expiresIn: durationpb.New(2 * time.Hour), wantCode: connect.CodeInvalidArgument},
+		{name: "zero", expiresIn: &durationpb.Duration{}, wantCode: connect.CodeInvalidArgument},
+		{name: "negative", expiresIn: durationpb.New(-time.Minute), wantCode: connect.CodeInvalidArgument},
+		// Seconds and nanos with opposite signs are malformed even though the value is below the maximum.
+		{name: "malformed", expiresIn: &durationpb.Duration{Seconds: 1, Nanos: -1}, wantCode: connect.CodeInvalidArgument},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runClient := workflowMocks.NewRunServiceClient(t)
+			runClient.EXPECT().GetActionDetails(mock.Anything, mock.Anything).Return(
+				connect.NewResponse(&workflow.GetActionDetailsResponse{Details: &workflow.ActionDetails{
+					Attempts: []*workflow.ActionAttempt{{
+						Attempt: 1,
+						Outputs: &task.OutputReferences{ReportUri: "s3://test-bucket/report.html"},
+					}},
+				}}), nil).Maybe()
+
+			mockComposedStore := storageMocks.NewComposedProtobufStore(t)
+			mockMetadata := storageMocks.NewMetadata(t)
+			mockMetadata.On("Exists").Return(true).Maybe()
+			mockComposedStore.On("Head", mock.Anything, mock.Anything).Return(mockMetadata, nil).Maybe()
+			testURL, _ := url.Parse("https://test-bucket.s3.amazonaws.com/report.html")
+			mockComposedStore.On("CreateSignedURL", mock.Anything, mock.Anything, mock.Anything).Return(
+				storage.SignedURLResponse{URL: *testURL}, nil).Maybe()
+			ds := &storage.DataStore{
+				ComposedProtobufStore: mockComposedStore,
+				ReferenceConstructor:  &simpleRefConstructor{},
+			}
+			svc := NewService(cfg, ds, nil, nil, runClient, nil, nil, nil)
+
+			resp, err := svc.CreateDownloadLink(ctx, connect.NewRequest(&dataproxy.CreateDownloadLinkRequest{
+				ArtifactType: dataproxy.ArtifactType_ARTIFACT_TYPE_REPORT,
+				ExpiresIn:    tt.expiresIn,
+				Source:       &dataproxy.CreateDownloadLinkRequest_ActionAttemptId{ActionAttemptId: attemptID},
+			}))
+
+			if tt.wantCode != 0 {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantCode, connect.CodeOf(err))
+				assert.Nil(t, resp)
+				mockComposedStore.AssertNotCalled(t, "CreateSignedURL", mock.Anything, mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []string{testURL.String()}, resp.Msg.GetPreSignedUrls().GetSignedUrl())
+		})
+	}
+}
+
 type assertErr string
 
 func (e assertErr) Error() string { return string(e) }
