@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/otelconnect"
 	stdlibapp "github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/otelutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/sentryutils"
 
@@ -38,7 +39,10 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext, cfg *appconfig.Inter
 		return fmt.Errorf("internalapp: failed to register Knative scheme: %w", err)
 	}
 
-	appK8sClient := appk8s.NewAppK8sClient(sc.K8sClient, sc.K8sCache, sc.Namespace, cfg)
+	// Apps follow the namespaceMapping section the actions service reads, so a
+	// project-domain's apps run in the same namespace as its tasks.
+	nsCfg := namespaceutils.GetConfig()
+	appK8sClient := appk8s.NewAppK8sClient(sc.K8sClient, sc.K8sCache, sc.Namespace, cfg, nsCfg.Template, nsCfg.CreateNamespaces)
 	internalAppSvc := service.NewInternalAppService(appK8sClient)
 
 	if err := appK8sClient.StartWatching(ctx); err != nil {
@@ -82,7 +86,7 @@ func Setup(ctx context.Context, sc *stdlibapp.SetupContext, cfg *appconfig.Inter
 	logger.Infof(ctx, "Mounted InternalAppService at /internal%s", path)
 
 	if sc.K8sConfig != nil {
-		streamer, err := service.NewK8sAppLogStreamer(sc.K8sConfig, sc.Namespace)
+		streamer, err := service.NewK8sAppLogStreamer(sc.K8sConfig, appK8sClient.AppNamespace)
 		if err != nil {
 			return fmt.Errorf("internalapp: failed to create log streamer: %w", err)
 		}
