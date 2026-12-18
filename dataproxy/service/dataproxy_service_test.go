@@ -855,6 +855,10 @@ func TestCreateDownloadLink_ExpiresIn(t *testing.T) {
 		{name: "default when unset", expiresIn: nil},
 		{name: "within maximum", expiresIn: durationpb.New(30 * time.Minute)},
 		{name: "exceeds maximum", expiresIn: durationpb.New(2 * time.Hour), wantCode: connect.CodeInvalidArgument},
+		{name: "zero", expiresIn: &durationpb.Duration{}, wantCode: connect.CodeInvalidArgument},
+		{name: "negative", expiresIn: durationpb.New(-time.Minute), wantCode: connect.CodeInvalidArgument},
+		// Seconds and nanos with opposite signs are malformed even though the value is below the maximum.
+		{name: "malformed", expiresIn: &durationpb.Duration{Seconds: 1, Nanos: -1}, wantCode: connect.CodeInvalidArgument},
 	}
 
 	for _, tt := range tests {
