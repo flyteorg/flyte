@@ -1791,7 +1791,9 @@ func (s *RunService) WatchClusterEvents(
 				lastUpdatedAt = info.lastUpdatedAt
 			}
 
-			if len(info.events) < maxEvents {
+			// ListEventsSince limits action_events rows, not cluster events: a row
+			// can carry zero or several, so page on the rows fetched.
+			if info.rowCount < maxEvents {
 				break
 			}
 			offset += maxEvents
@@ -1816,6 +1818,7 @@ func (s *RunService) WatchClusterEvents(
 
 type clusterEventsInfo struct {
 	events        []*workflow.ClusterEvent
+	rowCount      int
 	lastUpdatedAt time.Time
 	isTerminal    bool
 }
@@ -1832,7 +1835,7 @@ func (s *RunService) getClusterEventsInfo(
 		return clusterEventsInfo{}, fmt.Errorf("failed to list action events since %s: %w", since.Format(time.RFC3339Nano), err)
 	}
 
-	var info clusterEventsInfo
+	info := clusterEventsInfo{rowCount: len(eventModels)}
 	for _, model := range eventModels {
 		event, err := model.ToActionEvent()
 		if err != nil {

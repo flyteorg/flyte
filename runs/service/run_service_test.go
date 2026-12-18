@@ -361,22 +361,29 @@ func TestWatchClusterEvents_PaginatesBeyondOnePage(t *testing.T) {
 		Phase:   int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED),
 	}
 
-	// More persisted events than fit in one page (maxEvents = 500), each with a
-	// distinct updated_at, as stored in action_events.
+	// More persisted action_events rows than fit in one page (maxEvents = 500),
+	// each with a distinct updated_at. Row 250 carries no cluster events (e.g. a
+	// plain phase transition), so the first page yields fewer than 500 cluster
+	// events although it is a full page of rows.
 	const total = 1001
+	const emptyRow = 250
 	stored := make([]*models.ActionEvent, 0, total)
+	var want []string
 	for i := 0; i < total; i++ {
 		ts := time.Unix(int64(1000+i), 0)
+		var clusterEvents []*workflow.ClusterEvent
+		if i != emptyRow {
+			msg := fmt.Sprintf("event-%d", i)
+			clusterEvents = []*workflow.ClusterEvent{{OccurredAt: timestamppb.New(ts), Message: msg}}
+			want = append(want, msg)
+		}
 		e, err := models.NewActionEventModel(&workflow.ActionEvent{
-			Id:          actionID,
-			Attempt:     0,
-			Phase:       common.ActionPhase_ACTION_PHASE_RUNNING,
-			Version:     uint32(i),
-			UpdatedTime: timestamppb.New(ts),
-			ClusterEvents: []*workflow.ClusterEvent{{
-				OccurredAt: timestamppb.New(ts),
-				Message:    fmt.Sprintf("event-%d", i),
-			}},
+			Id:            actionID,
+			Attempt:       0,
+			Phase:         common.ActionPhase_ACTION_PHASE_RUNNING,
+			Version:       uint32(i),
+			UpdatedTime:   timestamppb.New(ts),
+			ClusterEvents: clusterEvents,
 		})
 		require.NoError(t, err)
 		e.UpdatedAt = ts
@@ -417,10 +424,7 @@ func TestWatchClusterEvents_PaginatesBeyondOnePage(t *testing.T) {
 	}
 	require.NoError(t, stream.Err())
 
-	require.Equal(t, total, len(received))
-	for i, msg := range received {
-		assert.Equal(t, fmt.Sprintf("event-%d", i), msg)
-	}
+	assert.Equal(t, want, received)
 }
 
 func TestGetRunDetails_ReturnsRunSpecEnvVars(t *testing.T) {
