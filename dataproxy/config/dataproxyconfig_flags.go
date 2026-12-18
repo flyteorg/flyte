@@ -80,6 +80,5 @@ func (cfg DataProxyConfig) GetPFlagSet(prefix string) *pflag.FlagSet {
 	cmdFlags.Int(fmt.Sprintf("%v%v", prefix, "logs.loki.pageSize"), defaultConfig.Logs.Loki.PageSize, "Lines per Loki query_range request; must not exceed Loki's max_entries_limit_per_query.")
 	cmdFlags.Int(fmt.Sprintf("%v%v", prefix, "logs.loki.maxLines"), defaultConfig.Logs.Loki.MaxLines, "Maximum lines returned per attempt; 0 for unlimited.")
 	cmdFlags.String(fmt.Sprintf("%v%v", prefix, "logs.loki.timePadding"), defaultConfig.Logs.Loki.TimePadding.String(), "Padding added around the container start/end window.")
-	cmdFlags.String(fmt.Sprintf("%v%v", prefix, "logs.loki.lookback"), defaultConfig.Logs.Loki.Lookback.String(), "Window queried when no container start time is recorded.")
 	return cmdFlags
 }

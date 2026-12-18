@@ -424,7 +424,6 @@ Distributed Flyte 2 core services
 | configuration.dataproxy.logs.loki.basicAuth | object | `{"password":"","passwordPath":"","username":""}` | Rendered into the configuration Secret. passwordPath names a mounted file instead; mutually exclusive with password. |
 | configuration.dataproxy.logs.loki.bearerToken | string | `""` | Rendered into the configuration Secret. |
 | configuration.dataproxy.logs.loki.bearerTokenPath | string | `""` | File holding the bearer token; mutually exclusive with bearerToken. |
-| configuration.dataproxy.logs.loki.lookback | string | `"168h"` | Window queried when no container start time was recorded. |
 | configuration.dataproxy.logs.loki.maxLines | int | `0` | 0 for unlimited. |
 | configuration.dataproxy.logs.loki.pageSize | int | `1000` | Keep at or below Loki's max_entries_limit_per_query. |
 | configuration.dataproxy.logs.loki.queryTemplate | string | `""` | LogQL selector (fields .Namespace, .PodName, .ContainerName). Empty uses the binary default (Promtail/Alloy labels). Rendered through tpl, so escape braces: '{k8s_pod_name="{{ "{{" }} .PodName {{ "}}" }}"}' |

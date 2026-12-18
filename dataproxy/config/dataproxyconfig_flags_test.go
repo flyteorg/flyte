@@ -386,18 +386,4 @@ func TestDataProxyConfig_SetFlags(t *testing.T) {
 			}
 		})
 	})
-	t.Run("Test_logs.loki.lookback", func(t *testing.T) {
-
-		t.Run("Override", func(t *testing.T) {
-			testValue := defaultConfig.Logs.Loki.Lookback.String()
-
-			cmdFlags.Set("logs.loki.lookback", testValue)
-			if vString, err := cmdFlags.GetString("logs.loki.lookback"); err == nil {
-				testDecodeJson_DataProxyConfig(t, fmt.Sprintf("%v", vString), &actual.Logs.Loki.Lookback)
-
-			} else {
-				assert.FailNow(t, err.Error())
-			}
-		})
-	})
 }

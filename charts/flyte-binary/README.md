@@ -134,7 +134,6 @@ Chart for basic single Flyte executable deployment
 | flyte-core-components.dataproxy.logs.loki.basicAuth.username | string | `""` |  |
 | flyte-core-components.dataproxy.logs.loki.bearerToken | string | `""` |  |
 | flyte-core-components.dataproxy.logs.loki.bearerTokenPath | string | `""` |  |
-| flyte-core-components.dataproxy.logs.loki.lookback | string | `"168h"` |  |
 | flyte-core-components.dataproxy.logs.loki.maxLines | int | `0` |  |
 | flyte-core-components.dataproxy.logs.loki.pageSize | int | `1000` |  |
 | flyte-core-components.dataproxy.logs.loki.queryTemplate | string | `""` |  |

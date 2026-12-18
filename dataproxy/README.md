@@ -44,6 +44,11 @@ reads stored lines from Grafana Loki and does not follow a running pod; a query 
 returns no lines counts as not found. Use `[k8s, loki]` to keep logs readable after the
 pod is deleted.
 
+Loki searches from the primary container's start through its finish, with one minute
+of padding on each side by default. Running containers are queried through the
+current time. If only the finish time is available, Loki searches within the padding
+around that time. With neither timestamp, Flyte skips Loki and tries the next streamer.
+
 | Field | Description | Default |
 |-------|-------------|---------|
 | `dataproxy.logs.streamers` | Ordered list of log streamers: `k8s`, `loki` | `[k8s]` |
@@ -58,7 +63,6 @@ pod is deleted.
 | `dataproxy.logs.loki.pageSize` | Lines per `query_range` call; keep at or below Loki's `max_entries_limit_per_query` | `1000` |
 | `dataproxy.logs.loki.maxLines` | Cap on lines returned per attempt; `0` for unlimited | `0` |
 | `dataproxy.logs.loki.timePadding` | Padding added around the recorded container start/end window | `1m` |
-| `dataproxy.logs.loki.lookback` | Window queried when the log context has no container start time | `168h` |
 
 Match `queryTemplate` to the labels your collector attaches (the OpenTelemetry collector,
 for example, uses `k8s_namespace_name`, `k8s_pod_name` and `k8s_container_name`).

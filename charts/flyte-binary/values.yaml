@@ -67,8 +67,6 @@ flyte-core-components:
         maxLines: 0
         # timePadding Widens the query window around the recorded container start/end.
         timePadding: 1m
-        # lookback Window queried when no container start time was recorded.
-        lookback: 168h
 
   # Flyte-native secrets (flyte create secret): the secret service writes Kubernetes
   # Secrets into this namespace, and the pod webhook's embedded secret manager reads

@@ -662,8 +662,6 @@ configuration:
         maxLines: 0
         # -- Widens the query window around the recorded container start/end.
         timePadding: 1m
-        # -- Window queried when no container start time was recorded.
-        lookback: 168h
 
   secret:
     # -- Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service.

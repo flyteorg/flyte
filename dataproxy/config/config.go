@@ -73,7 +73,6 @@ type LokiConfig struct {
 	PageSize        int                 `json:"pageSize" pflag:",Lines per Loki query_range request; must not exceed Loki's max_entries_limit_per_query."`
 	MaxLines        int                 `json:"maxLines" pflag:",Maximum lines returned per attempt; 0 for unlimited."`
 	TimePadding     config.Duration     `json:"timePadding" pflag:",Padding added around the container start/end window."`
-	Lookback        config.Duration     `json:"lookback" pflag:",Window queried when no container start time is recorded."`
 }
 
 type LokiBasicAuthConfig struct {
@@ -89,7 +88,6 @@ func DefaultLokiConfig() LokiConfig {
 		Timeout:       config.Duration{Duration: 30 * time.Second},
 		PageSize:      1000,
 		TimePadding:   config.Duration{Duration: time.Minute},
-		Lookback:      config.Duration{Duration: 7 * 24 * time.Hour},
 	}
 }
 

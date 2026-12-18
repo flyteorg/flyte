@@ -112,7 +112,11 @@ func (s *LokiLogStreamer) fetch(ctx context.Context, logContext *core.LogContext
 		return connect.NewError(connect.CodeInternal, err)
 	}
 
-	start, end := s.queryWindow(container)
+	start, end, ok := s.queryWindow(container, time.Now())
+	if !ok {
+		return connect.NewError(connect.CodeNotFound, fmt.Errorf("loki: no usable time window for pod %s/%s container %s",
+			pod.GetNamespace(), pod.GetPodName(), container.GetContainerName()))
+	}
 	logger.Debugf(ctx, "loki: querying %q for pod %s/%s container %s from %s to %s",
 		query, pod.GetNamespace(), pod.GetPodName(), container.GetContainerName(), start, end)
 
@@ -208,24 +212,29 @@ func (s *LokiLogStreamer) renderQuery(pod *core.PodLogContext, container *core.C
 	return buf.String(), nil
 }
 
-func (s *LokiLogStreamer) queryWindow(container *core.ContainerContext) (time.Time, time.Time) {
-	now := time.Now()
-	padding := s.cfg.TimePadding.Duration
-
+func (s *LokiLogStreamer) queryWindow(container *core.ContainerContext, now time.Time) (time.Time, time.Time, bool) {
 	process := container.GetProcess()
-	if process.GetContainerStartTime() == nil {
-		return now.Add(-s.cfg.Lookback.Duration), now
+	start, finish := process.GetContainerStartTime(), process.GetContainerEndTime()
+	// Kubernetes may report an unset StartedAt as the Go zero time.
+	if !start.IsValid() || start.AsTime().IsZero() {
+		start = finish
+	}
+	if !start.IsValid() || start.AsTime().IsZero() {
+		return time.Time{}, time.Time{}, false
 	}
 
-	start := process.GetContainerStartTime().AsTime().Add(-padding)
-	end := now
-	if process.GetContainerEndTime() != nil {
-		end = process.GetContainerEndTime().AsTime().Add(padding)
-		if end.After(now) {
-			end = now
+	padding := s.cfg.TimePadding.Duration
+	from := start.AsTime().Add(-padding)
+	to := now
+	if finish != nil {
+		if !finish.IsValid() || finish.AsTime().Before(start.AsTime()) {
+			return time.Time{}, time.Time{}, false
+		}
+		if padded := finish.AsTime().Add(padding); padded.Before(now) {
+			to = padded
 		}
 	}
-	return start, end
+	return from, to, from.Before(to)
 }
 
 type lokiQueryRangeResponse struct {

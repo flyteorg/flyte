@@ -161,33 +161,47 @@ func TestLokiLogStreamer_StopsAtMaxLines(t *testing.T) {
 	assert.Equal(t, 2, requests)
 }
 
-func TestLokiLogStreamer_UsesLookbackWhenNoStartTime(t *testing.T) {
-	var q map[string][]string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q = r.URL.Query()
-		_, _ = w.Write(lokiResponse(nil))
+func TestLokiLogStreamer_QueryWindow(t *testing.T) {
+	streamer, err := NewLokiLogStreamer(newLokiTestConfig("http://loki"))
+	require.NoError(t, err)
+	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	start := now.Add(-48 * time.Hour)
+	finish := start.Add(5 * time.Minute)
+	recent := now.Add(-time.Second)
+	zero := time.Time{}
+	for _, tc := range []struct {
+		name          string
+		start, finish *time.Time
+		from, to      time.Time
+	}{
+		{"running", &start, nil, start.Add(-time.Minute), now},
+		{"just finished", &start, &recent, start.Add(-time.Minute), now},
+		{"finish only", nil, &finish, finish.Add(-time.Minute), finish.Add(time.Minute)},
+		{"unset start", &zero, &finish, finish.Add(-time.Minute), finish.Add(time.Minute)},
+		{"reversed", &finish, &start, zero, zero},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, container, err := GetPrimaryPodAndContainer(newLokiLogContext(tc.start, tc.finish))
+			require.NoError(t, err)
+			from, to, ok := streamer.queryWindow(container, now)
+			assert.Equal(t, !tc.from.IsZero(), ok)
+			assert.Equal(t, tc.from, from)
+			assert.Equal(t, tc.to, to)
+		})
+	}
+}
+
+func TestLokiLogStreamer_NoTimestampsTriesNextStreamerWithoutQuery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("unexpected Loki request without task timestamps")
 	}))
 	defer server.Close()
-
-	cfg := newLokiTestConfig(server.URL)
-	cfg.Lookback = stdconfig.Duration{Duration: 2 * time.Hour}
-
-	streamer, err := NewLokiLogStreamer(cfg)
+	loki, err := NewLokiLogStreamer(newLokiTestConfig(server.URL))
 	require.NoError(t, err)
-
-	before := time.Now()
-	lines, err := collectLines(t, streamer, newLokiLogContext(nil, nil))
-	after := time.Now()
-	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
-	assert.Empty(t, lines)
-
-	startNs, err := strconv.ParseInt(q["start"][0], 10, 64)
+	next := &fakeLogStreamer{}
+	err = NewFallbackLogStreamer(loki, next).TailLogs(context.Background(), newLokiLogContext(nil, nil), nil)
 	require.NoError(t, err)
-	endNs, err := strconv.ParseInt(q["end"][0], 10, 64)
-	require.NoError(t, err)
-	assert.True(t, startNs >= before.Add(-2*time.Hour).UnixNano(), "start should be ~now-lookback")
-	assert.True(t, startNs <= after.Add(-2*time.Hour).UnixNano(), "start should be ~now-lookback")
-	assert.True(t, endNs >= before.UnixNano() && endNs <= after.UnixNano(), "end should be ~now")
+	assert.Equal(t, 1, next.calls)
 }
 
 func TestLokiLogStreamer_EmptyResultTriesNextStreamer(t *testing.T) {
@@ -200,7 +214,8 @@ func TestLokiLogStreamer_EmptyResultTriesNextStreamer(t *testing.T) {
 	require.NoError(t, err)
 	next := &fakeLogStreamer{}
 
-	err = NewFallbackLogStreamer(loki, next).TailLogs(context.Background(), newLokiLogContext(nil, nil), nil)
+	start := time.Now().Add(-time.Minute)
+	err = NewFallbackLogStreamer(loki, next).TailLogs(context.Background(), newLokiLogContext(&start, nil), nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, next.calls)
