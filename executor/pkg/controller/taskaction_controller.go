@@ -2283,13 +2283,32 @@ func validateTaskAction(taskAction *flyteorgv1.TaskAction, registry pluginResolv
 	return p, timeouts, "", nil
 }
 
+// conditionMessageLimit is the maxLength of metav1.Condition.Message
+// (+kubebuilder:validation:MaxLength=32768), which the TaskAction CRD copies.
+// apimachinery exports no constant for it. A longer message makes the
+// apiserver reject the status update, so the TaskAction never leaves its
+// last accepted phase.
+const conditionMessageLimit = 32768
+
+// truncatedSuffix ends a condition message that conditionMessage has cut.
+const truncatedSuffix = " ... (truncated)"
+
+// conditionMessage cuts message to conditionMessageLimit bytes. The full
+// message stays in the ErrorState and the error document of the task.
+func conditionMessage(message string) string {
+	if len(message) <= conditionMessageLimit {
+		return message
+	}
+	return truncateUTF8(message, conditionMessageLimit-len(truncatedSuffix)) + truncatedSuffix
+}
+
 // setCondition sets or updates a condition on the TaskAction.
 func setCondition(taskAction *flyteorgv1.TaskAction, conditionType flyteorgv1.TaskActionConditionType, status metav1.ConditionStatus, reason flyteorgv1.TaskActionConditionReason, message string) {
 	condition := metav1.Condition{
 		Type:    string(conditionType),
 		Status:  status,
 		Reason:  string(reason),
-		Message: message,
+		Message: conditionMessage(message),
 	}
 	meta.SetStatusCondition(&taskAction.Status.Conditions, condition)
 }
