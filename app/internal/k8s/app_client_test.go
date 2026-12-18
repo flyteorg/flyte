@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache/informertest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	appconfig "github.com/flyteorg/flyte/v2/app/config"
 	"github.com/flyteorg/flyte/v2/app/internal/config"
@@ -74,7 +76,7 @@ func testClient(t *testing.T, objs ...client.Object) *AppK8sClient {
 		MaxRequestTimeout:     time.Hour,
 		WatchBufferSize:       100,
 	}
-	return NewAppK8sClient(fc, nil, AppNamespace, cfg)
+	return NewAppK8sClient(fc, nil, AppNamespace, cfg, "", true)
 }
 
 // testApp builds a minimal flyteapp.App for use in tests.
@@ -99,7 +101,7 @@ func testApp(project, domain, name, image string) *flyteapp.App {
 
 func TestDeploy_DefaultConfigCapsTimeoutAtKnativeDefaultMax(t *testing.T) {
 	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
-	c := NewAppK8sClient(fc, nil, AppNamespace, appconfig.GetInternalAppConfig())
+	c := NewAppK8sClient(fc, nil, AppNamespace, appconfig.GetInternalAppConfig(), "", true)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
 	app.Spec.Timeouts = &flyteapp.TimeoutConfig{RequestTimeout: durationpb.New(20 * time.Minute)}
 
@@ -853,7 +855,7 @@ func TestHandleKServiceEvent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(string(tt.eventType), func(t *testing.T) {
 			c := testClient(t)
-			ch := c.Subscribe("myapp")
+			ch := c.Subscribe(testAppIDFor("myapp"))
 			c.handleKServiceEvent(context.Background(), ksvc, tt.eventType)
 
 			select {
@@ -1004,8 +1006,8 @@ func TestPodDeploymentStatus(t *testing.T) {
 
 func TestSubscribe_ReceivesEvent(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("myapp")
-	defer c.Unsubscribe("myapp", ch)
+	ch := c.Subscribe(testAppIDFor("myapp"))
+	defer c.Unsubscribe(testAppIDFor("myapp"), ch)
 
 	ksvc := testKsvc("myapp", AppNamespace, "100")
 	c.handleKServiceEvent(context.Background(), ksvc, k8swatch.Added)
@@ -1020,8 +1022,8 @@ func TestSubscribe_ReceivesEvent(t *testing.T) {
 
 func TestSubscribe_AppSpecificDoesNotReceiveOtherApps(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("app1")
-	defer c.Unsubscribe("app1", ch)
+	ch := c.Subscribe(testAppIDFor("app1"))
+	defer c.Unsubscribe(testAppIDFor("app1"), ch)
 
 	// Event for app2 should not be delivered to app1 subscriber.
 	c.handleKServiceEvent(context.Background(), testKsvc("app2", AppNamespace, "1"), k8swatch.Added)
@@ -1036,8 +1038,8 @@ func TestSubscribe_AppSpecificDoesNotReceiveOtherApps(t *testing.T) {
 
 func TestUnsubscribe_ClosesChannel(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("myapp")
-	c.Unsubscribe("myapp", ch)
+	ch := c.Subscribe(testAppIDFor("myapp"))
+	c.Unsubscribe(testAppIDFor("myapp"), ch)
 
 	_, ok := <-ch
 	assert.False(t, ok, "channel should be closed after Unsubscribe")
@@ -1045,10 +1047,10 @@ func TestUnsubscribe_ClosesChannel(t *testing.T) {
 
 func TestSubscribe_MultipleSubscribers(t *testing.T) {
 	c := testClient(t)
-	ch1 := c.Subscribe("myapp")
-	ch2 := c.Subscribe("myapp")
-	defer c.Unsubscribe("myapp", ch1)
-	defer c.Unsubscribe("myapp", ch2)
+	ch1 := c.Subscribe(testAppIDFor("myapp"))
+	ch2 := c.Subscribe(testAppIDFor("myapp"))
+	defer c.Unsubscribe(testAppIDFor("myapp"), ch1)
+	defer c.Unsubscribe(testAppIDFor("myapp"), ch2)
 
 	c.handleKServiceEvent(context.Background(), testKsvc("myapp", AppNamespace, "1"), k8swatch.Added)
 
@@ -1060,6 +1062,11 @@ func TestSubscribe_MultipleSubscribers(t *testing.T) {
 			t.Fatal("expected event not received by subscriber")
 		}
 	}
+}
+
+// testAppIDFor returns the identifier testKsvc encodes for name.
+func testAppIDFor(name string) *flyteapp.Identifier {
+	return &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: name}
 }
 
 // testKsvc builds a minimal KService that kserviceToApp can parse.
@@ -1421,4 +1428,284 @@ func TestDeploy_AppleSiliconWithoutBridgeFails(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, stdErrors.IsCausedBy(err, pluginserrors.AppleSiliconNotAvailable))
 	assert.Contains(t, err.Error(), "requires an Apple Silicon devbox")
+}
+
+// --- Namespace mapping tests ---
+
+const testNamespaceTemplate = "{{ project }}-{{ domain }}"
+
+// mappedTestClient builds an AppK8sClient with namespaceMapping set, backed by a fake
+// K8s client. It returns the fake client too so tests can inspect what was written.
+func mappedTestClient(t *testing.T, createNamespaces bool, objs ...client.Object) (*AppK8sClient, client.WithWatch) {
+	t.Helper()
+	return templateTestClient(t, testNamespaceTemplate, createNamespaces, interceptor.Funcs{}, objs...)
+}
+
+// templateTestClient is mappedTestClient with another template and k8s calls intercepted by funcs.
+func templateTestClient(t *testing.T, template string, createNamespaces bool, funcs interceptor.Funcs, objs ...client.Object) (*AppK8sClient, client.WithWatch) {
+	t.Helper()
+	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
+	cfg := &config.InternalAppConfig{
+		DefaultRequestTimeout: 5 * time.Minute,
+		MaxRequestTimeout:     time.Hour,
+		WatchBufferSize:       100,
+		// The default, as in appconfig.
+		NamespacedNameSuffixTemplate: "{{ project }}-{{ domain }}",
+	}
+	return NewAppK8sClient(fc, nil, AppNamespace, cfg, template, createNamespaces), fc
+}
+
+// managedKsvc builds a KService as Deploy writes it, in namespace ns.
+func managedKsvc(project, domain, name, ns string) *servingv1.Service {
+	id := &flyteapp.Identifier{Project: project, Domain: domain, Name: name}
+	return &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      KServiceName(id),
+			Namespace: ns,
+			Labels: map[string]string{
+				labelAppManaged: "true",
+				labelProject:    project,
+				labelDomain:     domain,
+				labelAppName:    name,
+			},
+			Annotations: map[string]string{
+				annotationAppID: project + "/" + domain + "/" + name,
+			},
+		},
+	}
+}
+
+func TestDeploy_MappedNamespace(t *testing.T) {
+	c, fc := mappedTestClient(t, true)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	// The mapped namespace was created and holds the KService, under the same name as before.
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "proj-dev"}, &corev1.Namespace{}))
+	ksvc := &servingv1.Service{}
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: "proj-dev"}, ksvc))
+	err := fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, &servingv1.Service{})
+	assert.True(t, k8serrors.IsNotFound(err), "KService must not be created in the default namespace")
+
+	// Apps calling other apps of the project-domain resolve them in the mapped namespace.
+	var pattern string
+	for _, e := range ksvc.Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "INTERNAL_APP_ENDPOINT_PATTERN" {
+			pattern = e.Value
+		}
+	}
+	assert.Equal(t, "http://{app_fqdn}-proj-dev.proj-dev.svc.cluster.local", pattern)
+}
+
+func TestDeploy_EmptyTemplateUsesDefaultNamespace(t *testing.T) {
+	c := testClient(t)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	err := c.k8sClient.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, &servingv1.Service{})
+	require.NoError(t, err)
+}
+
+func TestDeploy_MappedNamespaceMissingWithoutCreateNamespaces(t *testing.T) {
+	c, fc := mappedTestClient(t, false)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+
+	err := c.Deploy(context.Background(), app)
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	assert.Contains(t, err.Error(), `"proj-dev"`)
+
+	list := &servingv1.ServiceList{}
+	require.NoError(t, fc.List(context.Background(), list))
+	assert.Empty(t, list.Items)
+}
+
+func TestDeploy_MappedNamespaceExistsWithoutCreateNamespaces(t *testing.T) {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "proj-dev"}}
+	c, fc := mappedTestClient(t, false, ns)
+
+	require.NoError(t, c.Deploy(context.Background(), testApp("proj", "dev", "myapp", "nginx:latest")))
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: "proj-dev"}, &servingv1.Service{}))
+}
+
+func TestDeploy_InvalidMappedNamespace(t *testing.T) {
+	c, _ := mappedTestClient(t, true)
+
+	err := c.Deploy(context.Background(), testApp("Proj_X", "dev", "myapp", "nginx:latest"))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+}
+
+func TestMappedNamespace_GetStopDelete(t *testing.T) {
+	c, fc := mappedTestClient(t, true)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	require.NoError(t, c.Deploy(context.Background(), app))
+
+	got, err := c.GetApp(context.Background(), app.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "proj-dev", got.GetStatus().GetK8SMetadata().GetNamespace())
+
+	require.NoError(t, c.Stop(context.Background(), app.Metadata.Id))
+	stopped := &servingv1.Service{}
+	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: "proj-dev"}, stopped))
+	assert.Equal(t, "true", stopped.Labels[labelAppStopped])
+
+	require.NoError(t, c.Delete(context.Background(), app.Metadata.Id))
+	_, err = c.GetApp(context.Background(), app.Metadata.Id)
+	assert.True(t, k8serrors.IsNotFound(err))
+}
+
+func TestMappedNamespace_StopAndDeleteMissingAppAreNoOps(t *testing.T) {
+	c, _ := mappedTestClient(t, true)
+
+	assert.NoError(t, c.Stop(context.Background(), testAppIDFor("missing")))
+	assert.NoError(t, c.Delete(context.Background(), testAppIDFor("missing")))
+}
+
+func TestMappedNamespace_List(t *testing.T) {
+	c, _ := mappedTestClient(t, true,
+		managedKsvc("proj", "dev", "mapped", "proj-dev"),
+		// Deployed before the template was set: not used until redeployed.
+		managedKsvc("proj", "dev", "legacy", AppNamespace),
+		managedKsvc("other", "dev", "otherapp", "other-dev"),
+		// Labelled for proj/dev, but in a namespace this install does not map to it.
+		managedKsvc("proj", "dev", "foreign", "another-install"),
+	)
+
+	apps, _, err := c.List(context.Background(), "proj", "dev", 0, "")
+	require.NoError(t, err)
+	var names []string
+	for _, a := range apps {
+		names = append(names, a.GetMetadata().GetId().GetName())
+	}
+	assert.ElementsMatch(t, []string{"mapped"}, names)
+
+	all, _, err := c.List(context.Background(), "", "", 0, "")
+	require.NoError(t, err)
+	assert.Len(t, all, 2)
+}
+
+func TestMappedNamespace_Replicas(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "myapp-abc",
+			Namespace: "proj-dev",
+			Labels:    map[string]string{labelKnativeService: "myapp-proj-dev"},
+		},
+	}
+	c, fc := mappedTestClient(t, true, managedKsvc("proj", "dev", "myapp", "proj-dev"), pod)
+
+	replicas, err := c.GetReplicas(context.Background(), testAppIDFor("myapp"))
+	require.NoError(t, err)
+	require.Len(t, replicas, 1)
+	assert.Equal(t, "myapp-abc", replicas[0].GetMetadata().GetId().GetName())
+
+	replicaID := &flyteapp.ReplicaIdentifier{AppId: testAppIDFor("myapp"), Name: "myapp-abc"}
+	require.NoError(t, c.DeleteReplica(context.Background(), replicaID))
+	err = fc.Get(context.Background(), client.ObjectKey{Name: "myapp-abc", Namespace: "proj-dev"}, &corev1.Pod{})
+	assert.True(t, k8serrors.IsNotFound(err))
+}
+
+func TestAppNamespace(t *testing.T) {
+	c, _ := mappedTestClient(t, true)
+	ns, err := c.AppNamespace(testAppIDFor("myapp"))
+	require.NoError(t, err)
+	assert.Equal(t, "proj-dev", ns)
+
+	c = testClient(t)
+	ns, err = c.AppNamespace(testAppIDFor("myapp"))
+	require.NoError(t, err)
+	assert.Equal(t, AppNamespace, ns, "an empty template keeps the configured namespace")
+}
+
+func TestOwnsKService(t *testing.T) {
+	mapped, _ := mappedTestClient(t, true)
+	unmapped := testClient(t)
+
+	tests := []struct {
+		name         string
+		ksvc         *servingv1.Service
+		wantMapped   bool
+		wantUnmapped bool
+	}{
+		{"default namespace", managedKsvc("proj", "dev", "a", AppNamespace), false, true},
+		{"mapped namespace", managedKsvc("proj", "dev", "a", "proj-dev"), true, false},
+		{"another project's namespace", managedKsvc("proj", "dev", "a", "other-dev"), false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantMapped, mapped.ownsKService(tt.ksvc))
+			assert.Equal(t, tt.wantUnmapped, unmapped.ownsKService(tt.ksvc))
+		})
+	}
+}
+
+func TestSubscribe_SameNameInTwoProjectDomains(t *testing.T) {
+	c, _ := mappedTestClient(t, true)
+	devID := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
+	prodID := &flyteapp.Identifier{Project: "proj", Domain: "prod", Name: "myapp"}
+	devCh := c.Subscribe(devID)
+	defer c.Unsubscribe(devID, devCh)
+	prodCh := c.Subscribe(prodID)
+	defer c.Unsubscribe(prodID, prodCh)
+
+	c.handleKServiceEvent(context.Background(), managedKsvc("proj", "prod", "myapp", "proj-prod"), k8swatch.Added)
+
+	select {
+	case resp := <-prodCh:
+		assert.Equal(t, "prod", resp.GetCreateEvent().GetApp().GetMetadata().GetId().GetDomain())
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("expected event not received")
+	}
+	select {
+	case <-devCh:
+		t.Fatal("dev subscriber received the prod app's event")
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+// --- Review follow-ups: org canonicalization, template rendering the default
+// namespace, and mapped namespaces deleted after they were checked ---
+
+const orgNamespaceTemplate = "{{ org }}-{{ project }}-{{ domain }}"
+
+func TestOrgTemplate_OrgUsedAsGiven(t *testing.T) {
+	ctx := context.Background()
+	c, fc := templateTestClient(t, orgNamespaceTemplate, true, interceptor.Funcs{})
+
+	// Deployed without an org: the empty {{ org }} is dropped, as for runs.
+	require.NoError(t, c.Deploy(ctx, testApp("proj", "dev", "myapp", "nginx:latest")))
+	require.NoError(t, fc.Get(ctx, client.ObjectKey{Name: "myapp-proj-dev", Namespace: "proj-dev"}, &servingv1.Service{}))
+
+	// An explicit default org renders like any other org, as placeRootAction does,
+	// so the app lands in the namespace its project-domain's tasks use.
+	app := testApp("proj", "dev", "other", "nginx:latest")
+	app.Metadata.Id.Org = defaultOrg
+	require.NoError(t, c.Deploy(ctx, app))
+	require.NoError(t, fc.Get(ctx, client.ObjectKey{Name: "other-proj-dev", Namespace: defaultOrg + "-proj-dev"}, &servingv1.Service{}))
+
+	got, err := c.GetApp(ctx, app.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, defaultOrg+"-proj-dev", got.GetStatus().GetK8SMetadata().GetNamespace())
+
+	apps, _, err := c.List(ctx, "proj", "dev", 0, "")
+	require.NoError(t, err)
+	assert.Len(t, apps, 2, "both apps are owned in the namespaces their stored org renders")
+}
+
+func TestOrgTemplate_ExplicitOrg(t *testing.T) {
+	ctx := context.Background()
+	c, fc := templateTestClient(t, orgNamespaceTemplate, true, interceptor.Funcs{})
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Metadata.Id.Org = "acme"
+
+	require.NoError(t, c.Deploy(ctx, app))
+	require.NoError(t, fc.Get(ctx, client.ObjectKey{Name: "myapp-proj-dev", Namespace: "acme-proj-dev"}, &servingv1.Service{}))
+
+	got, err := c.GetApp(ctx, app.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "acme", got.GetMetadata().GetId().GetOrg())
+	assert.Equal(t, "acme-proj-dev", got.GetStatus().GetK8SMetadata().GetNamespace())
 }

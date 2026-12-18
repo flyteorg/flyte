@@ -22,6 +22,11 @@ data:
       {{- with .Values.configuration.internalApps }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
+    {{- /* Apps follow the same mapping as tasks. Not passed through tpl: the template's {{ project }} placeholders are Flyte's, not Helm's. */}}
+    {{- with .Values.configuration.namespaceMapping }}
+    namespaceMapping:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
   {{- with .Values.configuration.inline }}
   100-inline.yaml: |
     {{- tpl (toYaml .) $ | nindent 4 }}

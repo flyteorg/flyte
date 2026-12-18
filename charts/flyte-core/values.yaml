@@ -502,10 +502,18 @@ configuration:
     timeout: 30s
     clusterName: flyte
 
-  # Where each run's TaskActions and pods are created. template is rendered from the run's
-  # project and domain, such as "{{ project }}-{{ domain }}" ({{ org }} is also supported), and is
-  # not passed through tpl. Empty runs everything in kubernetes.namespace. Set createNamespaces
-  # to false when namespaces are provisioned separately; runs mapped to a missing one then fail.
+  # Where each run's TaskActions and pods, and each app's Knative Service and pods, are created.
+  # template is rendered from the run's or app's project and domain, such as
+  # "{{ project }}-{{ domain }}" ({{ org }} is also supported), and is not passed through tpl.
+  # Empty runs everything in kubernetes.namespace. Set createNamespaces to false when namespaces
+  # are provisioned separately; runs and app deployments mapped to a missing one then fail.
+  # Apps keep their Knative Service name ({name}-{project}-{domain}) in a mapped namespace, so
+  # their public URL stays the same only if Knative's domain template leaves out the namespace
+  # (e.g. "{{.Name}}.{{.Domain}}"). Apps are only looked up in the namespace the current template
+  # renders: delete apps before setting or changing the template and deploy them again afterwards,
+  # or their old Knative Service keeps claiming the same public URL. Secrets, image pull secrets and the
+  # service account an app uses (including internalApps.defaultServiceAccount) must exist in its
+  # mapped namespace.
   # A namespace Flyte creates is empty: add the service account, image pull secrets, quotas and
   # RBAC its pods need yourself. Secrets from the Kubernetes secret manager are only injected into
   # pods in its own namespace, so tasks in a mapped namespace need another secret manager or
