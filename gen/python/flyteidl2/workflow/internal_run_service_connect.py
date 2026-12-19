@@ -38,6 +38,9 @@ class InternalRunService(Protocol):
     async def lookup_action(self, request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest, ctx: RequestContext) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
+    async def list_child_traces(self, request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest, ctx: RequestContext) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+
 
 class InternalRunServiceASGIApplication(ConnectASGIApplication[InternalRunService]):
     def __init__(self, service: InternalRunService | AsyncGenerator[InternalRunService], *, interceptors: Iterable[Interceptor]=(), read_max_bytes: int | None = None, compressions: Iterable[Compression] | None = None) -> None:
@@ -113,6 +116,16 @@ class InternalRunServiceASGIApplication(ConnectASGIApplication[InternalRunServic
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=svc.lookup_action,
+                ),
+                "/flyteidl2.workflow.InternalRunService/ListChildTraces": Endpoint.unary(
+                    method=MethodInfo(
+                        name="ListChildTraces",
+                        service_name="flyteidl2.workflow.InternalRunService",
+                        input=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+                        output=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=svc.list_child_traces,
                 ),
             },
             interceptors=interceptors,
@@ -267,6 +280,26 @@ class InternalRunServiceClient(ConnectClient):
             timeout_ms=timeout_ms,
         )
 
+    async def list_child_traces(
+        self,
+        request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse:
+        return await self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListChildTraces",
+                service_name="flyteidl2.workflow.InternalRunService",
+                input=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+                output=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
 
 class InternalRunServiceSync(Protocol):
     def record_action(self, request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.RecordActionRequest, ctx: RequestContext) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.RecordActionResponse:
@@ -282,6 +315,8 @@ class InternalRunServiceSync(Protocol):
     def record_action_event_stream(self, request: Iterator[flyteidl2_dot_workflow_dot_internal__run__service__pb2.RecordActionEventStreamRequest], ctx: RequestContext) -> Iterator[flyteidl2_dot_workflow_dot_internal__run__service__pb2.RecordActionEventStreamResponse]:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
     def lookup_action(self, request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest, ctx: RequestContext) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
+    def list_child_traces(self, request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest, ctx: RequestContext) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse:
         raise ConnectError(Code.UNIMPLEMENTED, "Not implemented")
 
 
@@ -358,6 +393,16 @@ class InternalRunServiceWSGIApplication(ConnectWSGIApplication):
                         idempotency_level=IdempotencyLevel.UNKNOWN,
                     ),
                     function=service.lookup_action,
+                ),
+                "/flyteidl2.workflow.InternalRunService/ListChildTraces": EndpointSync.unary(
+                    method=MethodInfo(
+                        name="ListChildTraces",
+                        service_name="flyteidl2.workflow.InternalRunService",
+                        input=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+                        output=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse,
+                        idempotency_level=IdempotencyLevel.UNKNOWN,
+                    ),
+                    function=service.list_child_traces,
                 ),
             },
             interceptors=interceptors,
@@ -506,6 +551,26 @@ class InternalRunServiceClientSync(ConnectClientSync):
                 service_name="flyteidl2.workflow.InternalRunService",
                 input=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest,
                 output=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse,
+                idempotency_level=IdempotencyLevel.UNKNOWN,
+            ),
+            headers=headers,
+            timeout_ms=timeout_ms,
+        )
+
+    def list_child_traces(
+        self,
+        request: flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+        *,
+        headers: Headers | Mapping[str, str] | None = None,
+        timeout_ms: int | None = None,
+    ) -> flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse:
+        return self.execute_unary(
+            request=request,
+            method=MethodInfo(
+                name="ListChildTraces",
+                service_name="flyteidl2.workflow.InternalRunService",
+                input=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest,
+                output=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse,
                 idempotency_level=IdempotencyLevel.UNKNOWN,
             ),
             headers=headers,

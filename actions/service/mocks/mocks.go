@@ -238,6 +238,74 @@ func (_c *ActionsClientInterface_ListChildActions_Call) RunAndReturn(run func(ct
 	return _c
 }
 
+// ListChildTraces provides a mock function for the type ActionsClientInterface
+func (_mock *ActionsClientInterface) ListChildTraces(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*workflow.ChildTrace, error) {
+	ret := _mock.Called(ctx, parentActionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListChildTraces")
+	}
+
+	var r0 []*workflow.ChildTrace
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) ([]*workflow.ChildTrace, error)); ok {
+		return returnFunc(ctx, parentActionID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) []*workflow.ChildTrace); ok {
+		r0 = returnFunc(ctx, parentActionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]*workflow.ChildTrace)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *common.ActionIdentifier) error); ok {
+		r1 = returnFunc(ctx, parentActionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// ActionsClientInterface_ListChildTraces_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListChildTraces'
+type ActionsClientInterface_ListChildTraces_Call struct {
+	*mock.Call
+}
+
+// ListChildTraces is a helper method to define mock.On call
+//   - ctx context.Context
+//   - parentActionID *common.ActionIdentifier
+func (_e *ActionsClientInterface_Expecter) ListChildTraces(ctx interface{}, parentActionID interface{}) *ActionsClientInterface_ListChildTraces_Call {
+	return &ActionsClientInterface_ListChildTraces_Call{Call: _e.mock.On("ListChildTraces", ctx, parentActionID)}
+}
+
+func (_c *ActionsClientInterface_ListChildTraces_Call) Run(run func(ctx context.Context, parentActionID *common.ActionIdentifier)) *ActionsClientInterface_ListChildTraces_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *common.ActionIdentifier
+		if args[1] != nil {
+			arg1 = args[1].(*common.ActionIdentifier)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *ActionsClientInterface_ListChildTraces_Call) Return(childTraces []*workflow.ChildTrace, err error) *ActionsClientInterface_ListChildTraces_Call {
+	_c.Call.Return(childTraces, err)
+	return _c
+}
+
+func (_c *ActionsClientInterface_ListChildTraces_Call) RunAndReturn(run func(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*workflow.ChildTrace, error)) *ActionsClientInterface_ListChildTraces_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PutStatus provides a mock function for the type ActionsClientInterface
 func (_mock *ActionsClientInterface) PutStatus(ctx context.Context, actionID *common.ActionIdentifier, attempt uint32, status *workflow.ActionStatus, address *common.ActionAddress) error {
 	ret := _mock.Called(ctx, actionID, attempt, status, address)

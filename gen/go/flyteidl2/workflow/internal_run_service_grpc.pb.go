@@ -26,6 +26,7 @@ const (
 	InternalRunService_RecordActionEvents_FullMethodName       = "/flyteidl2.workflow.InternalRunService/RecordActionEvents"
 	InternalRunService_RecordActionEventStream_FullMethodName  = "/flyteidl2.workflow.InternalRunService/RecordActionEventStream"
 	InternalRunService_LookupAction_FullMethodName             = "/flyteidl2.workflow.InternalRunService/LookupAction"
+	InternalRunService_ListChildTraces_FullMethodName          = "/flyteidl2.workflow.InternalRunService/ListChildTraces"
 )
 
 // InternalRunServiceClient is the client API for InternalRunService service.
@@ -46,6 +47,8 @@ type InternalRunServiceClient interface {
 	RecordActionEventStream(ctx context.Context, opts ...grpc.CallOption) (InternalRunService_RecordActionEventStreamClient, error)
 	// Look up a single action of a prior run, for the enqueue-time recovery decision.
 	LookupAction(ctx context.Context, in *LookupActionRequest, opts ...grpc.CallOption) (*LookupActionResponse, error)
+	// List the trace actions recorded under a parent action.
+	ListChildTraces(ctx context.Context, in *ListChildTracesRequest, opts ...grpc.CallOption) (*ListChildTracesResponse, error)
 }
 
 type internalRunServiceClient struct {
@@ -185,6 +188,15 @@ func (c *internalRunServiceClient) LookupAction(ctx context.Context, in *LookupA
 	return out, nil
 }
 
+func (c *internalRunServiceClient) ListChildTraces(ctx context.Context, in *ListChildTracesRequest, opts ...grpc.CallOption) (*ListChildTracesResponse, error) {
+	out := new(ListChildTracesResponse)
+	err := c.cc.Invoke(ctx, InternalRunService_ListChildTraces_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalRunServiceServer is the server API for InternalRunService service.
 // All implementations should embed UnimplementedInternalRunServiceServer
 // for forward compatibility
@@ -203,6 +215,8 @@ type InternalRunServiceServer interface {
 	RecordActionEventStream(InternalRunService_RecordActionEventStreamServer) error
 	// Look up a single action of a prior run, for the enqueue-time recovery decision.
 	LookupAction(context.Context, *LookupActionRequest) (*LookupActionResponse, error)
+	// List the trace actions recorded under a parent action.
+	ListChildTraces(context.Context, *ListChildTracesRequest) (*ListChildTracesResponse, error)
 }
 
 // UnimplementedInternalRunServiceServer should be embedded to have forward compatible implementations.
@@ -229,6 +243,9 @@ func (UnimplementedInternalRunServiceServer) RecordActionEventStream(InternalRun
 }
 func (UnimplementedInternalRunServiceServer) LookupAction(context.Context, *LookupActionRequest) (*LookupActionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method LookupAction not implemented")
+}
+func (UnimplementedInternalRunServiceServer) ListChildTraces(context.Context, *ListChildTracesRequest) (*ListChildTracesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListChildTraces not implemented")
 }
 
 // UnsafeInternalRunServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -392,6 +409,24 @@ func _InternalRunService_LookupAction_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalRunService_ListChildTraces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListChildTracesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalRunServiceServer).ListChildTraces(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalRunService_ListChildTraces_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalRunServiceServer).ListChildTraces(ctx, req.(*ListChildTracesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalRunService_ServiceDesc is the grpc.ServiceDesc for InternalRunService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -414,6 +449,10 @@ var InternalRunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "LookupAction",
 			Handler:    _InternalRunService_LookupAction_Handler,
+		},
+		{
+			MethodName: "ListChildTraces",
+			Handler:    _InternalRunService_ListChildTraces_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

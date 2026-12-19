@@ -229,6 +229,74 @@ func (_m *InternalRunServiceClient) EXPECT() *InternalRunServiceClient_Expecter 
 	return &InternalRunServiceClient_Expecter{mock: &_m.Mock}
 }
 
+// ListChildTraces provides a mock function for the type InternalRunServiceClient
+func (_mock *InternalRunServiceClient) ListChildTraces(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	ret := _mock.Called(context1, request)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListChildTraces")
+	}
+
+	var r0 *connect.Response[workflow.ListChildTracesResponse]
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)); ok {
+		return returnFunc(context1, request)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) *connect.Response[workflow.ListChildTracesResponse]); ok {
+		r0 = returnFunc(context1, request)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*connect.Response[workflow.ListChildTracesResponse])
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) error); ok {
+		r1 = returnFunc(context1, request)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// InternalRunServiceClient_ListChildTraces_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListChildTraces'
+type InternalRunServiceClient_ListChildTraces_Call struct {
+	*mock.Call
+}
+
+// ListChildTraces is a helper method to define mock.On call
+//   - context1 context.Context
+//   - request *connect.Request[workflow.ListChildTracesRequest]
+func (_e *InternalRunServiceClient_Expecter) ListChildTraces(context1 interface{}, request interface{}) *InternalRunServiceClient_ListChildTraces_Call {
+	return &InternalRunServiceClient_ListChildTraces_Call{Call: _e.mock.On("ListChildTraces", context1, request)}
+}
+
+func (_c *InternalRunServiceClient_ListChildTraces_Call) Run(run func(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest])) *InternalRunServiceClient_ListChildTraces_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *connect.Request[workflow.ListChildTracesRequest]
+		if args[1] != nil {
+			arg1 = args[1].(*connect.Request[workflow.ListChildTracesRequest])
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *InternalRunServiceClient_ListChildTraces_Call) Return(response *connect.Response[workflow.ListChildTracesResponse], err error) *InternalRunServiceClient_ListChildTraces_Call {
+	_c.Call.Return(response, err)
+	return _c
+}
+
+func (_c *InternalRunServiceClient_ListChildTraces_Call) RunAndReturn(run func(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)) *InternalRunServiceClient_ListChildTraces_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // LookupAction provides a mock function for the type InternalRunServiceClient
 func (_mock *InternalRunServiceClient) LookupAction(context1 context.Context, request *connect.Request[workflow.LookupActionRequest]) (*connect.Response[workflow.LookupActionResponse], error) {
 	ret := _mock.Called(context1, request)
@@ -685,6 +753,74 @@ type InternalRunServiceHandler_Expecter struct {
 
 func (_m *InternalRunServiceHandler) EXPECT() *InternalRunServiceHandler_Expecter {
 	return &InternalRunServiceHandler_Expecter{mock: &_m.Mock}
+}
+
+// ListChildTraces provides a mock function for the type InternalRunServiceHandler
+func (_mock *InternalRunServiceHandler) ListChildTraces(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	ret := _mock.Called(context1, request)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListChildTraces")
+	}
+
+	var r0 *connect.Response[workflow.ListChildTracesResponse]
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)); ok {
+		return returnFunc(context1, request)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) *connect.Response[workflow.ListChildTracesResponse]); ok {
+		r0 = returnFunc(context1, request)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*connect.Response[workflow.ListChildTracesResponse])
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *connect.Request[workflow.ListChildTracesRequest]) error); ok {
+		r1 = returnFunc(context1, request)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// InternalRunServiceHandler_ListChildTraces_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListChildTraces'
+type InternalRunServiceHandler_ListChildTraces_Call struct {
+	*mock.Call
+}
+
+// ListChildTraces is a helper method to define mock.On call
+//   - context1 context.Context
+//   - request *connect.Request[workflow.ListChildTracesRequest]
+func (_e *InternalRunServiceHandler_Expecter) ListChildTraces(context1 interface{}, request interface{}) *InternalRunServiceHandler_ListChildTraces_Call {
+	return &InternalRunServiceHandler_ListChildTraces_Call{Call: _e.mock.On("ListChildTraces", context1, request)}
+}
+
+func (_c *InternalRunServiceHandler_ListChildTraces_Call) Run(run func(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest])) *InternalRunServiceHandler_ListChildTraces_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *connect.Request[workflow.ListChildTracesRequest]
+		if args[1] != nil {
+			arg1 = args[1].(*connect.Request[workflow.ListChildTracesRequest])
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *InternalRunServiceHandler_ListChildTraces_Call) Return(response *connect.Response[workflow.ListChildTracesResponse], err error) *InternalRunServiceHandler_ListChildTraces_Call {
+	_c.Call.Return(response, err)
+	return _c
+}
+
+func (_c *InternalRunServiceHandler_ListChildTraces_Call) RunAndReturn(run func(context1 context.Context, request *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)) *InternalRunServiceHandler_ListChildTraces_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // LookupAction provides a mock function for the type InternalRunServiceHandler
