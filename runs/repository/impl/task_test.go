@@ -8,7 +8,9 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
+	taskpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -167,4 +169,49 @@ func TestCreateTask_UpdatePreservesCreatedAt(t *testing.T) {
 	assert.Equal(t, original.CreatedAt, updated.CreatedAt, "create time shouldn't change")
 	assert.True(t, updated.UpdatedAt.After(original.UpdatedAt))
 	assert.Equal(t, "updated_function", updated.FunctionName)
+}
+
+// The task row's trigger summary must keep the sole trigger's automation spec
+// byte-for-byte, including bytes that are not plain ASCII (e.g. varints >= 128).
+func TestCreateTask_SingleTriggerAutomationSpecSummary(t *testing.T) {
+	db := setupTestDB(t)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM trigger_revisions")
+		db.Exec("DELETE FROM triggers")
+	})
+	repo := NewTaskRepo(db)
+	ctx := context.Background()
+
+	automationSpec := &taskpb.TriggerAutomationSpec{
+		Type: taskpb.TriggerAutomationSpecType_TYPE_SCHEDULE,
+		Automation: &taskpb.TriggerAutomationSpec_Schedule{
+			Schedule: &taskpb.Schedule{
+				Expression: &taskpb.Schedule_Rate{
+					Rate: &taskpb.FixedRate{Value: 1440, Unit: taskpb.FixedRateUnit_FIXED_RATE_UNIT_MINUTE},
+				},
+			},
+		},
+	}
+	automationSpecBytes, err := proto.Marshal(automationSpec)
+	require.NoError(t, err)
+
+	key := models.TaskKey{Project: "p", Domain: "d", Name: "daily-task", Version: "v1"}
+	trigger := &models.Trigger{
+		Project:        key.Project,
+		Domain:         key.Domain,
+		TaskName:       key.Name,
+		Name:           "daily",
+		TaskVersion:    key.Version,
+		Active:         true,
+		Spec:           []byte{},
+		AutomationSpec: automationSpecBytes,
+		AutomationType: automationSpec.GetType().String(),
+	}
+	require.NoError(t, repo.CreateTask(ctx, &models.Task{TaskKey: key, TaskSpec: []byte("{}")}, []*models.Trigger{trigger}))
+
+	retrieved, err := repo.GetTask(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, uint32(1), retrieved.TotalTriggers)
+	assert.Equal(t, "daily", retrieved.TriggerName.String)
+	assert.Equal(t, automationSpecBytes, retrieved.TriggerAutomationSpec)
 }
