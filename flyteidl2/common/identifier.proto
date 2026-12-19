@@ -7,13 +7,13 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common";
 
 message ProjectIdentifier {
-  string organization = 1 [(buf.validate.field).string.min_len = 1];
+  string organization = 1;
   string domain = 2 [(buf.validate.field).string.min_len = 1];
   string name = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message DomainIdentifier {
-  string organization = 1 [(buf.validate.field).string.min_len = 1];
+  string organization = 1;
   string name = 2 [(buf.validate.field).string.min_len = 1];
 }
 
@@ -46,7 +46,7 @@ message QueueIdentifier {
 }
 
 message ClusterConfigIdentifier {
-  string organization = 1 [(buf.validate.field).string.min_len = 1];
+  string organization = 1;
   string id = 2 [(buf.validate.field).string.min_len = 1];
 }
 
@@ -95,10 +95,7 @@ message PolicyIdentifier {
 // Unique identifier of a run.
 message RunIdentifier {
   // Org this run belongs to.
-  string org = 1 [
-    (buf.validate.field).string.min_len = 1,
-    (buf.validate.field).string.max_len = 63
-  ];
+  string org = 1 [(buf.validate.field).string.max_len = 63];
 
   // Project this run belongs to.
   string project = 2 [
@@ -141,10 +138,7 @@ message ActionAttemptIdentifier {
 // Identifies trigger within an org, project and domain
 message TriggerName {
   // Org this trigger belongs to.
-  string org = 1 [
-    (buf.validate.field).string.min_len = 1,
-    (buf.validate.field).string.max_len = 63
-  ];
+  string org = 1 [(buf.validate.field).string.max_len = 63];
 
   // Project this trigger belongs to.
   string project = 2 [
