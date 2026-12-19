@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/exp/maps"
 
 	connectorPb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
@@ -74,6 +75,26 @@ func TestPlugin(t *testing.T) {
 		connector, err = plugin.getFinalConnector(ray, &cfg, "", "production")
 		assert.NoError(t, err)
 		assert.Equal(t, connector.ConnectorDeployment.Endpoint, rayConnector.ConnectorDeployment.Endpoint)
+	})
+
+	t.Run("test getFinalConnector project-only deployment", func(t *testing.T) {
+		projectConnector := &Connector{ConnectorDeployment: &Deployment{Endpoint: "project-connector:80", Project: "flytesnacks"}}
+		domainConnector := &Connector{ConnectorDeployment: &Deployment{Endpoint: "domain-connector:80", Domain: "development"}}
+		p := Plugin{registry: Registry{
+			{project: "flytesnacks", taskTypeName: "bigquery"}: projectConnector,
+			{domain: "development", taskTypeName: "bigquery"}:  domainConnector,
+		}}
+		bigquery := &connectorPb.TaskCategory{Name: "bigquery", Version: defaultTaskTypeVersion}
+
+		for _, domain := range []string{"development", "production"} {
+			connector, err := p.getFinalConnector(bigquery, &Config{}, "flytesnacks", domain)
+			require.NoError(t, err, domain)
+			assert.Equal(t, "project-connector:80", connector.ConnectorDeployment.Endpoint, domain)
+		}
+
+		connector, err := p.getFinalConnector(bigquery, &Config{}, "other", "development")
+		require.NoError(t, err)
+		assert.Equal(t, "domain-connector:80", connector.ConnectorDeployment.Endpoint)
 	})
 
 	t.Run("test getFinalTimeout", func(t *testing.T) {
