@@ -1769,10 +1769,13 @@ func (s *RunService) WatchClusterEvents(
 	for {
 		offset := 0
 		isTerminal := IsTerminalPhase(common.ActionPhase(action.Phase))
+		// Keep the checkpoint fixed while paging: offset is relative to it, so
+		// advancing it mid-drain would skip a page of events.
+		since := lastUpdatedAt
 
 		// Drain all available cluster events for current action since lastUpdatedAt
 		for {
-			info, err := s.getClusterEventsInfo(ctx, actionID, attempt, lastUpdatedAt, offset, maxEvents)
+			info, err := s.getClusterEventsInfo(ctx, actionID, attempt, since, offset, maxEvents)
 			if err != nil {
 				return connect.NewError(connect.CodeInternal, err)
 			}
@@ -1788,7 +1791,9 @@ func (s *RunService) WatchClusterEvents(
 				lastUpdatedAt = info.lastUpdatedAt
 			}
 
-			if len(info.events) < maxEvents {
+			// ListEventsSince limits action_events rows, not cluster events: a row
+			// can carry zero or several, so page on the rows fetched.
+			if info.rowCount < maxEvents {
 				break
 			}
 			offset += maxEvents
@@ -1813,6 +1818,7 @@ func (s *RunService) WatchClusterEvents(
 
 type clusterEventsInfo struct {
 	events        []*workflow.ClusterEvent
+	rowCount      int
 	lastUpdatedAt time.Time
 	isTerminal    bool
 }
@@ -1829,7 +1835,7 @@ func (s *RunService) getClusterEventsInfo(
 		return clusterEventsInfo{}, fmt.Errorf("failed to list action events since %s: %w", since.Format(time.RFC3339Nano), err)
 	}
 
-	var info clusterEventsInfo
+	info := clusterEventsInfo{rowCount: len(eventModels)}
 	for _, model := range eventModels {
 		event, err := model.ToActionEvent()
 		if err != nil {
