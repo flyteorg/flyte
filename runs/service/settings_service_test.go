@@ -196,6 +196,15 @@ func TestCreateSettings_Validation(t *testing.T) {
 				}},
 			},
 		},
+		{
+			name: "invalid pod template name",
+			req: &settings.CreateSettingsRequest{
+				Key: &settings.SettingsKey{Org: "acme", Domain: "development"},
+				Settings: &settings.Settings{
+					PodTemplateName: &settings.StringSetting{State: stateValue, StringValue: "GPU Template"},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -555,6 +564,18 @@ func TestValidateSettings(t *testing.T) {
 		}))
 	})
 
+	t.Run("valid pod template name passes", func(t *testing.T) {
+		assert.NoError(t, validateSettings(&settings.Settings{
+			PodTemplateName: &settings.StringSetting{State: stateValue, StringValue: "gpu-template"},
+		}))
+	})
+
+	t.Run("pod template name not in VALUE state is not checked", func(t *testing.T) {
+		assert.NoError(t, validateSettings(&settings.Settings{
+			PodTemplateName: &settings.StringSetting{State: stateUnset, StringValue: "GPU Template"},
+		}))
+	})
+
 	tests := []struct {
 		name     string
 		input    *settings.Settings
@@ -615,6 +636,13 @@ func TestValidateSettings(t *testing.T) {
 				MaxActionConcurrency: concurrency(stateValue, 1),
 			}},
 			wantPath: "max_action_concurrency",
+		},
+		{
+			name: "pod template name that is not a valid Kubernetes object name",
+			input: &settings.Settings{
+				PodTemplateName: &settings.StringSetting{State: stateValue, StringValue: "GPU Template"},
+			},
+			wantPath: "pod template name",
 		},
 	}
 
