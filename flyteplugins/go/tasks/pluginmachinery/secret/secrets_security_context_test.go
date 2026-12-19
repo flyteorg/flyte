@@ -74,7 +74,7 @@ func TestSecretsWebhook_SecurityContextInjectors(t *testing.T) {
 				require.NoError(t, corev1.AddToScheme(scheme))
 				client := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(stored[0], stored[1]).Build()
 				fetcher := NewK8sSecretFetcher(kubefake.NewSimpleClientset(stored[0], stored[1]).CoreV1().Secrets(pod.Namespace))
-				injector = NewEmbeddedSecretManagerInjector(cfg.EmbeddedSecretManagerConfig, []SecretFetcher{fetcher}, client, pod.Namespace, newAlwaysMissCache(t), &cfg)
+				injector = NewEmbeddedSecretManagerInjector(cfg.EmbeddedSecretManagerConfig, []SecretFetcher{fetcher}, client, client, pod.Namespace, newAlwaysMissCache(t), &cfg)
 			}
 			result, changed, response := regressionMutator(kind, injector).Mutate(context.Background(), pod)
 			require.Nil(t, response)

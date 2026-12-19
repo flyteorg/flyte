@@ -145,15 +145,45 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
-	// successPodFileAllKeys: when group is not set, group falls back to MD5("hello") = "5d41402abc4b2a76b9719d911017c592"
+	// successPodEnvUserSecret: the group is used as the Secret name and the key as its data key, as-is (not encoded).
+	successPodEnvUserSecret := corev1.Pod{
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{},
+			Containers: []corev1.Container{
+				{
+					Name: "container1",
+					Env: []corev1.EnvVar{
+						{
+							Name:  "FLYTE_SECRETS_ENV_PREFIX",
+							Value: config.DefaultSecretEnvVarPrefix,
+						},
+						{
+							Name: config.DefaultSecretEnvVarPrefix + "USERSECRET_HELLO",
+							ValueFrom: &corev1.EnvVarSource{
+								SecretKeyRef: &corev1.SecretKeySelector{
+									Key: "hello",
+									LocalObjectReference: corev1.LocalObjectReference{
+										Name: "usersecret",
+									},
+									Optional: &optional,
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	// successPodFileAllKeys: the group is used as the Secret name and the key as its data key, as-is (not encoded).
 	successPodFileAllKeys := corev1.Pod{
 		Spec: corev1.PodSpec{
 			Volumes: []corev1.Volume{
 				{
-					Name: "gvsdimjugazgcytdgrrdeyjxgzrdsnzrhfsdsmjrgaytoyzvhezf5",
+					Name: "ovzwk3ttmvrxezlul3",
 					VolumeSource: corev1.VolumeSource{
 						Secret: &corev1.SecretVolumeSource{
-							SecretName: "5d41402abc4b2a76b9719d911017c592",
+							SecretName: "usersecret",
 							Items: []corev1.KeyToPath{
 								{
 									Key:  "hello",
@@ -171,8 +201,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 					Name: "container1",
 					VolumeMounts: []corev1.VolumeMount{
 						{
-							Name:      "gvsdimjugazgcytdgrrdeyjxgzrdsnzrhfsdsmjrgaytoyzvhezf5",
-							MountPath: "/etc/flyte/secrets/5d41402abc4b2a76b9719d911017c592",
+							Name:      "ovzwk3ttmvrxezlul3",
+							MountPath: "/etc/flyte/secrets/usersecret",
 							ReadOnly:  true,
 						},
 					},
@@ -190,8 +220,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
-	// noGroupFallbackPod: when group is not set and pod has no containers, result is empty container slices
-	noGroupFallbackPod := corev1.Pod{
+	// emptyPodResult: a pod without containers gets no env vars or mounts, only empty container slices.
+	emptyPodResult := corev1.Pod{
 		Spec: corev1.PodSpec{
 			InitContainers: []corev1.Container{},
 			Containers:     []corev1.Container{},
@@ -287,6 +317,8 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		},
 	}
 
+	userSecretEnv := &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_ENV_VAR}
+
 	ctx := context.Background()
 	type args struct {
 		secret *coreIdl.Secret
@@ -298,8 +330,10 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		want    *corev1.Pod
 		wantErr bool
 	}{
-		{name: "no group falls back to md5 key", args: args{secret: &coreIdl.Secret{Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: &corev1.Pod{}},
-			want: &noGroupFallbackPod, wantErr: false},
+		{name: "require group", args: args{secret: &coreIdl.Secret{Key: "HELLO"}}, wantErr: true},
+		{name: "require key", args: args{secret: &coreIdl.Secret{Group: "grOUP"}}, wantErr: true},
+		{name: "pod without containers", args: args{secret: userSecretEnv, p: &corev1.Pod{}}, want: &emptyPodResult},
+		{name: "env var uses the group and key as-is", args: args{secret: userSecretEnv, p: inputPod.DeepCopy()}, want: &successPodEnvUserSecret},
 		{name: "simple", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR}, p: inputPod.DeepCopy()},
 			want: &successPodEnv, wantErr: false},
 		{name: "simple with env_name", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "HELLO", MountRequirement: coreIdl.Secret_ENV_VAR, EnvVar: "MY_CUSTOM_ENV"}, p: inputPod.DeepCopy()},
@@ -313,7 +347,10 @@ func TestK8sSecretInjector_Inject(t *testing.T) {
 		{name: "require file multiple from same secret group", args: args{secret: &coreIdl.Secret{Group: "grOUP", Key: "world", MountRequirement: coreIdl.Secret_FILE},
 			p: successPodFile.DeepCopy()},
 			want: &successPodMultiFiles, wantErr: false},
-		{name: "require file all keys", args: args{secret: &coreIdl.Secret{Key: "hello", MountRequirement: coreIdl.Secret_FILE},
+		{name: "require group for file", args: args{secret: &coreIdl.Secret{Key: "hello", MountRequirement: coreIdl.Secret_FILE},
+			p: inputPod.DeepCopy()},
+			wantErr: true},
+		{name: "require file all keys", args: args{secret: &coreIdl.Secret{Group: "usersecret", Key: "hello", MountRequirement: coreIdl.Secret_FILE},
 			p: inputPod.DeepCopy()},
 			want: &successPodFileAllKeys, wantErr: false},
 	}

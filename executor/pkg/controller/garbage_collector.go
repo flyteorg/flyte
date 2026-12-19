@@ -2,17 +2,26 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/selection"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
+	secretUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
 )
 
-// GarbageCollector periodically deletes terminal TaskActions that have exceeded their TTL.
+// GarbageCollector periodically deletes terminal TaskActions that have exceeded their TTL, and the
+// secret copies in namespaces that no longer use them.
 // It implements the controller-runtime manager.Runnable interface.
 type GarbageCollector struct {
 	client   client.Client
@@ -155,5 +164,34 @@ func (gc *GarbageCollector) collect(ctx context.Context) (err error) {
 		logger.Info("garbage collection completed", "deleted", deleted, "total", total)
 	}
 
-	return nil
+	return secret.CollectSecretCopies(ctx, gc.reader, gc.client, gc.namespaceInUse)
+}
+
+// namespaceInUse reports whether a namespace still runs a TaskAction or a pod that Flyte injects
+// secrets into, either of which may need the secret copies there.
+func (gc *GarbageCollector) namespaceInUse(ctx context.Context, namespace string) (bool, error) {
+	running, err := labels.NewRequirement(LabelTerminationStatus, selection.NotEquals, []string{LabelValueTerminated})
+	if err != nil {
+		return false, err
+	}
+	var taskActions flyteorgv1.TaskActionList
+	if err := gc.reader.List(ctx, &taskActions, client.InNamespace(namespace),
+		client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(*running)}, client.Limit(1)); err != nil {
+		return false, fmt.Errorf("failed to list running TaskActions in namespace [%s]: %w", namespace, err)
+	}
+	if len(taskActions.Items) > 0 {
+		return true, nil
+	}
+
+	pods := &metav1.PartialObjectMetadataList{}
+	pods.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("PodList"))
+	if err := gc.reader.List(ctx, pods, client.InNamespace(namespace),
+		client.MatchingLabels{secretUtils.PodLabel: secretUtils.PodLabelValue},
+		client.MatchingFieldsSelector{Selector: fields.AndSelectors(
+			fields.OneTermNotEqualSelector("status.phase", string(corev1.PodSucceeded)),
+			fields.OneTermNotEqualSelector("status.phase", string(corev1.PodFailed)),
+		)}, client.Limit(1)); err != nil {
+		return false, fmt.Errorf("failed to list pods with Flyte secrets in namespace [%s]: %w", namespace, err)
+	}
+	return len(pods.Items) > 0, nil
 }

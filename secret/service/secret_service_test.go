@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sRuntime "k8s.io/apimachinery/pkg/runtime"
 	k8sFake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -479,4 +481,36 @@ func TestSecretService_InvalidatesWithAlreadyCancelledContext(t *testing.T) {
 	default:
 		t.Fatal("invalidation was not sent: a cancelled caller context suppressed it")
 	}
+}
+
+func TestSecretService_Delete_RemovesCopies(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Project: "flytesnacks", Domain: "development", Name: "my-secret"}
+	spec := &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: []byte("v")}}
+	_, name, err := getK8sSecretName(ctx, id)
+	require.NoError(t, err)
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+
+	createCopy := func() client.ObjectKey {
+		secretCopy := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "pod-ns", Labels: map[string]string{
+			"app.flyte.org/copied-from-name":      name,
+			"app.flyte.org/copied-from-namespace": secretNamespace(),
+		}}}
+		require.NoError(t, k.Create(ctx, secretCopy))
+		return client.ObjectKeyFromObject(secretCopy)
+	}
+
+	_, err = s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{Id: id, SecretSpec: spec}))
+	require.NoError(t, err)
+	key := createCopy()
+	_, err = s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+	require.NoError(t, err)
+	assert.True(t, k8sErrors.IsNotFound(k.Get(ctx, key, &corev1.Secret{})))
+
+	// The Secret is already gone: still NotFound to the caller, but leftover copies are removed.
+	key = createCopy()
+	_, err = s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err))
+	assert.True(t, k8sErrors.IsNotFound(k.Get(ctx, key, &corev1.Secret{})))
 }

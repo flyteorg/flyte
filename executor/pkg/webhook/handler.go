@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
@@ -167,6 +168,9 @@ func (h *mutationHandler[T]) MutatingWebhook(
 
 func (h *mutationHandler[T]) Handle(ctx context.Context, request admission.Request) admission.Response {
 	ctx = contextutils.WithRequestID(ctx, rand.String(10))
+	if request.DryRun != nil && *request.DryRun {
+		ctx = secret.ContextWithDryRun(ctx)
+	}
 	obj := h.newObject()
 	if err := h.decoder.Decode(request, obj); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)

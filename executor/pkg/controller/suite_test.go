@@ -118,7 +118,7 @@ var _ = BeforeSuite(func() {
 		"TaskAction",
 		promutils.NewScope("test"),
 	)
-	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
+	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry(), "")
 	Expect(pluginRegistry.Initialize(ctx)).To(Succeed())
 
 	By("initializing labeled metrics keys")
