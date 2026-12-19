@@ -12,10 +12,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project"
 	projectMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project/projectconnect/mocks"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
+	"github.com/flyteorg/flyte/v2/runs/repository/impl"
 	mocks "github.com/flyteorg/flyte/v2/runs/repository/mocks"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -236,6 +238,47 @@ func TestListTasks(t *testing.T) {
 	assert.Len(t, resp.Msg.Tasks, 1)
 	assert.NotNil(t, resp.Msg.Metadata)
 	assert.Equal(t, uint32(1), resp.Msg.Metadata.Total)
+}
+
+func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+
+	mockRepo := mocks.NewRepository(t)
+	mockRepo.EXPECT().TaskRepo().Return(impl.NewTaskRepo(testDB))
+	mockProjectClient := projectMocks.NewProjectServiceClient(t)
+	mockProjectClient.EXPECT().GetProject(ctx, mock.Anything).Return(connect.NewResponse(&project.GetProjectResponse{}), nil)
+	service := NewTaskService(mockRepo, mockProjectClient)
+
+	deploy := func(name string, isEntrypoint bool) {
+		_, err := service.DeployTask(ctx, connect.NewRequest(&task.DeployTaskRequest{
+			TaskId: &task.TaskIdentifier{Project: "p", Domain: "d", Name: name, Version: "v1"},
+			Spec: &task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+				Metadata: &core.TaskMetadata{IsEntrypoint: isEntrypoint},
+			}},
+		}))
+		require.NoError(t, err)
+	}
+	deploy("env.driver", true)
+	deploy("env.helper", false)
+
+	list := func(isEntrypoint bool) []string {
+		resp, err := service.ListTasks(ctx, connect.NewRequest(&task.ListTasksRequest{
+			ScopeBy: &task.ListTasksRequest_ProjectId{ProjectId: &common.ProjectIdentifier{Name: "p", Domain: "d"}},
+			Request: &common.ListRequest{Limit: 10},
+			KnownFilters: []*task.ListTasksRequest_KnownFilter{
+				{FilterBy: &task.ListTasksRequest_KnownFilter_IsEntrypoint{IsEntrypoint: isEntrypoint}},
+			},
+		}))
+		require.NoError(t, err)
+		names := make([]string, 0, len(resp.Msg.GetTasks()))
+		for _, tk := range resp.Msg.GetTasks() {
+			names = append(names, tk.GetTaskId().GetName())
+		}
+		return names
+	}
+	assert.Equal(t, []string{"env.driver"}, list(true))
+	assert.Equal(t, []string{"env.helper"}, list(false))
 }
 
 func TestListVersions(t *testing.T) {
