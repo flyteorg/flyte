@@ -176,6 +176,8 @@ func (s *taskService) ListTasks(ctx context.Context, c *connect.Request[task.Lis
 				} else {
 					listInput.Filter = listInput.Filter.And(deployedByFilter)
 				}
+			case *task.ListTasksRequest_KnownFilter_IsEntrypoint:
+				listInput = listInput.WithFilter(impl.NewEqualFilter("is_entrypoint", filterType.IsEntrypoint))
 			}
 		}
 	}

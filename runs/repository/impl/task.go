@@ -44,8 +44,9 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 			environment, function_name, deployed_by,
 			trigger_types,
 			task_spec, env_description, short_description,
+			is_entrypoint,
 			created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (project, domain, name, version) DO UPDATE SET
 			environment       = EXCLUDED.environment,
 			function_name     = EXCLUDED.function_name,
@@ -53,6 +54,7 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 			task_spec         = EXCLUDED.task_spec,
 			env_description   = EXCLUDED.env_description,
 			short_description = EXCLUDED.short_description,
+			is_entrypoint     = EXCLUDED.is_entrypoint,
 			updated_at        = EXCLUDED.updated_at`,
 		newTask.Project,
 		newTask.Domain,
@@ -65,6 +67,7 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 		newTask.TaskSpec,
 		newTask.EnvDescription,
 		newTask.ShortDescription,
+		newTask.IsEntrypoint,
 		now,
 		now,
 	)
