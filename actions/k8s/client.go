@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	rpccode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -1548,8 +1549,9 @@ func extractTaskCacheKey(action *actions.Action) string {
 const runStartTimeTemplateVar = "{{.runStartTime}}"
 
 // embedTaskTemplate serializes the inline TaskTemplate from the Action into the CR spec,
-// substituting the {{.runStartTime}} container-arg placeholder with the TaskAction's inherited run start time when
-// set. Templates produced by older SDKs omit the placeholder, so the substitution is a no-op.
+// substituting the {{.runStartTime}} container-arg placeholder (in Container or K8sPod targets) with the
+// TaskAction's inherited run start time when set. Templates produced by older SDKs omit the placeholder,
+// so the substitution is a no-op.
 func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction) error {
 	taskSpec, ok := action.Spec.(*actions.Action_Task)
 	if !ok || taskSpec.Task == nil || taskSpec.Task.Spec == nil || taskSpec.Task.Spec.TaskTemplate == nil {
@@ -1574,20 +1576,29 @@ func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction
 }
 
 // substituteRunStartTime returns a TaskTemplate whose container args have the {{.runStartTime}}
-// placeholder replaced with the RFC3339 UTC run start time. It returns the input unchanged when value is
-// empty or the template has no container args. The template is cloned before mutation so the caller's
-// proto — which may be persisted separately as the registered task spec — is not affected.
+// placeholder replaced with the RFC3339 UTC run start time. Both Container targets and K8sPod targets
+// (tasks with a pod_template, whose primary container args live in the pod spec) are handled. It returns
+// the input unchanged when value is empty or the template has no container args. The template is cloned
+// before mutation so the caller's proto — which may be persisted separately as the registered task spec —
+// is not affected.
 func substituteRunStartTime(tmpl *core.TaskTemplate, value string) *core.TaskTemplate {
 	if value == "" {
 		return tmpl
 	}
-	if tmpl.GetContainer() == nil || len(tmpl.GetContainer().GetArgs()) == 0 {
+	if len(tmpl.GetContainer().GetArgs()) == 0 && tmpl.GetK8SPod().GetPodSpec() == nil {
 		return tmpl
 	}
 	cloned := proto.Clone(tmpl).(*core.TaskTemplate)
 	args := cloned.GetContainer().GetArgs()
 	for i, arg := range args {
 		args[i] = strings.ReplaceAll(arg, runStartTimeTemplateVar, value)
+	}
+	for _, c := range cloned.GetK8SPod().GetPodSpec().GetFields()["containers"].GetListValue().GetValues() {
+		for _, arg := range c.GetStructValue().GetFields()["args"].GetListValue().GetValues() {
+			if s, ok := arg.GetKind().(*structpb.Value_StringValue); ok {
+				s.StringValue = strings.ReplaceAll(s.StringValue, runStartTimeTemplateVar, value)
+			}
+		}
 	}
 	return cloned
 }
