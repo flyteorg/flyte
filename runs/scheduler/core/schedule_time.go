@@ -119,7 +119,7 @@ func GetCatchUpTimes(t *models.Trigger, to time.Time) ([]time.Time, error) {
 	}
 
 	var times []time.Time
-	for currTime.Before(to) {
+	for !currTime.After(to) {
 		if currTime.After(lastExecTime) {
 			times = append(times, currTime)
 		}
