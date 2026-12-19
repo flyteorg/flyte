@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"connectrpc.com/connect"
@@ -62,6 +63,9 @@ func (s *taskService) DeployTask(ctx context.Context, c *connect.Request[task.De
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	if err := s.validatePinnedTriggerVersions(ctx, taskId, request.GetTriggers()); err != nil {
+		return nil, err
+	}
 
 	taskModel, err := transformers.NewTaskModel(ctx, taskId, taskSpec)
 	if err != nil {
@@ -92,9 +96,15 @@ func buildTriggerModels(
 			return nil, err
 		}
 
+		// A trigger follows the task being deployed unless it pins a task version.
+		taskVersion := taskId.GetVersion()
+		if pinned := tt.GetSpec().GetTaskVersion(); pinned != "" {
+			taskVersion = pinned
+		}
+
 		spec := &triggerpb.TriggerSpec{
 			Active:      tt.GetSpec().GetActive(),
-			TaskVersion: taskId.GetVersion(),
+			TaskVersion: taskVersion,
 			Description: truncateShortDescription(tt.GetSpec().GetDescription()),
 			RunSpec:     tt.GetSpec().GetRunSpec(),
 		}
@@ -122,6 +132,32 @@ func buildTriggerModels(
 		triggerModels = append(triggerModels, m)
 	}
 	return triggerModels, nil
+}
+
+// validatePinnedTriggerVersions checks that every trigger pinned to another version of the
+// task points at a version that is already deployed.
+func (s *taskService) validatePinnedTriggerVersions(
+	ctx context.Context,
+	taskId *task.TaskIdentifier,
+	taskTriggers []*task.TaskTrigger,
+) error {
+	for _, tt := range taskTriggers {
+		pinned := tt.GetSpec().GetTaskVersion()
+		if pinned == "" || pinned == taskId.GetVersion() {
+			continue
+		}
+		key := transformers.ToTaskKey(taskId)
+		key.Version = pinned
+		if _, err := s.db.TaskRepo().GetTask(ctx, key); err != nil {
+			if errors.Is(err, interfaces.ErrTaskNotFound) {
+				return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(
+					"trigger %q pins task version %q, which is not deployed for task %q",
+					tt.GetName(), pinned, taskId.GetName()))
+			}
+			return connect.NewError(connect.CodeInternal, err)
+		}
+	}
+	return nil
 }
 
 func (s *taskService) GetTaskDetails(ctx context.Context, c *connect.Request[task.GetTaskDetailsRequest]) (*connect.Response[task.GetTaskDetailsResponse], error) {
