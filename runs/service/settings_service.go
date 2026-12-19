@@ -294,8 +294,20 @@ func validateDefaultAccelerator(setting *settings.AcceleratorSetting) error {
 	return nil
 }
 
+// validateSettingsPodTemplateName rejects a pod template name that CreateRun would
+// refuse once it is applied to a run spec.
+func validateSettingsPodTemplateName(setting *settings.StringSetting) error {
+	if setting.GetState() != settings.SettingState_SETTING_STATE_VALUE {
+		return nil
+	}
+	return validatePodTemplateName(setting.GetStringValue())
+}
+
 func validateSettings(s *settings.Settings) error {
 	if err := validateMaxActionConcurrency(s.GetRun().GetMaxActionConcurrency()); err != nil {
+		return err
+	}
+	if err := validateSettingsPodTemplateName(s.GetPodTemplateName()); err != nil {
 		return err
 	}
 	if err := validateLogRetentionDays(s.GetObservability().GetLogRetentionDays()); err != nil {
