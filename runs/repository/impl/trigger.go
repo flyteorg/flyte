@@ -362,6 +362,18 @@ func softDeleteTrigger(ctx context.Context, tx *sqlx.Tx, project, domain, taskNa
 	return insertTriggerRevision(ctx, tx, &t, triggerpb.TriggerRevisionAction_TRIGGER_REVISION_ACTION_DELETE)
 }
 
+// lockTaskTriggers serializes transactions that deploy a task or its triggers, using a
+// transaction-scoped advisory lock keyed by the task identity. Unlike row locks it also
+// covers rows that do not exist yet, and it keeps writers that touch several task versions
+// from locking those versions' rows in conflicting orders.
+func lockTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		strings.Join([]string{"task-triggers", project, domain, taskName}, "/")); err != nil {
+		return fmt.Errorf("failed to lock triggers of task %s/%s/%s: %w", project, domain, taskName, err)
+	}
+	return nil
+}
+
 // refreshTaskTriggerMeta is the single source of truth for the denormalized
 // trigger summary columns on the tasks row. It recomputes them from the current
 // set of (non-deleted) rows in the triggers table and writes:
