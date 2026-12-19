@@ -31,6 +31,18 @@ func (r *triggerRepo) SaveTrigger(ctx context.Context, trigger *models.Trigger, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The upsert may retarget the trigger to another task version; that version's summary must be refreshed too.
+	var previousVersion string
+	err = tx.GetContext(ctx, &previousVersion, `
+		SELECT task_version FROM triggers
+		WHERE project = $1 AND domain = $2 AND task_name = $3 AND name = $4
+		  AND deleted_at IS NULL
+		FOR UPDATE`,
+		trigger.Project, trigger.Domain, trigger.TaskName, trigger.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("failed to get current trigger task version: %w", err)
+	}
+
 	if err := upsertTrigger(ctx, tx, trigger, expectedRevision); err != nil {
 		logger.Errorf(ctx, "SaveTrigger failed for %s/%s/%s/%s: %v",
 			trigger.Project, trigger.Domain, trigger.TaskName, trigger.Name, err)
@@ -38,6 +50,16 @@ func (r *triggerRepo) SaveTrigger(ctx context.Context, trigger *models.Trigger, 
 	}
 	if err := refreshTaskTriggerMeta(ctx, tx, trigger); err != nil {
 		return nil, err
+	}
+	if previousVersion != "" && previousVersion != trigger.TaskVersion {
+		if err := refreshTaskTriggerMeta(ctx, tx, &models.Trigger{
+			Project:     trigger.Project,
+			Domain:      trigger.Domain,
+			TaskName:    trigger.TaskName,
+			TaskVersion: previousVersion,
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
