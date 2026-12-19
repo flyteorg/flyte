@@ -320,18 +320,24 @@ func insertTriggerRevision(ctx context.Context, tx *sqlx.Tx, t *models.Trigger, 
 	return nil
 }
 
-// listTaskTriggers returns the names of all non-deleted triggers for a given task (across all task versions).
-func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]string, error) {
-	var names []string
-	err := sqlx.SelectContext(ctx, tx, &names,
-		`SELECT name FROM triggers
+// taskTriggerRef identifies a non-deleted trigger of a task and the task version it currently targets.
+type taskTriggerRef struct {
+	Name        string `db:"name"`
+	TaskVersion string `db:"task_version"`
+}
+
+// listTaskTriggers returns all non-deleted triggers for a given task (across all task versions).
+func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]taskTriggerRef, error) {
+	var refs []taskTriggerRef
+	err := sqlx.SelectContext(ctx, tx, &refs,
+		`SELECT name, task_version FROM triggers
 		 WHERE project = $1 AND domain = $2 AND task_name = $3
 		   AND deleted_at IS NULL`,
 		project, domain, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list task triggers: %w", err)
 	}
-	return names, nil
+	return refs, nil
 }
 
 // softDeleteTrigger soft-deletes a trigger by name and appends a DELETE revision snapshot.

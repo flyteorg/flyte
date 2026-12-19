@@ -57,6 +57,51 @@ func TestCreateTask(t *testing.T) {
 	assert.Equal(t, retrieved.CreatedAt, retrieved.UpdatedAt, "created_at and updated_at should be equal")
 }
 
+func TestCreateTask_RefreshesTriggerSummaryOfEveryAffectedVersion(t *testing.T) {
+	db := setupTestDB(t)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM trigger_revisions")
+		db.Exec("DELETE FROM triggers")
+	})
+	repo := NewTaskRepo(db)
+	ctx := context.Background()
+
+	newTask := func(version string) *models.Task {
+		return &models.Task{
+			TaskKey:  models.TaskKey{Project: "p", Domain: "d", Name: "t", Version: version},
+			TaskSpec: []byte(`{}`),
+		}
+	}
+	newTrigger := func(name, version string) *models.Trigger {
+		return &models.Trigger{
+			Project: "p", Domain: "d", TaskName: "t", Name: name,
+			Spec: []byte{}, TaskVersion: version, Active: true, AutomationType: "TYPE_SCHEDULE",
+		}
+	}
+	totalTriggers := func(version string) uint32 {
+		got, err := repo.GetTask(ctx, models.TaskKey{Project: "p", Domain: "d", Name: "t", Version: version})
+		require.NoError(t, err)
+		return got.TotalTriggers
+	}
+
+	require.NoError(t, repo.CreateTask(ctx, newTask("v1"), []*models.Trigger{newTrigger("moves", "v1")}))
+	assert.Equal(t, uint32(1), totalTriggers("v1"))
+
+	// Deploy v2: "pinned" stays on v1 and is listed first, "moves" follows the deployed version.
+	require.NoError(t, repo.CreateTask(ctx, newTask("v2"), []*models.Trigger{
+		newTrigger("pinned", "v1"),
+		newTrigger("moves", "v2"),
+	}))
+	assert.Equal(t, uint32(1), totalTriggers("v1"), "v1 keeps only the pinned trigger")
+	assert.Equal(t, uint32(1), totalTriggers("v2"), "v2 gets the trigger that followed the deploy")
+
+	// Deploy v3 with only "moves": "pinned" is pruned and "moves" leaves v2.
+	require.NoError(t, repo.CreateTask(ctx, newTask("v3"), []*models.Trigger{newTrigger("moves", "v3")}))
+	assert.Equal(t, uint32(0), totalTriggers("v1"))
+	assert.Equal(t, uint32(0), totalTriggers("v2"))
+	assert.Equal(t, uint32(1), totalTriggers("v3"))
+}
+
 func TestGetTask_NotFound(t *testing.T) {
 	db := setupTestDB(t)
 	repo := NewTaskRepo(db)
