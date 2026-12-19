@@ -237,6 +237,72 @@ func (_c *ActionRepo_ClearAbortRequest_Call) RunAndReturn(run func(ctx context.C
 	return _c
 }
 
+// CountActions provides a mock function for the type ActionRepo
+func (_mock *ActionRepo) CountActions(ctx context.Context, filter interfaces.Filter) (int64, error) {
+	ret := _mock.Called(ctx, filter)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountActions")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, interfaces.Filter) (int64, error)); ok {
+		return returnFunc(ctx, filter)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, interfaces.Filter) int64); ok {
+		r0 = returnFunc(ctx, filter)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, interfaces.Filter) error); ok {
+		r1 = returnFunc(ctx, filter)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// ActionRepo_CountActions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountActions'
+type ActionRepo_CountActions_Call struct {
+	*mock.Call
+}
+
+// CountActions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - filter interfaces.Filter
+func (_e *ActionRepo_Expecter) CountActions(ctx interface{}, filter interface{}) *ActionRepo_CountActions_Call {
+	return &ActionRepo_CountActions_Call{Call: _e.mock.On("CountActions", ctx, filter)}
+}
+
+func (_c *ActionRepo_CountActions_Call) Run(run func(ctx context.Context, filter interfaces.Filter)) *ActionRepo_CountActions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 interfaces.Filter
+		if args[1] != nil {
+			arg1 = args[1].(interfaces.Filter)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *ActionRepo_CountActions_Call) Return(n int64, err error) *ActionRepo_CountActions_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *ActionRepo_CountActions_Call) RunAndReturn(run func(ctx context.Context, filter interfaces.Filter) (int64, error)) *ActionRepo_CountActions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CountActiveActionsByPhase provides a mock function for the type ActionRepo
 func (_mock *ActionRepo) CountActiveActionsByPhase(ctx context.Context) (map[interfaces.PhaseKey]int64, error) {
 	ret := _mock.Called(ctx)

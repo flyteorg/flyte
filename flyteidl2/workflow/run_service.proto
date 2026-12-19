@@ -304,6 +304,10 @@ message ListRunsRequest {
   // When true, only return runs that contain at least one action in the
   // PAUSED phase (e.g. a human-in-the-loop gate node awaiting input).
   bool paused_actions_only = 9;
+
+  // Include the total number of runs matching the request's filters in the response.
+  // This performs an additional count query, so leave it unset when the total is not needed.
+  bool include_total_count = 10;
 }
 
 // Response message for listing runs.
@@ -313,6 +317,10 @@ message ListRunsResponse {
 
   // Token for fetching the next page of results, if any.
   string token = 2;
+
+  // Number of runs matching the request's filters, ignoring pagination. Present only when
+  // include_total_count is set and the server supports it.
+  optional int64 total_count = 3;
 }
 
 // Request message for watching runs.
