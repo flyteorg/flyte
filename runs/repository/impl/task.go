@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
@@ -75,8 +76,14 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 	logger.Infof(ctx, "Upserted task: %s/%s/%s version %s",
 		newTask.Project, newTask.Domain, newTask.Name, newTask.Version)
 
+	// Task versions whose trigger summary may change: the deployed version, the
+	// versions the existing triggers point at, and the versions the new triggers
+	// point at (a trigger may be pinned to a version other than the deployed one).
+	touchedVersions := sets.New[string]()
+
 	// Prune triggers that are no longer attached to this task.
 	if len(triggers) > 0 {
+		touchedVersions.Insert(newTask.Version)
 		newTriggerNames := make(map[string]struct{}, len(triggers))
 		for _, t := range triggers {
 			newTriggerNames[t.Name] = struct{}{}
@@ -85,10 +92,11 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 		if err != nil {
 			return fmt.Errorf("failed to list existing task triggers: %w", err)
 		}
-		for _, oldName := range oldTriggers {
-			if _, keep := newTriggerNames[oldName]; !keep {
-				if err := softDeleteTrigger(ctx, tx, triggers[0].Project, triggers[0].Domain, triggers[0].TaskName, oldName); err != nil {
-					return fmt.Errorf("failed to delete stale trigger %q: %w", oldName, err)
+		for _, old := range oldTriggers {
+			touchedVersions.Insert(old.TaskVersion)
+			if _, keep := newTriggerNames[old.Name]; !keep {
+				if err := softDeleteTrigger(ctx, tx, triggers[0].Project, triggers[0].Domain, triggers[0].TaskName, old.Name); err != nil {
+					return fmt.Errorf("failed to delete stale trigger %q: %w", old.Name, err)
 				}
 			}
 		}
@@ -99,11 +107,17 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 		if err := upsertTrigger(ctx, tx, t, 0); err != nil {
 			return fmt.Errorf("failed to upsert trigger %q: %w", t.Name, err)
 		}
+		touchedVersions.Insert(t.TaskVersion)
 	}
 
-	// Refresh task trigger summary once after all triggers are written.
-	if len(triggers) > 0 {
-		if err := refreshTaskTriggerMeta(ctx, tx, triggers[0]); err != nil {
+	// Refresh the trigger summary of every affected task version once all triggers are written.
+	for _, version := range sets.List(touchedVersions) {
+		if err := refreshTaskTriggerMeta(ctx, tx, &models.Trigger{
+			Project:     newTask.Project,
+			Domain:      newTask.Domain,
+			TaskName:    newTask.Name,
+			TaskVersion: version,
+		}); err != nil {
 			return err
 		}
 	}

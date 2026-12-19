@@ -16,6 +16,7 @@ import (
 	projectMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project/projectconnect/mocks"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
+	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	mocks "github.com/flyteorg/flyte/v2/runs/repository/mocks"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -111,6 +112,68 @@ func TestBuildTriggerModels_OffloadedInputs(t *testing.T) {
 	require.NoError(t, proto.Unmarshal(triggerModels[0].Spec, &spec))
 	assert.Equal(t, "offloaded-inputs/hash123", spec.GetOffloadedInputData().GetUri())
 	assert.Nil(t, spec.GetInputs())
+}
+
+func TestBuildTriggerModels_TaskVersionPin(t *testing.T) {
+	taskId := &task.TaskIdentifier{Project: "p", Domain: "d", Name: "t", Version: "v2"}
+	tts := []*task.TaskTrigger{
+		{Name: "pinned", Spec: &task.TaskTriggerSpec{TaskVersion: "v1"}, AutomationSpec: cronAutomation("")},
+		{Name: "follows", Spec: &task.TaskTriggerSpec{}, AutomationSpec: cronAutomation("")},
+	}
+
+	triggerModels, err := buildTriggerModels(context.Background(), taskId, tts)
+	require.NoError(t, err)
+	require.Len(t, triggerModels, 2)
+
+	for i, want := range []string{"v1", "v2"} {
+		assert.Equal(t, want, triggerModels[i].TaskVersion, triggerModels[i].Name)
+		var spec triggerpb.TriggerSpec
+		require.NoError(t, proto.Unmarshal(triggerModels[i].Spec, &spec))
+		assert.Equal(t, want, spec.GetTaskVersion(), triggerModels[i].Name)
+	}
+}
+
+func TestDeployTask_PinnedTriggerVersion(t *testing.T) {
+	ctx := context.Background()
+	newRequest := func() *task.DeployTaskRequest {
+		return &task.DeployTaskRequest{
+			TaskId: &task.TaskIdentifier{Project: "test-project", Domain: "test-domain", Name: "test-task", Version: "v2"},
+			Spec:   &task.TaskSpec{Environment: &task.Environment{Name: "prod"}},
+			Triggers: []*task.TaskTrigger{{
+				Name:           "nightly",
+				Spec:           &task.TaskTriggerSpec{TaskVersion: "v1"},
+				AutomationSpec: cronAutomation(""),
+			}},
+		}
+	}
+	pinnedKey := models.TaskKey{Project: "test-project", Domain: "test-domain", Name: "test-task", Version: "v1"}
+
+	t.Run("pinned version is deployed", func(t *testing.T) {
+		mockRepo := mocks.NewRepository(t)
+		mockTaskRepo := mocks.NewTaskRepo(t)
+		mockRepo.EXPECT().TaskRepo().Return(mockTaskRepo)
+		mockTaskRepo.EXPECT().GetTask(ctx, pinnedKey).Return(&models.Task{TaskKey: pinnedKey}, nil)
+		mockTaskRepo.EXPECT().CreateTask(ctx, mock.AnythingOfType("*models.Task"), mock.MatchedBy(func(triggers []*models.Trigger) bool {
+			return len(triggers) == 1 && triggers[0].TaskVersion == "v1"
+		})).Return(nil)
+
+		service := NewTaskService(mockRepo, newMockProjectClientAlwaysOK(t))
+		_, err := service.DeployTask(ctx, connect.NewRequest(newRequest()))
+		require.NoError(t, err)
+	})
+
+	t.Run("pinned version is not deployed", func(t *testing.T) {
+		mockRepo := mocks.NewRepository(t)
+		mockTaskRepo := mocks.NewTaskRepo(t)
+		mockRepo.EXPECT().TaskRepo().Return(mockTaskRepo)
+		mockTaskRepo.EXPECT().GetTask(ctx, pinnedKey).Return(nil, interfaces.ErrTaskNotFound)
+
+		service := NewTaskService(mockRepo, newMockProjectClientAlwaysOK(t))
+		_, err := service.DeployTask(ctx, connect.NewRequest(newRequest()))
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		mockTaskRepo.AssertNotCalled(t, "CreateTask", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestDeployTask(t *testing.T) {
