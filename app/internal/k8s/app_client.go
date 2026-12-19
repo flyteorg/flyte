@@ -633,45 +633,46 @@ func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, err
 	}
 	// Inject cluster-level default env vars (e.g. _U_EP_OVERRIDE) before user vars
 	// so they can be overridden by app-specific env vars if needed.
-	if len(c.cfg.DefaultEnvVars) > 0 && len(podSpec.Containers) > 0 {
-		set := make(map[string]bool, len(podSpec.Containers[0].Env))
-		for _, e := range podSpec.Containers[0].Env {
-			set[e.Name] = true
-		}
-		defaults := make([]corev1.EnvVar, 0, len(c.cfg.DefaultEnvVars))
-		for k, v := range c.cfg.DefaultEnvVars {
-			if !set[k] {
-				defaults = append(defaults, corev1.EnvVar{Name: k, Value: v})
-			}
-		}
-		podSpec.Containers[0].Env = append(defaults, podSpec.Containers[0].Env...)
-	}
-
-	// Inject INTERNAL_APP_ENDPOINT_PATTERN so app code can construct internal cluster URLs
-	// for other apps by substituting {app_fqdn} with the target app name.
-	// The suffix is rendered from NamespacedNamePrefixTemplate to match the KService name format
-	// {name}-{project}-{domain} used by KServiceName().
 	if len(podSpec.Containers) > 0 {
+		primary := &podSpec.Containers[primaryContainerIndex(spec, podSpec)]
+		if len(c.cfg.DefaultEnvVars) > 0 {
+			set := make(map[string]bool, len(primary.Env))
+			for _, e := range primary.Env {
+				set[e.Name] = true
+			}
+			defaults := make([]corev1.EnvVar, 0, len(c.cfg.DefaultEnvVars))
+			for k, v := range c.cfg.DefaultEnvVars {
+				if !set[k] {
+					defaults = append(defaults, corev1.EnvVar{Name: k, Value: v})
+				}
+			}
+			primary.Env = append(defaults, primary.Env...)
+		}
+
+		// Inject INTERNAL_APP_ENDPOINT_PATTERN so app code can construct internal cluster URLs
+		// for other apps by substituting {app_fqdn} with the target app name.
+		// The suffix is rendered from NamespacedNamePrefixTemplate to match the KService name format
+		// {name}-{project}-{domain} used by KServiceName().
 		suffix := renderNamespacedSuffix(c.cfg.NamespacedNameSuffixTemplate, appID.GetProject(), appID.GetDomain())
-		podSpec.Containers[0].Env = append(podSpec.Containers[0].Env, corev1.EnvVar{
+		primary.Env = append(primary.Env, corev1.EnvVar{
 			Name:  "INTERNAL_APP_ENDPOINT_PATTERN",
 			Value: fmt.Sprintf("http://{app_fqdn}-%s.%s.svc.cluster.local", suffix, ns),
 		})
 		// Inject execution context env vars required by flyte.init_in_cluster()
-		podSpec.Containers[0].Env = append(podSpec.Containers[0].Env,
+		primary.Env = append(primary.Env,
 			corev1.EnvVar{Name: "FLYTE_INTERNAL_EXECUTION_PROJECT", Value: appID.GetProject()},
 			corev1.EnvVar{Name: "FLYTE_INTERNAL_EXECUTION_DOMAIN", Value: appID.GetDomain()},
 		)
 		// A deployment that opted out of telemetry opts out its apps too. Last,
 		// replacing any value the app's own env set, so it cannot undo it.
 		if telemetry.Disabled() {
-			env := podSpec.Containers[0].Env[:0]
-			for _, ev := range podSpec.Containers[0].Env {
+			env := primary.Env[:0]
+			for _, ev := range primary.Env {
 				if ev.Name != telemetry.DisableEnvVar {
 					env = append(env, ev)
 				}
 			}
-			podSpec.Containers[0].Env = append(env, corev1.EnvVar{Name: telemetry.DisableEnvVar, Value: "1"})
+			primary.Env = append(env, corev1.EnvVar{Name: telemetry.DisableEnvVar, Value: "1"})
 		}
 	}
 
@@ -799,7 +800,23 @@ func primaryContainerName(spec *flyteapp.Spec, podSpec corev1.PodSpec) string {
 	if name := spec.GetPod().GetPrimaryContainerName(); name != "" {
 		return name
 	}
-	return podSpec.Containers[0].Name
+	return podSpec.Containers[primaryContainerIndex(spec, podSpec)].Name
+}
+
+// primaryContainerIndex returns the index of the app's serving container: the one a K8sPod payload
+// names, else the one named "app" (the SDK renames a pod template's primary container to "app"),
+// else the first container.
+func primaryContainerIndex(spec *flyteapp.Spec, podSpec corev1.PodSpec) int {
+	name := spec.GetPod().GetPrimaryContainerName()
+	if name == "" {
+		name = "app"
+	}
+	for i := range podSpec.Containers {
+		if podSpec.Containers[i].Name == name {
+			return i
+		}
+	}
+	return 0
 }
 
 // buildResourceRequirements maps flyteidl2 Resources to corev1.ResourceRequirements.
