@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -167,4 +168,137 @@ func TestCreateTask_UpdatePreservesCreatedAt(t *testing.T) {
 	assert.Equal(t, original.CreatedAt, updated.CreatedAt, "create time shouldn't change")
 	assert.True(t, updated.UpdatedAt.After(original.UpdatedAt))
 	assert.Equal(t, "updated_function", updated.FunctionName)
+}
+
+func setupTriggerTestDB(t *testing.T) *sqlx.DB {
+	db := setupTestDB(t)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM trigger_revisions")
+		db.Exec("DELETE FROM triggers")
+	})
+	return db
+}
+
+func newTaskTrigger(name, version string, active bool) *models.Trigger {
+	return &models.Trigger{
+		Project:        "trigger-project",
+		Domain:         "trigger-domain",
+		TaskName:       "trigger-task",
+		Name:           name,
+		TaskVersion:    version,
+		Active:         active,
+		Spec:           []byte(`{}`),
+		AutomationType: "TYPE_SCHEDULE",
+	}
+}
+
+// deployTaskVersion deploys a version of the task with the given triggers, as DeployTask does.
+func deployTaskVersion(t *testing.T, repo interfaces.TaskRepo, version string, triggers ...*models.Trigger) {
+	t.Helper()
+	task := &models.Task{
+		TaskKey: models.TaskKey{
+			Project: "trigger-project",
+			Domain:  "trigger-domain",
+			Name:    "trigger-task",
+			Version: version,
+		},
+		TaskSpec: []byte(`{}`),
+	}
+	require.NoError(t, repo.CreateTask(context.Background(), task, triggers))
+}
+
+func triggerKey(name string) interfaces.TriggerNameKey {
+	return interfaces.TriggerNameKey{
+		Project:  "trigger-project",
+		Domain:   "trigger-domain",
+		TaskName: "trigger-task",
+		Name:     name,
+	}
+}
+
+func TestCreateTask_RedeployTrigger(t *testing.T) {
+	tests := []struct {
+		name          string
+		activeBefore  bool
+		redeployed    bool
+		wantVersion   string
+		wantActive    bool
+		wantRevisions int
+	}{
+		{
+			// auto_activate=False must not move or deactivate a trigger that is already running.
+			name:          "inactive redeploy keeps an active trigger on its version",
+			activeBefore:  true,
+			redeployed:    false,
+			wantVersion:   "v1",
+			wantActive:    true,
+			wantRevisions: 1,
+		},
+		{
+			name:          "inactive redeploy moves an inactive trigger",
+			activeBefore:  false,
+			redeployed:    false,
+			wantVersion:   "v2",
+			wantActive:    false,
+			wantRevisions: 2,
+		},
+		{
+			name:          "active redeploy moves an active trigger",
+			activeBefore:  true,
+			redeployed:    true,
+			wantVersion:   "v2",
+			wantActive:    true,
+			wantRevisions: 2,
+		},
+		{
+			name:          "active redeploy activates an inactive trigger",
+			activeBefore:  false,
+			redeployed:    true,
+			wantVersion:   "v2",
+			wantActive:    true,
+			wantRevisions: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := setupTriggerTestDB(t)
+			taskRepo := NewTaskRepo(db)
+			triggerRepo := NewTriggerRepo(db)
+			ctx := context.Background()
+
+			deployTaskVersion(t, taskRepo, "v1", newTaskTrigger("nightly", "v1", tt.activeBefore))
+			deployTaskVersion(t, taskRepo, "v2", newTaskTrigger("nightly", "v2", tt.redeployed))
+
+			trigger, err := triggerRepo.GetTrigger(ctx, triggerKey("nightly"))
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantVersion, trigger.TaskVersion)
+			assert.Equal(t, tt.wantActive, trigger.Active)
+			assert.Equal(t, uint64(tt.wantRevisions), trigger.LatestRevision)
+
+			revisions, err := triggerRepo.ListTriggerRevisions(ctx,
+				"trigger-project", "trigger-domain", "trigger-task", "nightly", interfaces.ListResourceInput{Limit: 10})
+			require.NoError(t, err)
+			assert.Len(t, revisions, tt.wantRevisions)
+		})
+	}
+}
+
+func TestCreateTask_RedeployPrunesDetachedTriggers(t *testing.T) {
+	db := setupTriggerTestDB(t)
+	taskRepo := NewTaskRepo(db)
+	triggerRepo := NewTriggerRepo(db)
+	ctx := context.Background()
+
+	deployTaskVersion(t, taskRepo, "v1",
+		newTaskTrigger("kept", "v1", true),
+		newTaskTrigger("dropped", "v1", true))
+	deployTaskVersion(t, taskRepo, "v2", newTaskTrigger("kept", "v2", false))
+
+	kept, err := triggerRepo.GetTrigger(ctx, triggerKey("kept"))
+	require.NoError(t, err)
+	assert.Equal(t, "v1", kept.TaskVersion)
+	assert.True(t, kept.Active)
+
+	_, err = triggerRepo.GetTrigger(ctx, triggerKey("dropped"))
+	assert.ErrorIs(t, err, sql.ErrNoRows)
 }
