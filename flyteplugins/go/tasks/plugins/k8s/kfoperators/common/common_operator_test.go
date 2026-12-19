@@ -221,8 +221,8 @@ func TestGetLogs(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, 3, len(jobLogs))
 	assert.Equal(t, fmt.Sprintf("k8s.com/#!/log/%s/%s-worker-0/pod?namespace=tensorflow-namespace", "tensorflow-namespace", "test"), jobLogs[0].GetUri())
-	assert.Equal(t, fmt.Sprintf("k8s.com/#!/log/%s/%s-psReplica-0/pod?namespace=tensorflow-namespace", "tensorflow-namespace", "test"), jobLogs[1].GetUri())
-	assert.Equal(t, fmt.Sprintf("k8s.com/#!/log/%s/%s-chiefReplica-0/pod?namespace=tensorflow-namespace", "tensorflow-namespace", "test"), jobLogs[2].GetUri())
+	assert.Equal(t, fmt.Sprintf("k8s.com/#!/log/%s/%s-ps-0/pod?namespace=tensorflow-namespace", "tensorflow-namespace", "test"), jobLogs[1].GetUri())
+	assert.Equal(t, fmt.Sprintf("k8s.com/#!/log/%s/%s-chief-0/pod?namespace=tensorflow-namespace", "tensorflow-namespace", "test"), jobLogs[2].GetUri())
 
 }
 
@@ -247,6 +247,43 @@ func TestGetLogsTemplateUri(t *testing.T) {
 	assert.Equal(t, 2, len(jobLogs))
 	assert.Equal(t, fmt.Sprintf("https://console.cloud.google.com/logs/query;query=resource.labels.pod_name=%s-master-0&timestamp>%s", "test", "2022-01-01T12:00:00Z"), jobLogs[0].GetUri())
 	assert.Equal(t, fmt.Sprintf("https://console.cloud.google.com/logs/query;query=resource.labels.pod_name=%s-worker-0&timestamp>%s", "test", "2022-01-01T12:00:00Z"), jobLogs[1].GetUri())
+}
+
+// The training operator names TFJob pods <job>-<lowercased replica type>-<index>, so the
+// PS, chief and evaluator links must point at <job>-ps-N, <job>-chief-0 and <job>-evaluator-0
+// and carry the same pod start time and container name as the worker links.
+func TestGetLogsTensorflowReplicaPodNames(t *testing.T) {
+	assert.NoError(t, logs.SetLogConfig(&logs.LogConfig{
+		Templates: []tasklog.TemplateLogPlugin{
+			{
+				DisplayName:  "logs",
+				TemplateURIs: []string{"https://logs.com/{{.podName}}/{{.containerName}}?start={{.podRFC3339StartTime}}"},
+			},
+		},
+	}))
+
+	taskTemplate := dummyTaskTemplate()
+	taskCtx := dummyTaskContext()
+	tensorflowJobObjectMeta := meta_v1.ObjectMeta{
+		Name:      "test",
+		Namespace: "tensorflow-namespace",
+		CreationTimestamp: meta_v1.Time{
+			Time: time.Date(2022, time.January, 1, 12, 0, 0, 0, time.UTC),
+		},
+	}
+	jobLogs, err := GetLogs(taskCtx, TensorflowTaskType, tensorflowJobObjectMeta, taskTemplate, false, 1, 2, 1, 1, kubeflowv1.TFJobDefaultContainerName)
+	assert.NoError(t, err)
+	uris := make([]string, 0, len(jobLogs))
+	for _, l := range jobLogs {
+		uris = append(uris, l.GetUri())
+	}
+	assert.Equal(t, []string{
+		"https://logs.com/test-worker-0/tensorflow?start=2022-01-01T12:00:00Z",
+		"https://logs.com/test-ps-0/tensorflow?start=2022-01-01T12:00:00Z",
+		"https://logs.com/test-ps-1/tensorflow?start=2022-01-01T12:00:00Z",
+		"https://logs.com/test-chief-0/tensorflow?start=2022-01-01T12:00:00Z",
+		"https://logs.com/test-evaluator-0/tensorflow?start=2022-01-01T12:00:00Z",
+	}, uris)
 }
 
 func TestGetLogsDynamic(t *testing.T) {
