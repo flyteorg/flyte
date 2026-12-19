@@ -69,6 +69,10 @@ var (
 		TerminatingResourceGracePeriod: config2.Duration{
 			Duration: time.Minute * 5,
 		},
+		QuotaBackoff: QuotaBackoffConfig{
+			BaseDelay: config2.Duration{Duration: 2 * time.Second},
+			MaxDelay:  config2.Duration{Duration: 20 * time.Second},
+		},
 		GpuDeviceNodeLabel:        "k8s.amazonaws.com/accelerator",
 		GpuPartitionSizeNodeLabel: "k8s.amazonaws.com/gpu-partition-size",
 		GpuResourceName:           ResourceNvidiaGPU,
@@ -357,6 +361,10 @@ type K8sPluginConfig struct {
 	// waits indefinitely.
 	TerminatingResourceGracePeriod config2.Duration `json:"terminating-resource-grace-period" pflag:"-,Time to wait past its deletion grace period for a previous resource stuck terminating before failing the launch."`
 
+	// QuotaBackoff holds back pod creates in a namespace for a while after its ResourceQuota
+	// rejects one, so tasks waiting for quota don't each send a Create on every reconcile.
+	QuotaBackoff QuotaBackoffConfig `json:"quota-backoff" pflag:"-,Per-namespace backoff for pod creates after a ResourceQuota rejection."`
+
 	// The node label that specifies the attached GPU device.
 	GpuDeviceNodeLabel string `json:"gpu-device-node-label" pflag:"-,The node label that specifies the attached GPU device."`
 
@@ -424,6 +432,19 @@ type K8sPluginConfig struct {
 	// set by a devbox running on an Apple Silicon host; everywhere else it stays empty and a
 	// workload requesting the APPLE_SILICON device class fails with APPLE_SILICON_NOT_AVAILABLE.
 	AppleSiliconBridge AppleSiliconBridgeConfig `json:"apple-silicon-bridge" pflag:"-,Devbox-local Apple Silicon bridge configuration."`
+}
+
+// QuotaBackoffConfig configures the per-namespace backoff the executor applies after a
+// ResourceQuota rejects a pod. While a namespace backs off, a pod that requests at least
+// as much of an exceeded resource as a pod already rejected there waits without calling
+// the API server; smaller pods still try, so freed quota is used right away.
+type QuotaBackoffConfig struct {
+	// BaseDelay is the first backoff after a rejection. Each rejection after a backoff
+	// expires doubles it, up to MaxDelay. Zero disables the backoff.
+	BaseDelay config2.Duration `json:"base-delay" pflag:"-,First backoff after a ResourceQuota rejection. Zero disables it."`
+
+	// MaxDelay caps a single backoff.
+	MaxDelay config2.Duration `json:"max-delay" pflag:"-,Longest single backoff after a ResourceQuota rejection."`
 }
 
 // AppleSiliconBridgeConfig points Apple Silicon workloads at the host-side Apple Silicon bridge a devbox runs on an
