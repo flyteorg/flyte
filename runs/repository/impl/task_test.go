@@ -2,6 +2,7 @@ package impl
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -100,6 +101,42 @@ func TestCreateTask_RefreshesTriggerSummaryOfEveryAffectedVersion(t *testing.T) 
 	assert.Equal(t, uint32(0), totalTriggers("v1"))
 	assert.Equal(t, uint32(0), totalTriggers("v2"))
 	assert.Equal(t, uint32(1), totalTriggers("v3"))
+}
+
+func TestCreateTask_ConcurrentDeploysOfSameTaskDoNotDeadlock(t *testing.T) {
+	db := setupTestDB(t)
+	t.Cleanup(func() {
+		db.Exec("DELETE FROM trigger_revisions")
+		db.Exec("DELETE FROM triggers")
+	})
+	repo := NewTaskRepo(db)
+	ctx := context.Background()
+
+	deploy := func(version string) error {
+		// "pinned" always targets v1; "follows" targets the deployed version.
+		return repo.CreateTask(ctx, &models.Task{
+			TaskKey:  models.TaskKey{Project: "p", Domain: "d", Name: "t", Version: version},
+			TaskSpec: []byte(`{}`),
+		}, []*models.Trigger{
+			{Project: "p", Domain: "d", TaskName: "t", Name: "pinned", Spec: []byte{}, TaskVersion: "v1", Active: true, AutomationType: "TYPE_SCHEDULE"},
+			{Project: "p", Domain: "d", TaskName: "t", Name: "follows", Spec: []byte{}, TaskVersion: version, Active: true, AutomationType: "TYPE_SCHEDULE"},
+		})
+	}
+
+	for i := 0; i < 10; i++ {
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		for j, version := range []string{"v1", "v2"} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs[j] = deploy(version)
+			}()
+		}
+		wg.Wait()
+		require.NoError(t, errs[0])
+		require.NoError(t, errs[1])
+	}
 }
 
 func TestGetTask_NotFound(t *testing.T) {
