@@ -25,6 +25,9 @@ import (
 
 var digitsOnlyRegex = regexp.MustCompile(`^\d+$`)
 
+// maxDurationSeconds is the largest magnitude google.protobuf.Duration accepts (about 10,000 years).
+const maxDurationSeconds = 315576000000
+
 // This converter translates between JSON represntations and literals/variable maps/task specs. Here is an internal link
 // to documentation surrounding the RSJF spec we are targeting:
 // https://www.notion.so/Translating-Flyte-Literals-to-JSON-Schema-2098cc06513d80638f04e0a5920e6c4d?source=copy_link
@@ -1678,8 +1681,19 @@ func jsonValueToLiteralWithFieldName(ctx context.Context, value any, literalType
 				}
 
 			} else if i, ok := value.(float64); ok {
+				// JSON numbers are seconds; keep the fractional part instead of truncating it.
+				if math.IsNaN(i) || math.Abs(i) > maxDurationSeconds {
+					return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("duration seconds out of range: %v", i))
+				}
+				secs, frac := math.Modf(i)
 				dtn = &durationpb.Duration{
-					Seconds: int64(i),
+					Seconds: int64(secs),
+					Nanos:   int32(math.Round(frac * 1e9)),
+				}
+				// Rounding can carry a whole second (e.g. 0.9999999999 -> 1e9 nanos).
+				if dtn.Nanos >= 1e9 || dtn.Nanos <= -1e9 {
+					dtn.Seconds += int64(dtn.Nanos / 1e9)
+					dtn.Nanos = 0
 				}
 			} else {
 				logger.Errorf(ctx, "error parsing duration type. Only string or float64 are supported.")
