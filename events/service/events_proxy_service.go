@@ -36,13 +36,23 @@ func (s *EventsProxyService) Record(ctx context.Context, req *connect.Request[wo
 	recordActionResp, err := s.runClient.RecordActionEvents(ctx, connect.NewRequest(recordEventReq))
 	if err != nil {
 		logger.Warnf(ctx, "failed to forward action events to run service: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, connect.NewError(upstreamCode(connect.CodeOf(err)), err)
 	}
 	status := recordActionResp.Msg.GetStatus()
 	if status != nil && status.Code != 0 {
 		logger.Warnf(ctx, "run service returned non-ok status for action events: code=%d, msg=%s", status.Code, status.Message)
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("run service failed: %s", status.Message))
+		return nil, connect.NewError(upstreamCode(connect.Code(status.Code)), fmt.Errorf("run service failed: %s", status.Message))
 	}
 
 	return connect.NewResponse(&workflow.RecordResponse{}), nil
+}
+
+// upstreamCode keeps the run service's error code so callers can tell permanent
+// failures (e.g. InvalidArgument, NotFound) from transient ones, falling back to
+// Internal when the code is unknown or out of range.
+func upstreamCode(code connect.Code) connect.Code {
+	if code == connect.CodeUnknown || code < connect.CodeCanceled || code > connect.CodeUnauthenticated {
+		return connect.CodeInternal
+	}
+	return code
 }
