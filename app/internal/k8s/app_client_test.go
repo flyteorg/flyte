@@ -853,7 +853,7 @@ func TestHandleKServiceEvent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(string(tt.eventType), func(t *testing.T) {
 			c := testClient(t)
-			ch := c.Subscribe("myapp")
+			ch := c.Subscribe(testSubID("myapp"))
 			c.handleKServiceEvent(context.Background(), ksvc, tt.eventType)
 
 			select {
@@ -1004,8 +1004,8 @@ func TestPodDeploymentStatus(t *testing.T) {
 
 func TestSubscribe_ReceivesEvent(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("myapp")
-	defer c.Unsubscribe("myapp", ch)
+	ch := c.Subscribe(testSubID("myapp"))
+	defer c.Unsubscribe(testSubID("myapp"), ch)
 
 	ksvc := testKsvc("myapp", AppNamespace, "100")
 	c.handleKServiceEvent(context.Background(), ksvc, k8swatch.Added)
@@ -1020,8 +1020,8 @@ func TestSubscribe_ReceivesEvent(t *testing.T) {
 
 func TestSubscribe_AppSpecificDoesNotReceiveOtherApps(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("app1")
-	defer c.Unsubscribe("app1", ch)
+	ch := c.Subscribe(testSubID("app1"))
+	defer c.Unsubscribe(testSubID("app1"), ch)
 
 	// Event for app2 should not be delivered to app1 subscriber.
 	c.handleKServiceEvent(context.Background(), testKsvc("app2", AppNamespace, "1"), k8swatch.Added)
@@ -1036,8 +1036,8 @@ func TestSubscribe_AppSpecificDoesNotReceiveOtherApps(t *testing.T) {
 
 func TestUnsubscribe_ClosesChannel(t *testing.T) {
 	c := testClient(t)
-	ch := c.Subscribe("myapp")
-	c.Unsubscribe("myapp", ch)
+	ch := c.Subscribe(testSubID("myapp"))
+	c.Unsubscribe(testSubID("myapp"), ch)
 
 	_, ok := <-ch
 	assert.False(t, ok, "channel should be closed after Unsubscribe")
@@ -1045,10 +1045,10 @@ func TestUnsubscribe_ClosesChannel(t *testing.T) {
 
 func TestSubscribe_MultipleSubscribers(t *testing.T) {
 	c := testClient(t)
-	ch1 := c.Subscribe("myapp")
-	ch2 := c.Subscribe("myapp")
-	defer c.Unsubscribe("myapp", ch1)
-	defer c.Unsubscribe("myapp", ch2)
+	ch1 := c.Subscribe(testSubID("myapp"))
+	ch2 := c.Subscribe(testSubID("myapp"))
+	defer c.Unsubscribe(testSubID("myapp"), ch1)
+	defer c.Unsubscribe(testSubID("myapp"), ch2)
 
 	c.handleKServiceEvent(context.Background(), testKsvc("myapp", AppNamespace, "1"), k8swatch.Added)
 
@@ -1060,6 +1060,29 @@ func TestSubscribe_MultipleSubscribers(t *testing.T) {
 			t.Fatal("expected event not received by subscriber")
 		}
 	}
+}
+
+func TestSubscribe_SameNameInOtherScopeNotDelivered(t *testing.T) {
+	c := testClient(t)
+	ch := c.Subscribe(testSubID("myapp"))
+	defer c.Unsubscribe(testSubID("myapp"), ch)
+
+	// Same app name in another project and in another domain of the same project.
+	for _, appID := range []string{"other/dev/myapp", "proj/prod/myapp"} {
+		ksvc := testKsvc("myapp", AppNamespace, "1")
+		ksvc.Annotations[annotationAppID] = appID
+		c.handleKServiceEvent(context.Background(), ksvc, k8swatch.Modified)
+	}
+
+	select {
+	case resp := <-ch:
+		t.Fatalf("received event for an app in another scope: %v", resp)
+	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+func testSubID(name string) *flyteapp.Identifier {
+	return &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: name}
 }
 
 // testKsvc builds a minimal KService that kserviceToApp can parse.

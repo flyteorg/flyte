@@ -108,11 +108,11 @@ type AppK8sClientInterface interface {
 	StopWatching()
 
 	// Subscribe creates a channel that receives WatchResponse events for the
-	// given app name. Use empty string to receive events for all apps.
-	Subscribe(appName string) chan *flyteapp.WatchResponse
+	// given app. Apps are matched on project, domain and name.
+	Subscribe(appID *flyteapp.Identifier) chan *flyteapp.WatchResponse
 
 	// Unsubscribe removes a subscription channel previously returned by Subscribe.
-	Unsubscribe(appName string, ch chan *flyteapp.WatchResponse)
+	Unsubscribe(appID *flyteapp.Identifier, ch chan *flyteapp.WatchResponse)
 
 	// PublicIngress returns the deterministic public Ingress URL for the given app,
 	// matching Knative's domain-template so Kourier routes traffic correctly.
@@ -375,46 +375,54 @@ func (c *AppK8sClient) handleKServiceEvent(ctx context.Context, ksvc *servingv1.
 		return
 	}
 
-	c.notifySubscribers(ctx, appID.GetName(), resp)
+	c.notifySubscribers(ctx, subscriptionKey(appID), resp)
 }
 
-// notifySubscribers sends a WatchResponse to all subscribers for the given app name.
-func (c *AppK8sClient) notifySubscribers(ctx context.Context, appName string, resp *flyteapp.WatchResponse) {
+// subscriptionKey identifies an app across projects and domains. All KServices share one
+// namespace, so the app name alone would also match same-named apps in other projects.
+func subscriptionKey(id *flyteapp.Identifier) string {
+	return id.GetProject() + "/" + id.GetDomain() + "/" + id.GetName()
+}
+
+// notifySubscribers sends a WatchResponse to all subscribers for the given app key.
+func (c *AppK8sClient) notifySubscribers(ctx context.Context, key string, resp *flyteapp.WatchResponse) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	for ch := range c.subscribers[appName] {
+	for ch := range c.subscribers[key] {
 		select {
 		case ch <- resp:
 		default:
-			logger.Warnf(ctx, "subscriber channel full, dropping update for app: %s", appName)
+			logger.Warnf(ctx, "subscriber channel full, dropping update for app: %s", key)
 		}
 	}
 }
 
-// Subscribe creates a channel that receives WatchResponse events for the given app name.
-func (c *AppK8sClient) Subscribe(appName string) chan *flyteapp.WatchResponse {
+// Subscribe creates a channel that receives WatchResponse events for the given app.
+func (c *AppK8sClient) Subscribe(appID *flyteapp.Identifier) chan *flyteapp.WatchResponse {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	key := subscriptionKey(appID)
 	ch := make(chan *flyteapp.WatchResponse, c.cfg.WatchBufferSize)
-	if c.subscribers[appName] == nil {
-		c.subscribers[appName] = make(map[chan *flyteapp.WatchResponse]struct{})
+	if c.subscribers[key] == nil {
+		c.subscribers[key] = make(map[chan *flyteapp.WatchResponse]struct{})
 	}
-	c.subscribers[appName][ch] = struct{}{}
+	c.subscribers[key][ch] = struct{}{}
 	return ch
 }
 
 // Unsubscribe removes the given channel from the subscription list.
-func (c *AppK8sClient) Unsubscribe(appName string, ch chan *flyteapp.WatchResponse) {
+func (c *AppK8sClient) Unsubscribe(appID *flyteapp.Identifier, ch chan *flyteapp.WatchResponse) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if channels, ok := c.subscribers[appName]; ok {
+	key := subscriptionKey(appID)
+	if channels, ok := c.subscribers[key]; ok {
 		delete(channels, ch)
 		close(ch)
 		if len(channels) == 0 {
-			delete(c.subscribers, appName)
+			delete(c.subscribers, key)
 		}
 	}
 }
