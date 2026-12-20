@@ -173,16 +173,30 @@ func (r *triggerRepo) ListTriggers(ctx context.Context, input interfaces.ListRes
 		argIdx += len(rewrittenArgs)
 	}
 
+	sortCols := make(map[string]bool, len(input.SortParameters))
 	if len(input.SortParameters) > 0 {
 		queryBuilder.WriteString(" ORDER BY ")
 		for i, sp := range input.SortParameters {
 			if i > 0 {
 				queryBuilder.WriteString(", ")
 			}
-			queryBuilder.WriteString(sp.GetOrderExpr())
+			expr := sp.GetOrderExpr()
+			queryBuilder.WriteString(expr)
+			if fields := strings.Fields(expr); len(fields) > 0 {
+				sortCols[fields[0]] = true
+			}
 		}
 	} else {
 		queryBuilder.WriteString(" ORDER BY active DESC, updated_at DESC")
+	}
+	// Neither the default nor a client-supplied sort is a total order: UpdateTriggers stamps
+	// every trigger in a bulk (de)activation with the same NOW(), so ties are common and
+	// Postgres returns them in arbitrary order, making OFFSET pages skip/repeat triggers.
+	// Append the unique key (project, domain, task_name, name) as deterministic tiebreakers.
+	for _, col := range []string{"project", "domain", "task_name", "name"} {
+		if !sortCols[col] {
+			queryBuilder.WriteString(", " + col + " ASC")
+		}
 	}
 
 	queryBuilder.WriteString(fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)) //nolint: staticcheck
