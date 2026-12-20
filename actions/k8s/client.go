@@ -915,7 +915,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 	if update.Phase != common.ActionPhase_ACTION_PHASE_UNSPECIFIED {
 		status := &workflow.ActionStatus{
 			Phase:       update.Phase,
-			Attempts:    taskAction.Status.Attempts,
+			Attempts:    reportedAttempts(taskAction),
 			CacheStatus: taskAction.Status.CacheStatus,
 		}
 		// Carry the action's true start (its CRD creationTimestamp) so the run service
@@ -954,6 +954,17 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 			}
 		}
 	}
+}
+
+// reportedAttempts is the attempt count sent to the run service. Conditions never
+// set Status.Attempts, and a task that fails validation or is deleted before its
+// first reconcile has none yet; ActionStatus requires attempts > 0, so those count
+// as the first attempt, the same default the executor uses for its events.
+func reportedAttempts(taskAction *executorv1.TaskAction) uint32 {
+	if taskAction.Status.Attempts > 0 {
+		return taskAction.Status.Attempts
+	}
+	return 1
 }
 
 // StopWatching stops the TaskAction watcher
