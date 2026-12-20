@@ -73,6 +73,19 @@ func TestValidateCronExpression(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "fixed rate",
+			schedule: &task.Schedule{
+				Expression: &task.Schedule_Rate{Rate: &task.FixedRate{Value: 7, Unit: task.FixedRateUnit_FIXED_RATE_UNIT_DAY}},
+			},
+		},
+		{
+			name: "fixed rate overflowing duration",
+			schedule: &task.Schedule{
+				Expression: &task.Schedule_Rate{Rate: &task.FixedRate{Value: 200000, Unit: task.FixedRateUnit_FIXED_RATE_UNIT_DAY}},
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
