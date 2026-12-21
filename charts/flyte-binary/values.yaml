@@ -252,6 +252,22 @@ configuration:
 deployment:
   # replicaCount Number of Flyte pods. Above 1, the chart turns on executor leader election and rolls pods one at a time
   replicaCount: 1
+  # autoscaling Opt-in HorizontalPodAutoscaler for the Flyte deployment. When enabled, it sets the pod count instead of replicaCount, and the chart turns on executor leader election
+  autoscaling:
+    # enabled Create a HorizontalPodAutoscaler
+    enabled: false
+    # minReplicas Minimum number of Flyte pods
+    minReplicas: 2
+    # maxReplicas Maximum number of Flyte pods
+    maxReplicas: 3
+    # targetCPUUtilizationPercentage Target average CPU utilization. Requires CPU requests in deployment.resources
+    targetCPUUtilizationPercentage: 80
+    # targetMemoryUtilizationPercentage Target average memory utilization. Requires memory requests in deployment.resources
+    targetMemoryUtilizationPercentage: null
+    # metrics Additional autoscaling/v2 metrics (Pods, Object, External, or Resource)
+    metrics: []
+    # behavior Optional autoscaling/v2 scaleUp and scaleDown policies
+    behavior: {}
   # image Configure image to use for Flyte
   image:
     # repository Flyte image repository

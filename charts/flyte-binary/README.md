@@ -89,6 +89,13 @@ Chart for basic single Flyte executable deployment
 | console.tolerations | list | `[]` |  |
 | deployment.annotations | object | `{}` |  |
 | deployment.args | list | `[]` |  |
+| deployment.autoscaling.behavior | object | `{}` |  |
+| deployment.autoscaling.enabled | bool | `false` |  |
+| deployment.autoscaling.maxReplicas | int | `3` |  |
+| deployment.autoscaling.metrics | list | `[]` |  |
+| deployment.autoscaling.minReplicas | int | `2` |  |
+| deployment.autoscaling.targetCPUUtilizationPercentage | int | `80` |  |
+| deployment.autoscaling.targetMemoryUtilizationPercentage | string | `nil` |  |
 | deployment.command | list | `[]` |  |
 | deployment.extraEnvVars | list | `[]` |  |
 | deployment.extraEnvVarsConfigMap | string | `""` |  |

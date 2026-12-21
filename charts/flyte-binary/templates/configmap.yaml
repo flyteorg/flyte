@@ -38,7 +38,7 @@ data:
 {{- /* Loki credentials are rendered into the configuration Secret instead. */}}
 {{- $core := deepCopy ( index .Values "flyte-core-components" ) }}
 {{- /* Several replicas need executor leader election, so only one reconciles TaskActions. An explicit user value wins. */}}
-{{- if gt (int .Values.deployment.replicaCount) 1 }}
+{{- if include "flyte-binary.multiReplica" . }}
 {{- $executor := get $core "executor" | default dict }}
 {{- if not (hasKey $executor "leaderElect") }}
 {{- $_ := set $executor "leaderElect" true }}

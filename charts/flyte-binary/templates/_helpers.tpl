@@ -120,6 +120,15 @@ and the section name means it needs the index dance.
 {{- end -}}
 
 {{/*
+Whether the Flyte deployment can run more than one pod, from replicaCount or the HorizontalPodAutoscaler.
+*/}}
+{{- define "flyte-binary.multiReplica" -}}
+{{- if or (dig "autoscaling" "enabled" false .Values.deployment) (gt (int .Values.deployment.replicaCount) 1) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 Fail on value combinations the chart would otherwise ignore in silence. Called from
 deployment.yaml, which renders whatever else is switched off.
 */}}

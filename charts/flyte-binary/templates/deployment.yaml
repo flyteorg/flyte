@@ -19,9 +19,11 @@ metadata:
     {{- tpl ( .Values.deployment.annotations | toYaml ) . | nindent 4 }}
     {{- end }}
 spec:
+  {{- if not (dig "autoscaling" "enabled" false .Values.deployment) }}
   replicas: {{ .Values.deployment.replicaCount }}
+  {{- end }}
   strategy:
-    {{- if gt (int .Values.deployment.replicaCount) 1 }}
+    {{- if include "flyte-binary.multiReplica" . }}
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 0
