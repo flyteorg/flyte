@@ -9,7 +9,10 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
+	taskpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
+	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -180,6 +183,29 @@ func setupTriggerTestDB(t *testing.T) *sqlx.DB {
 }
 
 func newTaskTrigger(name, version string, active bool) *models.Trigger {
+	return newTaskTriggerWithConfig(name, version, active, "nightly run", "0 0 * * ? *")
+}
+
+// newTaskTriggerWithConfig builds a trigger as buildTriggerModels does, with the given
+// description (part of the spec) and cron expression (part of the automation spec).
+func newTaskTriggerWithConfig(name, version string, active bool, description, cron string) *models.Trigger {
+	spec, err := proto.Marshal(&triggerpb.TriggerSpec{
+		Active:      active,
+		TaskVersion: version,
+		Description: description,
+	})
+	if err != nil {
+		panic(err)
+	}
+	automation, err := proto.Marshal(&taskpb.TriggerAutomationSpec{
+		Type: taskpb.TriggerAutomationSpecType_TYPE_SCHEDULE,
+		Automation: &taskpb.TriggerAutomationSpec_Schedule{Schedule: &taskpb.Schedule{
+			Expression: &taskpb.Schedule_Cron{Cron: &taskpb.Cron{Expression: cron}},
+		}},
+	})
+	if err != nil {
+		panic(err)
+	}
 	return &models.Trigger{
 		Project:        "trigger-project",
 		Domain:         "trigger-domain",
@@ -187,8 +213,9 @@ func newTaskTrigger(name, version string, active bool) *models.Trigger {
 		Name:           name,
 		TaskVersion:    version,
 		Active:         active,
-		Spec:           []byte(`{}`),
-		AutomationType: "TYPE_SCHEDULE",
+		Spec:           spec,
+		AutomationSpec: automation,
+		AutomationType: taskpb.TriggerAutomationSpecType_TYPE_SCHEDULE.String(),
 	}
 }
 
@@ -221,18 +248,39 @@ func TestCreateTask_RedeployTrigger(t *testing.T) {
 		name          string
 		activeBefore  bool
 		redeployed    bool
+		description   string
+		cron          string
 		wantVersion   string
 		wantActive    bool
 		wantRevisions int
 	}{
 		{
-			// auto_activate=False must not move or deactivate a trigger that is already running.
-			name:          "inactive redeploy keeps an active trigger on its version",
+			// auto_activate=False must not move or deactivate a running trigger whose config is unchanged.
+			name:          "inactive redeploy with same config keeps an active trigger on its version",
 			activeBefore:  true,
 			redeployed:    false,
 			wantVersion:   "v1",
 			wantActive:    true,
 			wantRevisions: 1,
+		},
+		{
+			// A changed spec may not fit the version the trigger runs, so the trigger is deactivated.
+			name:          "inactive redeploy with changed spec deactivates an active trigger",
+			activeBefore:  true,
+			redeployed:    false,
+			description:   "nightly run with new inputs",
+			wantVersion:   "v2",
+			wantActive:    false,
+			wantRevisions: 2,
+		},
+		{
+			name:          "inactive redeploy with changed schedule deactivates an active trigger",
+			activeBefore:  true,
+			redeployed:    false,
+			cron:          "0 6 * * ? *",
+			wantVersion:   "v2",
+			wantActive:    false,
+			wantRevisions: 2,
 		},
 		{
 			name:          "inactive redeploy moves an inactive trigger",
@@ -266,8 +314,21 @@ func TestCreateTask_RedeployTrigger(t *testing.T) {
 			triggerRepo := NewTriggerRepo(db)
 			ctx := context.Background()
 
-			deployTaskVersion(t, taskRepo, "v1", newTaskTrigger("nightly", "v1", tt.activeBefore))
-			deployTaskVersion(t, taskRepo, "v2", newTaskTrigger("nightly", "v2", tt.redeployed))
+			original := newTaskTrigger("nightly", "v1", tt.activeBefore)
+			deployTaskVersion(t, taskRepo, "v1", original)
+
+			redeploy := newTaskTrigger("nightly", "v2", tt.redeployed)
+			if tt.description != "" || tt.cron != "" {
+				description, cron := "nightly run", "0 0 * * ? *"
+				if tt.description != "" {
+					description = tt.description
+				}
+				if tt.cron != "" {
+					cron = tt.cron
+				}
+				redeploy = newTaskTriggerWithConfig("nightly", "v2", tt.redeployed, description, cron)
+			}
+			deployTaskVersion(t, taskRepo, "v2", redeploy)
 
 			trigger, err := triggerRepo.GetTrigger(ctx, triggerKey("nightly"))
 			require.NoError(t, err)
