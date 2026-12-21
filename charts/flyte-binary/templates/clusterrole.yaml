@@ -104,6 +104,17 @@ rules:
       - patch
       - update
       - watch
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - create
+      - get
+      - list
+      - patch
+      - update
+      - watch
   {{- if dig "inline" "internalApps" "enabled" false (.Values.configuration | default dict) }}
   # Knative Serving access for the data-plane app controller, added automatically
   # when apps are enabled (configuration.inline.internalApps.enabled) so operators

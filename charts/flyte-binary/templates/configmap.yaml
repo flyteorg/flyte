@@ -37,6 +37,14 @@ data:
           namespace: {{ .Release.Namespace }}
 {{- /* Loki credentials are rendered into the configuration Secret instead. */}}
 {{- $core := deepCopy ( index .Values "flyte-core-components" ) }}
+{{- /* Several replicas need executor leader election, so only one reconciles TaskActions. An explicit user value wins. */}}
+{{- if gt (int .Values.deployment.replicaCount) 1 }}
+{{- $executor := get $core "executor" | default dict }}
+{{- if not (hasKey $executor "leaderElect") }}
+{{- $_ := set $executor "leaderElect" true }}
+{{- end }}
+{{- $_ := set $core "executor" $executor }}
+{{- end }}
 {{- $loki := dig "dataproxy" "logs" "loki" dict $core }}
 {{- if $loki }}
 {{- $_ := unset $loki "basicAuth" }}

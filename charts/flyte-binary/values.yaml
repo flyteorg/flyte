@@ -250,6 +250,8 @@ configuration:
 
 # deployment Configure Flyte deployment specification
 deployment:
+  # replicaCount Number of Flyte pods. Above 1, the chart turns on executor leader election and rolls pods one at a time
+  replicaCount: 1
   # image Configure image to use for Flyte
   image:
     # repository Flyte image repository

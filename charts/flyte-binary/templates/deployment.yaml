@@ -19,9 +19,16 @@ metadata:
     {{- tpl ( .Values.deployment.annotations | toYaml ) . | nindent 4 }}
     {{- end }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.deployment.replicaCount }}
   strategy:
+    {{- if gt (int .Values.deployment.replicaCount) 1 }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- else }}
     type: Recreate
+    {{- end }}
   selector:
     matchLabels: {{- include "flyte-binary.selectorLabels" . | nindent 6 }}
   template:
