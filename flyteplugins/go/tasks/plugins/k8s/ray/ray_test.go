@@ -2232,7 +2232,7 @@ func TestBuildResourceRaySubmitterPodAffinity(t *testing.T) {
 func TestGetPropertiesRay(t *testing.T) {
 	rayJobResourceHandler := rayJobResourceHandler{}
 	maxLength := 47
-	expected := k8s.PluginProperties{GeneratedNameMaxLength: &maxLength}
+	expected := k8s.PluginProperties{GeneratedNameMaxLength: &maxLength, KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, rayJobResourceHandler.GetProperties())
 }
 

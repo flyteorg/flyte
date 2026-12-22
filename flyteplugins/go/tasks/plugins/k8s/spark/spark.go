@@ -59,6 +59,9 @@ func validateSparkJob(sparkJob *plugins.SparkJob) error {
 }
 
 func (sparkResourceHandler) GetProperties() k8s.PluginProperties {
+	// KeepsPodSpecMutations stays false: the operator builds the driver and
+	// executors from SparkApplication fields, and a pod template, when used,
+	// can be the user's pod spec verbatim.
 	return k8s.PluginProperties{}
 }
 

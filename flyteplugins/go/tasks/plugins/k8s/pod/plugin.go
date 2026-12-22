@@ -265,7 +265,7 @@ func IsPodReady(pod *v1.Pod) bool {
 }
 
 func (plugin) GetProperties() k8s.PluginProperties {
-	return k8s.PluginProperties{}
+	return k8s.PluginProperties{KeepsPodSpecMutations: true}
 }
 
 func DemystifyPodStatus(ctx context.Context, pod *v1.Pod, info pluginsCore.TaskInfo) (pluginsCore.PhaseInfo, error) {

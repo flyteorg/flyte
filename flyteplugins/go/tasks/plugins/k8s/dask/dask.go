@@ -520,7 +520,8 @@ func isDaskSchedulerReady(ctx context.Context, daskJobName string, pluginContext
 }
 
 func (daskResourceHandler) GetProperties() k8s.PluginProperties {
-	return k8s.PluginProperties{}
+	// The job runner, scheduler and workers are all built from ToK8sPodSpec.
+	return k8s.PluginProperties{KeepsPodSpecMutations: true}
 }
 
 // IsTerminal returns true if the DaskJob is in a terminal state (Successful or Failed)

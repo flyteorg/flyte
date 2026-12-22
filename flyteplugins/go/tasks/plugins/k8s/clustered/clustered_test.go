@@ -1693,3 +1693,9 @@ func TestSchemeRegistration(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, gvks)
 }
+
+// Every pod the plugin's resource runs is built through ToK8sPodSpec and keeps
+// what the registered PodSpecMutators add.
+func TestGetPropertiesKeepsPodSpecMutations(t *testing.T) {
+	assert.True(t, clusteredResourceHandler{}.GetProperties().KeepsPodSpecMutations)
+}
