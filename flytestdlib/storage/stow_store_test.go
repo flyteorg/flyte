@@ -61,6 +61,28 @@ func TestStowStoreWithoutInitialContainerLookup(t *testing.T) {
 	require.ErrorContains(t, err, "access denied")
 }
 
+func TestStowStoreWithoutInitialContainerLookupSingleContainer(t *testing.T) {
+	lookups := make([]string, 0)
+	loc := &mockStowLoc{ContainerCb: func(id string) (stow.Container, error) {
+		lookups = append(lookups, id)
+		return newMockStowContainer(id), nil
+	}}
+	store, err := newStowRawStoreWithLookup(fQNFn["s3"]("shared"), loc, nil, false, metrics, false)
+	require.NoError(t, err)
+	assert.Empty(t, lookups)
+
+	first, err := store.getContainer(context.Background(), locationIDMain, "shared")
+	require.NoError(t, err)
+	second, err := store.getContainer(context.Background(), locationIDMain, "shared")
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+	assert.Equal(t, []string{"shared"}, lookups)
+
+	_, err = store.getContainer(context.Background(), locationIDMain, "other")
+	require.ErrorContains(t, err, "Dynamic loading is disabled")
+	assert.Equal(t, []string{"shared"}, lookups)
+}
+
 func (m mockStowLoc) Container(id string) (stow.Container, error) {
 	return m.ContainerCb(id)
 }

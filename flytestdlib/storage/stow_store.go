@@ -324,8 +324,16 @@ func (s *StowStore) getContainer(ctx context.Context, locID locationID, containe
 	}
 
 	if !s.enableDynamicContainerLoading && locID == locationIDMain {
-		s.metrics.BadContainer.Inc(ctx)
-		return nil, errs.Wrapf(stow.ErrNotFound, "Conf container:%v != Passed Container:%v. Dynamic loading is disabled", s.baseContainerFQN, container)
+		// The initial container may not have been loaded at construction time.
+		// Allow it to be resolved on first use, but still reject other containers.
+		_, configuredContainer, _, err := s.baseContainerFQN.Split()
+		if err != nil {
+			return nil, err
+		}
+		if container != configuredContainer {
+			s.metrics.BadContainer.Inc(ctx)
+			return nil, errs.Wrapf(stow.ErrNotFound, "Conf container:%v != Passed Container:%v. Dynamic loading is disabled", s.baseContainerFQN, container)
+		}
 	}
 
 	containerID := locID.String() + container
