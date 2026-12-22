@@ -830,6 +830,15 @@ func RegisterPodSpecMutator(mutator PodSpecMutator) {
 	podSpecMutators.mutators = append(podSpecMutators.mutators, mutator)
 }
 
+// ApplyPodSpecMutators applies the registered mutators to a pod spec a plugin
+// did not build through ApplyFlytePodConfiguration but passes on to the pods it
+// runs, such as a user's pod spec used verbatim as a CRD's pod template. A
+// plugin that does so for every pod it runs can declare
+// k8s.PluginProperties.KeepsPodSpecMutations.
+func ApplyPodSpecMutators(spec *v1.PodSpec, primaryContainerName string) error {
+	return applyPodSpecMutators(spec, primaryContainerName)
+}
+
 func applyPodSpecMutators(spec *v1.PodSpec, primaryContainerName string) error {
 	podSpecMutators.m.Lock()
 	mutators := podSpecMutators.mutators

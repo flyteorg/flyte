@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,10 +60,13 @@ func validateSparkJob(sparkJob *plugins.SparkJob) error {
 }
 
 func (sparkResourceHandler) GetProperties() k8s.PluginProperties {
-	// KeepsPodSpecMutations stays false: the operator builds the driver and
-	// executors from SparkApplication fields, and a pod template, when used,
-	// can be the user's pod spec verbatim.
-	return k8s.PluginProperties{}
+	// The driver and executors keep what the registered PodSpecMutators add
+	// only where they are built from a pod template (createSparkPodSpec): the
+	// legacy SparkApplication fields carry no volumes. The CRD check runs once
+	// per process.
+	return k8s.PluginProperties{
+		KeepsPodSpecMutations: GetSparkConfig().EnablePodTemplate && podTemplateSupported(context.Background()),
+	}
 }
 
 // Creates a new Job that will execute the main container as well as any generated types the result from the execution.
@@ -161,7 +165,7 @@ func serviceAccountName(metadata pluginsCore.TaskExecutionMetadata) string {
 }
 
 func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionContext, podSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta,
-	customPodSpec *v1.PodSpec, customPodMeta *core.K8SObjectMetadata, container *v1.Container, sparkContainerName string) *sparkOp.SparkPodSpec {
+	customPodSpec *v1.PodSpec, customPodMeta *core.K8SObjectMetadata, container *v1.Container, sparkContainerName string) (*sparkOp.SparkPodSpec, error) {
 	annotations := utils.UnionMaps(
 		config.GetK8sPluginConfig().DefaultAnnotations,
 		objectMeta.GetAnnotations(),
@@ -219,6 +223,9 @@ func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 			if templatePodSpec.EnableServiceLinks == nil {
 				templatePodSpec.EnableServiceLinks = podSpec.EnableServiceLinks
 			}
+			if err := applyPodSpecMutators(templatePodSpec, sparkContainerName, sparkEnv); err != nil {
+				return nil, err
+			}
 		} else {
 			for i := range templatePodSpec.Containers {
 				if templatePodSpec.Containers[i].Name != container.Name {
@@ -238,7 +245,7 @@ func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 		sa := serviceAccountName(taskCtx.TaskExecutionMetadata())
 		spec.ServiceAccount = &sa
 	}
-	return &spec
+	return &spec, nil
 }
 
 // priorityClassName prefers a priority class set in the user's driver/executor pod spec: the
@@ -283,7 +290,10 @@ func createDriverSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCont
 	if err != nil {
 		return nil, err
 	}
-	sparkPodSpec := createSparkPodSpec(ctx, nonInterruptibleTaskCtx, podSpec, objectMeta, customPodSpec, driverPod.GetMetadata(), primaryContainer, defaultDriverPrimaryContainerName)
+	sparkPodSpec, err := createSparkPodSpec(ctx, nonInterruptibleTaskCtx, podSpec, objectMeta, customPodSpec, driverPod.GetMetadata(), primaryContainer, defaultDriverPrimaryContainerName)
+	if err != nil {
+		return nil, err
+	}
 	if sparkPodSpec.Template != nil {
 		sparkConfig[sparkOpCommon.SparkKubernetesDriverPodTemplateContainerName] = defaultDriverPrimaryContainerName
 	}
@@ -334,7 +344,10 @@ func createExecutorSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 	if err != nil {
 		return nil, err
 	}
-	sparkPodSpec := createSparkPodSpec(ctx, taskCtx, podSpec, objectMeta, customPodSpec, executorPod.GetMetadata(), primaryContainer, defaultExecutorPrimaryContainerName)
+	sparkPodSpec, err := createSparkPodSpec(ctx, taskCtx, podSpec, objectMeta, customPodSpec, executorPod.GetMetadata(), primaryContainer, defaultExecutorPrimaryContainerName)
+	if err != nil {
+		return nil, err
+	}
 	if sparkPodSpec.Template != nil {
 		sparkConfig[sparkOpCommon.SparkKubernetesExecutorPodTemplateContainerName] = defaultExecutorPrimaryContainerName
 	}
@@ -733,4 +746,47 @@ func intPtr(val int32) *int32 {
 		return nil
 	}
 	return &val
+}
+
+// applyPodSpecMutators applies the registered PodSpecMutators to a user's pod
+// spec used verbatim as the driver or executor template: it did not go through
+// ApplyFlytePodConfiguration, so they have not run on it as on every other pod
+// spec a plugin builds. They run with the env the operator gives the spark
+// container (SparkPodSpec.Env, which takes precedence over the template's) on
+// that container, so they see what the pod will run with; that env is not left
+// in the template. A custom spec with no container named after the spark
+// container is mutated without that env, and whatever the mutators add only
+// for it does not reach the container the operator generates.
+func applyPodSpecMutators(spec *v1.PodSpec, sparkContainerName string, sparkEnv []v1.EnvVar) error {
+	var own []string
+	for i := range spec.Containers {
+		c := &spec.Containers[i]
+		if c.Name != sparkContainerName {
+			continue
+		}
+		for _, e := range c.Env {
+			own = append(own, e.Name)
+		}
+		for _, e := range sparkEnv {
+			if !slices.Contains(own, e.Name) {
+				c.Env = append(c.Env, e)
+			}
+		}
+	}
+	if err := flytek8s.ApplyPodSpecMutators(spec, sparkContainerName); err != nil {
+		return err
+	}
+	for i := range spec.Containers {
+		c := &spec.Containers[i]
+		if c.Name != sparkContainerName {
+			continue
+		}
+		c.Env = slices.DeleteFunc(c.Env, func(e v1.EnvVar) bool {
+			return !slices.Contains(own, e.Name) && slices.ContainsFunc(sparkEnv, func(s v1.EnvVar) bool { return s == e })
+		})
+		if len(c.Env) == 0 {
+			c.Env = nil
+		}
+	}
+	return nil
 }
