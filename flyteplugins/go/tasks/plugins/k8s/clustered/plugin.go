@@ -34,7 +34,8 @@ func (clusteredResourceHandler) GetProperties() k8s.PluginProperties {
 	// The plugin manager consumes this to stamp the JobSet name via
 	// GetGeneratedNameWith(0, GeneratedNameMaxLength), bounding it so derived child
 	// pod names fit the 63-char limit. See generatedNameMaxLength in util.go.
-	return k8s.PluginProperties{GeneratedNameMaxLength: &generatedNameMaxLength}
+	// Every replica runs the one pod spec ToK8sPodSpec built.
+	return k8s.PluginProperties{GeneratedNameMaxLength: &generatedNameMaxLength, KeepsPodSpecMutations: true}
 }
 
 func (clusteredResourceHandler) IsTerminal(_ context.Context, resource client.Object) (bool, error) {

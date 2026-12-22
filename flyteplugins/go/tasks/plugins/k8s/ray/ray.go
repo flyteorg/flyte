@@ -88,7 +88,10 @@ var _ k8s.ChildPodDiscovery = rayJobResourceHandler{}
 
 func (rayJobResourceHandler) GetProperties() k8s.PluginProperties {
 	maxLength := 47
-	return k8s.PluginProperties{GeneratedNameMaxLength: &maxLength}
+	// The head and worker groups are built from ToK8sPodSpec. The submitter
+	// pod is the plugin's own, but runs only `ray job submit`, none of the
+	// task's code.
+	return k8s.PluginProperties{GeneratedNameMaxLength: &maxLength, KeepsPodSpecMutations: true}
 }
 
 // BuildResource Creates a new ray job resource

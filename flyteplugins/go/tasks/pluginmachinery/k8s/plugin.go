@@ -53,6 +53,14 @@ type PluginProperties struct {
 	// override that behavior unless the resource that gets created for this plugin does not consume resources (cluster's
 	// cpu/memory... etc. or external resources) once the plugin's Plugin.GetTaskPhase() returns a terminal phase.
 	DisableDeleteResourceOnFinalize bool
+	// KeepsPodSpecMutations declares that every pod the plugin's resource makes
+	// the cluster run is built through flytek8s.ToK8sPodSpec (or
+	// ApplyFlytePodConfiguration) and keeps what the registered PodSpecMutators
+	// added (volumes, mounts, env) on its way into the resource. An embedding
+	// application can then rely on a mutator's change reaching the plugin's
+	// pods. A plugin that rebuilds pods from other fields, or passes a user's
+	// pod spec through verbatim, leaves it false.
+	KeepsPodSpecMutations bool
 }
 
 // Special context passed in to plugins when checking task phase

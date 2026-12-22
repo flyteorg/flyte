@@ -4,7 +4,9 @@ import (
 	"context"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -1177,10 +1179,88 @@ func TestBuildResourcePreservedLabelsNotOverridable(t *testing.T) {
 	assert.Equal(t, expected, sparkApp.Spec.Executor.Labels)
 }
 
+// The driver and executors keep the registered PodSpecMutators' changes only
+// where they are built from a pod template.
 func TestGetPropertiesSpark(t *testing.T) {
-	sparkResourceHandler := sparkResourceHandler{}
-	expected := k8s.PluginProperties{}
-	assert.Equal(t, expected, sparkResourceHandler.GetProperties())
+	t.Cleanup(func() { setPodTemplateSupportedForTest(true) })
+	for _, tc := range []struct {
+		enabled, supported, keeps bool
+	}{{true, true, true}, {true, false, false}, {false, true, false}} {
+		require.NoError(t, setSparkConfig(&Config{EnablePodTemplate: tc.enabled}))
+		setPodTemplateSupportedForTest(tc.supported)
+		assert.Equal(t, k8s.PluginProperties{KeepsPodSpecMutations: tc.keeps}, sparkResourceHandler{}.GetProperties(), "%+v", tc)
+	}
+}
+
+const mutatorProbeEnv = "SPARK_TEST_MUTATOR_PROBE"
+
+var registerProbeMutator sync.Once
+
+// A registered PodSpecMutator reaches a custom driver or executor pod spec used
+// as the template, seeing the env the operator gives the spark container, which
+// is not left in the template; a container not named after the spark container
+// gets the volume but no mount.
+func TestBuildResourceCustomPodSpecMutators(t *testing.T) {
+	registerProbeMutator.Do(func() {
+		flytek8s.RegisterPodSpecMutator(func(spec *corev1.PodSpec, _ string) error {
+			for i := range spec.Containers {
+				for _, e := range spec.Containers[i].Env {
+					if e.Name == mutatorProbeEnv {
+						if !slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == "probe" }) {
+							spec.Volumes = append(spec.Volumes, corev1.Volume{Name: "probe"})
+						}
+						for j := range spec.Containers {
+							spec.Containers[j].VolumeMounts = append(spec.Containers[j].VolumeMounts, corev1.VolumeMount{Name: "probe", MountPath: "/probe"})
+						}
+						return nil
+					}
+				}
+			}
+			return nil
+		})
+	})
+	require.NoError(t, setSparkConfig(&Config{EnablePodTemplate: true}))
+	require.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
+	setPodTemplateSupportedForTest(true)
+
+	custom := func(containerName string) *structpb.Struct {
+		pb, err := utils.MarshalObjToStruct(&corev1.PodSpec{Containers: []corev1.Container{{
+			Name: containerName, Env: []corev1.EnvVar{{Name: "USER", Value: "keep"}},
+		}}})
+		require.NoError(t, err)
+		return pb
+	}
+	sparkJob := dummySparkCustomObj(dummySparkConf)
+	sparkJob.DriverPod = &core.K8SPod{PodSpec: custom(defaultDriverPrimaryContainerName), PrimaryContainerName: defaultDriverPrimaryContainerName}
+	sparkJob.ExecutorPod = &core.K8SPod{PodSpec: custom("primary"), PrimaryContainerName: "primary"}
+	sparkJobJSON, err := utils.MarshalToString(sparkJob)
+	require.NoError(t, err)
+	structObj := structpb.Struct{}
+	require.NoError(t, stdlibUtils.UnmarshalStringToPb(sparkJobJSON, &structObj))
+	taskTemplate := &core.TaskTemplate{
+		Id:   &core.Identifier{Name: "spark-custom-mutators"},
+		Type: "container",
+		Target: &core.TaskTemplate_Container{Container: &core.Container{Image: testImage, Args: testArgs,
+			Env: append(dummyEnvVars, &core.KeyValuePair{Key: mutatorProbeEnv, Value: "1"})}},
+		Custom: &structObj,
+	}
+
+	res, err := sparkResourceHandler{}.BuildResource(context.TODO(), dummySparkTaskContext(taskTemplate, false))
+	require.NoError(t, err)
+	app := res.(*sj.SparkApplication)
+
+	driver := app.Spec.Driver.Template.Spec
+	assert.Contains(t, driver.Volumes, corev1.Volume{Name: "probe"})
+	require.Len(t, driver.Containers, 1)
+	assert.Contains(t, driver.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "probe", MountPath: "/probe"})
+	assert.Equal(t, []corev1.EnvVar{{Name: "USER", Value: "keep"}}, driver.Containers[0].Env, "the operator's env is not left in the template")
+
+	// The executor's container is not named after the spark container: the
+	// mutator never sees the operator's env there, so the template is the
+	// user's spec unchanged, and its pods get neither.
+	executor := app.Spec.Executor.Template.Spec
+	assert.NotContains(t, executor.Volumes, corev1.Volume{Name: "probe"})
+	assert.Empty(t, executor.Containers[0].VolumeMounts)
 }
 
 func TestGetTaskPhaseWithNamespaceInLogContext(t *testing.T) {

@@ -949,7 +949,7 @@ func TestGetLogsElastic(t *testing.T) {
 
 func TestGetProperties(t *testing.T) {
 	pytorchResourceHandler := pytorchOperatorResourceHandler{}
-	expected := k8s.PluginProperties{}
+	expected := k8s.PluginProperties{KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, pytorchResourceHandler.GetProperties())
 }
 

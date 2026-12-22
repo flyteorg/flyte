@@ -865,7 +865,7 @@ func TestBuildResourceDaskExtendedResources(t *testing.T) {
 
 func TestGetPropertiesDask(t *testing.T) {
 	daskResourceHandler := daskResourceHandler{}
-	expected := k8s.PluginProperties{}
+	expected := k8s.PluginProperties{KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, daskResourceHandler.GetProperties())
 }
 
