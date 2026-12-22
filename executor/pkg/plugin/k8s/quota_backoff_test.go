@@ -143,6 +143,30 @@ func TestQuotaBackoff_AdmittedClearsNamespace(t *testing.T) {
 	assert.Equal(t, 2*time.Second, b.namespaces["ns"].until.Sub(clock.Now()), "the delay starts over")
 }
 
+func TestQuotaBackoff_StaleStateExpires(t *testing.T) {
+	b, clock := newTestQuotaBackoff(2*time.Second, 20*time.Second)
+
+	b.rejected("ns", memoryRejection("4Gi"))
+	clock.Advance(2 * time.Second)
+	b.rejected("ns", memoryRejection("2Gi"))
+
+	// Within max delay of the end, the state still counts.
+	clock.Advance(4*time.Second + 20*time.Second)
+	b.rejected("ns", memoryRejection("8Gi"))
+	assert.Equal(t, 8*time.Second, b.namespaces["ns"].until.Sub(clock.Now()), "the delay keeps doubling")
+
+	// Long after the backoff ended, quota pressure starts over.
+	clock.Advance(8*time.Second + 21*time.Second)
+	_, held := b.holdBack("ns", memoryUsage("6Gi"))
+	assert.False(t, held)
+	assert.NotContains(t, b.namespaces, "ns", "idle namespaces are dropped")
+
+	b.rejected("ns", memoryRejection("8Gi"))
+	assert.Equal(t, 2*time.Second, b.namespaces["ns"].until.Sub(clock.Now()), "the delay starts over")
+	_, held = b.holdBack("ns", memoryUsage("6Gi"))
+	assert.False(t, held, "the old 2Gi ceiling is gone")
+}
+
 func TestQuotaBackoff_ZeroBaseDelayDisables(t *testing.T) {
 	b, _ := newTestQuotaBackoff(0, 20*time.Second)
 

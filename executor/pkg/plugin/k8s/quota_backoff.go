@@ -54,13 +54,15 @@ func NewQuotaBackoff() *QuotaBackoff {
 // holdBack reports whether a pod with the given quota usage should wait in namespace
 // without being created, and the reason to report while it waits.
 func (b *QuotaBackoff) holdBack(namespace string, usage v1.ResourceList) (string, bool) {
-	if b.config().BaseDelay.Duration <= 0 {
+	cfg := b.config()
+	if cfg.BaseDelay.Duration <= 0 {
 		return "", false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, found := b.namespaces[namespace]
-	if !found || !b.now().Before(state.until) {
+	now := b.now()
+	state, found := b.lookup(namespace, now, cfg)
+	if !found || !now.Before(state.until) {
 		return "", false
 	}
 	for name, ceiling := range state.ceilings {
@@ -81,7 +83,8 @@ func (b *QuotaBackoff) rejected(namespace string, err error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	state, found := b.namespaces[namespace]
+	now := b.now()
+	state, found := b.lookup(namespace, now, cfg)
 	if !found {
 		state = &namespaceBackoff{ceilings: make(v1.ResourceList)}
 		b.namespaces[namespace] = state
@@ -93,7 +96,6 @@ func (b *QuotaBackoff) rejected(namespace string, err error) {
 	}
 	state.reason = quotaWaitReason(err)
 
-	now := b.now()
 	if now.Before(state.until) {
 		// A pod below the ceilings tried during the backoff and did not fit either. The
 		// ceilings above now cover it; the backoff keeps its end time.
@@ -110,6 +112,22 @@ func (b *QuotaBackoff) rejected(namespace string, err error) {
 		state.exponent++
 	}
 	state.until = now.Add(delay)
+}
+
+// lookup returns the state of namespace. A backoff that ended more than the max delay ago
+// is dropped: any pod still waiting has retried by then, so its exponent and ceilings say
+// nothing about current usage, and idle namespaces don't stay in the map.
+func (b *QuotaBackoff) lookup(namespace string, now time.Time, cfg config.QuotaBackoffConfig) (*namespaceBackoff, bool) {
+	state, found := b.namespaces[namespace]
+	if !found {
+		return nil, false
+	}
+	maxDelay := max(cfg.MaxDelay.Duration, cfg.BaseDelay.Duration)
+	if now.Sub(state.until) > maxDelay {
+		delete(b.namespaces, namespace)
+		return nil, false
+	}
+	return state, true
 }
 
 // admitted ends the backoff of namespace: a pod fit, so usage has changed since the last
