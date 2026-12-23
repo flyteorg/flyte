@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"google.golang.org/grpc/codes"
 
+	notifications "github.com/flyteorg/flyte/flyteadmin/pkg/async/notifications/implementations"
 	"github.com/flyteorg/flyte/flyteadmin/pkg/common"
 	commonMocks "github.com/flyteorg/flyte/flyteadmin/pkg/common/mocks"
 	dataMocks "github.com/flyteorg/flyte/flyteadmin/pkg/data/mocks"
@@ -49,19 +50,21 @@ var sampleNodeExecID = &core.NodeExecutionIdentifier{
 	},
 }
 
-var taskEventRequest = &admin.TaskExecutionEventRequest{
-	RequestId: "request id",
-	Event: &event.TaskExecutionEvent{
-		ProducerId:            "propeller",
-		TaskId:                sampleTaskID,
-		ParentNodeExecutionId: sampleNodeExecID,
-		OccurredAt:            sampleTaskEventOccurredAt,
-		Phase:                 core.TaskExecution_RUNNING,
-		RetryAttempt:          uint32(1),
-		InputValue: &event.TaskExecutionEvent_InputUri{
-			InputUri: "input uri",
+func newTaskEventRequest(phase core.TaskExecution_Phase) *admin.TaskExecutionEventRequest {
+	return &admin.TaskExecutionEventRequest{
+		RequestId: "request id",
+		Event: &event.TaskExecutionEvent{
+			ProducerId:            "propeller",
+			TaskId:                sampleTaskID,
+			ParentNodeExecutionId: sampleNodeExecID,
+			OccurredAt:            sampleTaskEventOccurredAt,
+			Phase:                 phase,
+			RetryAttempt:          uint32(1),
+			InputValue: &event.TaskExecutionEvent_InputUri{
+				InputUri: "input uri",
+			},
 		},
-	},
+	}
 }
 
 var mockTaskExecutionRemoteURL = &dataMocks.RemoteURLInterface{}
@@ -179,6 +182,7 @@ func TestCreateTaskEvent(t *testing.T) {
 			return nil
 		})
 	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, nil, nil)
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_RUNNING)
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	assert.True(t, getTaskCalled)
 	assert.True(t, createTaskCalled)
@@ -293,14 +297,14 @@ func TestCreateTaskEvent_Update(t *testing.T) {
 		})
 
 	// fill in event for a completed task execution
-	taskEventRequest.Event.Phase = core.TaskExecution_SUCCEEDED
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_SUCCEEDED)
 	taskEventRequest.Event.OccurredAt = taskEventCompletedAtProto
 	taskEventRequest.Event.Logs = expectedLogs
 	taskEventRequest.Event.OutputResult = &event.TaskExecutionEvent_OutputUri{
 		OutputUri: expectedOutputResult.OutputUri,
 	}
 
-	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, &mockPublisher, &mockPublisher)
+	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, notifications.NewNoopPublish(), notifications.NewNoopPublish())
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	assert.True(t, getTaskCalled)
 	assert.True(t, updateTaskCalled)
@@ -322,6 +326,7 @@ func TestCreateTaskEvent_MissingExecution(t *testing.T) {
 			return false, expectedErr
 		})
 	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, nil, nil)
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_RUNNING)
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	utils.AssertEqualWithSanitizedRegex(t, "Failed to get existing node execution id: [node_id:\"node-id\""+
 		" execution_id:{project:\"project\" domain:\"domain\" name:\"name\" } ] "+
@@ -354,6 +359,7 @@ func TestCreateTaskEvent_CreateDatabaseError(t *testing.T) {
 			return expectedErr
 		})
 	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, nil, nil)
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_RUNNING)
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	assert.EqualError(t, err, expectedErr.Error())
 	assert.Nil(t, resp)
@@ -395,6 +401,7 @@ func TestCreateTaskEvent_UpdateDatabaseError(t *testing.T) {
 			return expectedErr
 		})
 	nodeExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, nil, nil)
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_SUCCEEDED)
 	resp, err := nodeExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	assert.EqualError(t, err, expectedErr.Error())
 	assert.Nil(t, resp)
@@ -427,8 +434,8 @@ func TestCreateTaskEvent_UpdateTerminalEventError(t *testing.T) {
 				Phase:     core.TaskExecution_SUCCEEDED.String(),
 			}, nil
 		})
-	taskEventRequest.Event.Phase = core.TaskExecution_RUNNING
 	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, nil, nil)
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_RUNNING)
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 
 	assert.Nil(t, resp)
@@ -490,12 +497,11 @@ func TestCreateTaskEvent_PhaseVersionChange(t *testing.T) {
 			return nil
 		})
 
-	// fill in event for a completed task execution
-	taskEventRequest.Event.Phase = core.TaskExecution_RUNNING
+	taskEventRequest := newTaskEventRequest(core.TaskExecution_RUNNING)
 	taskEventRequest.Event.PhaseVersion = uint32(1)
 	taskEventRequest.Event.OccurredAt = taskEventUpdatedAtProto
 
-	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, &mockPublisher, &mockPublisher)
+	taskExecManager := NewTaskExecutionManager(repository, getMockExecutionsConfigProvider(), getMockStorageForExecTest(context.Background()), mockScope.NewTestScope(), mockTaskExecutionRemoteURL, notifications.NewNoopPublish(), notifications.NewNoopPublish())
 	resp, err := taskExecManager.CreateTaskExecutionEvent(context.Background(), taskEventRequest)
 	assert.True(t, getTaskCalled)
 	assert.True(t, updateTaskCalled)
