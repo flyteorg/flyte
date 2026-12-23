@@ -1554,6 +1554,13 @@ func jsonValueToLiteralWithFieldName(ctx context.Context, value any, literalType
 					logger.Errorf(ctx, "invalid integer value: %v is not a whole number", num)
 					return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid integer value: %v is not a whole number", num))
 				}
+				// Converting a float64 outside [-2^63, 2^63) to int64 silently wraps, so
+				// e.g. math.MaxInt64 (which rounds up to 2^63 as a JSON number) would
+				// become math.MinInt64.
+				if num < math.MinInt64 || num >= -math.MinInt64 {
+					logger.Errorf(ctx, "invalid integer value: %v is out of range for a 64-bit integer", num)
+					return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid integer value: %v is out of range for a 64-bit integer", num))
+				}
 				intNum = int64(num)
 			} else if num, ok := value.(int); ok {
 				intNum = int64(num)
