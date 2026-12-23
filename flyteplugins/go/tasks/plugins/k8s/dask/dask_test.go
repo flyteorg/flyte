@@ -10,6 +10,7 @@ import (
 	"github.com/golang/protobuf/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/structpb"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -174,6 +175,18 @@ func dummyDaskTaskTemplate(customImage string, resources *core.Resources, podTem
 		},
 		Custom: &structObj,
 	}
+}
+
+func dummyDaskTaskTemplateWithGroupResources(t *testing.T, task, scheduler, worker *core.Resources) *core.TaskTemplate {
+	taskTemplate := dummyDaskTaskTemplate("", nil, "")
+	taskTemplate.GetContainer().Resources = task
+	custom, err := stdlibUtils.MarshalPbToStruct(&plugins.DaskJob{
+		Scheduler: &plugins.DaskScheduler{Resources: scheduler},
+		Workers:   &plugins.DaskWorkerGroup{NumberOfWorkers: testNWorkers, Resources: worker},
+	})
+	assert.NoError(t, err)
+	taskTemplate.Custom = custom
+	return taskTemplate
 }
 
 func dummyDaskTaskContext(taskTemplate *core.TaskTemplate, resources *v1.ResourceRequirements, extendedResources *core.ExtendedResources, isInterruptible bool) pluginsCore.TaskExecutionContext {
@@ -861,6 +874,140 @@ func TestBuildResourceDaskExtendedResources(t *testing.T) {
 			)
 		})
 	}
+}
+
+func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
+	originalConfig := *config.GetK8sPluginConfig()
+	t.Cleanup(func() {
+		assert.NoError(t, config.SetK8sPluginConfig(&originalConfig))
+	})
+
+	resourceToleration := v1.Toleration{
+		Key:      "dedicated",
+		Value:    "gpu",
+		Operator: v1.TolerationOpEqual,
+		Effect:   v1.TaintEffectNoSchedule,
+	}
+	extendedResourceToleration := v1.Toleration{
+		Key:      flytek8s.ResourceNvidiaGPU,
+		Operator: v1.TolerationOpExists,
+		Effect:   v1.TaintEffectNoSchedule,
+	}
+	deviceToleration := v1.Toleration{
+		Key:      "gpu-node-label",
+		Value:    "nvidia-tesla-t4",
+		Operator: v1.TolerationOpEqual,
+		Effect:   v1.TaintEffectNoSchedule,
+	}
+	deviceAffinity := &v1.Affinity{
+		NodeAffinity: &v1.NodeAffinity{
+			RequiredDuringSchedulingIgnoredDuringExecution: &v1.NodeSelector{
+				NodeSelectorTerms: []v1.NodeSelectorTerm{
+					{
+						MatchExpressions: []v1.NodeSelectorRequirement{
+							{
+								Key:      "gpu-node-label",
+								Operator: v1.NodeSelectorOpIn,
+								Values:   []string{"nvidia-tesla-t4"},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		GpuDeviceNodeLabel: "gpu-node-label",
+		GpuResourceName:    flytek8s.ResourceNvidiaGPU,
+		ResourceTolerations: map[v1.ResourceName][]v1.Toleration{
+			flytek8s.ResourceNvidiaGPU: {resourceToleration},
+		},
+		AddTolerationsForExtendedResources: []string{flytek8s.ResourceNvidiaGPU},
+	}))
+
+	cpu := &core.Resources{
+		Requests: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+	}
+	// The SDK sends a GPU as a request without a limit.
+	gpu := &core.Resources{
+		Requests: []*core.Resources_ResourceEntry{
+			{Name: core.Resources_CPU, Value: "1"},
+			{Name: core.Resources_GPU, Value: "2"},
+		},
+	}
+	t4 := &core.ExtendedResources{GpuAccelerator: &core.GPUAccelerator{Device: "nvidia-tesla-t4"}}
+
+	tests := []struct {
+		name              string
+		task              *core.Resources
+		scheduler         *core.Resources
+		worker            *core.Resources
+		extendedResources *core.ExtendedResources
+		expectScheduler   bool
+		expectWorker      bool
+	}{
+		{name: "worker", task: cpu, scheduler: cpu, worker: gpu, expectWorker: true},
+		{name: "worker with accelerator", task: cpu, scheduler: cpu, worker: gpu, extendedResources: t4, expectWorker: true},
+		{name: "scheduler", task: cpu, scheduler: gpu, worker: cpu, expectScheduler: true},
+		{name: "scheduler with accelerator", task: cpu, scheduler: gpu, worker: cpu, extendedResources: t4, expectScheduler: true},
+		{name: "scheduler and worker without own resources use the task's", task: gpu, expectScheduler: true, expectWorker: true},
+		{name: "task, scheduler and worker with accelerator", task: gpu, scheduler: gpu, worker: gpu, extendedResources: t4, expectScheduler: true, expectWorker: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			taskTemplate := dummyDaskTaskTemplateWithGroupResources(t, tt.task, tt.scheduler, tt.worker)
+			taskTemplate.ExtendedResources = tt.extendedResources
+			taskContext := dummyDaskTaskContext(taskTemplate, &v1.ResourceRequirements{}, nil, false)
+			r, err := daskResourceHandler{}.BuildResource(context.TODO(), taskContext)
+			require.NoError(t, err)
+			cluster := r.(*daskAPI.DaskJob).Spec.Cluster.Spec
+
+			for _, group := range []struct {
+				name      string
+				spec      v1.PodSpec
+				expectGPU bool
+			}{
+				{"scheduler", cluster.Scheduler.Spec, tt.expectScheduler},
+				{"worker", cluster.Worker.Spec, tt.expectWorker},
+			} {
+				resources := group.spec.Containers[0].Resources
+				assert.NotContains(t, resources.Requests, v1.ResourceName("gpu"), group.name)
+				assert.NotContains(t, resources.Limits, v1.ResourceName("gpu"), group.name)
+
+				if !group.expectGPU {
+					assert.NotContains(t, resources.Requests, v1.ResourceName(flytek8s.ResourceNvidiaGPU), group.name)
+					assert.NotContains(t, resources.Limits, v1.ResourceName(flytek8s.ResourceNvidiaGPU), group.name)
+					assert.Empty(t, group.spec.Tolerations, group.name)
+					continue
+				}
+
+				// Kubernetes requires the request and the limit of an extended resource to be equal.
+				assert.Equal(t, resource.MustParse("2"), resources.Requests[flytek8s.ResourceNvidiaGPU], group.name)
+				assert.Equal(t, resource.MustParse("2"), resources.Limits[flytek8s.ResourceNvidiaGPU], group.name)
+
+				expectedTolerations := []v1.Toleration{resourceToleration, extendedResourceToleration}
+				if tt.extendedResources != nil {
+					expectedTolerations = append(expectedTolerations, deviceToleration)
+					assert.Equal(t, deviceAffinity, group.spec.Affinity, group.name)
+				}
+				assert.ElementsMatch(t, expectedTolerations, group.spec.Tolerations, group.name)
+			}
+		})
+	}
+
+	t.Run("task GPU is not added to groups with their own resources", func(t *testing.T) {
+		taskTemplate := dummyDaskTaskTemplateWithGroupResources(t, gpu, cpu, cpu)
+		taskContext := dummyDaskTaskContext(taskTemplate, &v1.ResourceRequirements{}, nil, false)
+		r, err := daskResourceHandler{}.BuildResource(context.TODO(), taskContext)
+		require.NoError(t, err)
+		spec := r.(*daskAPI.DaskJob).Spec
+
+		assert.Equal(t, resource.MustParse("2"), spec.Job.Spec.Containers[0].Resources.Limits[flytek8s.ResourceNvidiaGPU])
+		for _, podSpec := range []v1.PodSpec{spec.Cluster.Spec.Scheduler.Spec, spec.Cluster.Spec.Worker.Spec} {
+			assert.NotContains(t, podSpec.Containers[0].Resources.Requests, v1.ResourceName(flytek8s.ResourceNvidiaGPU))
+			assert.NotContains(t, podSpec.Containers[0].Resources.Limits, v1.ResourceName(flytek8s.ResourceNvidiaGPU))
+		}
+	})
 }
 
 func TestGetPropertiesDask(t *testing.T) {
