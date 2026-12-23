@@ -206,11 +206,17 @@ func (s *triggerService) DeleteTriggers(
 	return connect.NewResponse(&triggerpb.DeleteTriggersResponse{}), nil
 }
 
-// validateCronExpression validates the cron expression in a TriggerAutomationSpec, if present.
+// validateCronExpression validates the cron expression or fixed rate in a TriggerAutomationSpec, if present.
 func validateCronExpression(triggerName string, spec *taskpb.TriggerAutomationSpec) error {
 	if _, err := schedule.ParseCron(spec.GetSchedule()); err != nil {
 		return connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("trigger %q has invalid cron expression: %w", triggerName, err))
+	}
+	if rate := spec.GetSchedule().GetRate(); rate != nil {
+		if _, err := schedule.FixedRateDuration(rate); err != nil {
+			return connect.NewError(connect.CodeInvalidArgument,
+				fmt.Errorf("trigger %q has invalid fixed rate: %w", triggerName, err))
+		}
 	}
 	return nil
 }
