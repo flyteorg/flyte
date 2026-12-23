@@ -369,6 +369,7 @@ func TestLaunchResourceErrors(t *testing.T) {
 			if tt.wantPhase == pluginsCore.PhaseWaitingForResources {
 				assert.True(t, strings.HasPrefix(transition.Info().Reason(), quotaWaitReasonPrefix+"tasks"))
 				assert.NotContains(t, transition.Info().Reason(), "used:")
+				assert.Equal(t, pluginsCore.ReasonCodeNamespaceQuota, transition.Info().ReasonCode())
 			}
 		})
 	}
