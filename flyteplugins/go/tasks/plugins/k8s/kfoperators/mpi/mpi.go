@@ -123,6 +123,10 @@ func (mpiOperatorResourceHandler) BuildResource(ctx context.Context, taskCtx plu
 			return nil, flyteerr.Errorf(flyteerr.BadTaskSpecification, "Unable to create worker replica spec: [%v]", err.Error())
 		}
 
+		if kfMPITaskExtraArgs.GetSlots() > 0 {
+			slots = kfMPITaskExtraArgs.GetSlots()
+		}
+
 		if kfMPITaskExtraArgs.GetRunPolicy() != nil {
 			runPolicy = common.ParseRunPolicy(kfMPITaskExtraArgs.GetRunPolicy())
 		}
