@@ -658,6 +658,32 @@ func TestJSONValuesToLiterals(t *testing.T) {
 		assert.Equal(t, core.SimpleType_INTEGER, union.GetType().GetSimple())
 		assert.Equal(t, int64(3), union.GetValue().GetScalar().GetPrimitive().GetInteger())
 	})
+
+	t.Run("numeric duration keeps fractional seconds", func(t *testing.T) {
+		variableMap := makeVariableMap(map[string]*core.Variable{
+			"timeout": {Type: &core.LiteralType{Type: &core.LiteralType_Simple{Simple: core.SimpleType_DURATION}}},
+		})
+
+		for _, tc := range []struct {
+			seconds float64
+			want    time.Duration
+		}{
+			{1.5, 1500 * time.Millisecond},
+			{0.25, 250 * time.Millisecond},
+			{-2.5, -2500 * time.Millisecond},
+			{90, 90 * time.Second},
+		} {
+			values, err := structpb.NewStruct(map[string]any{"timeout": tc.seconds})
+			require.NoError(t, err)
+
+			literals, err := JSONValuesToLiterals(context.Background(), variableMap, values)
+			require.NoError(t, err)
+			require.Len(t, literals, 1)
+			dur := literals[0].GetValue().GetScalar().GetPrimitive().GetDuration()
+			require.NoError(t, dur.CheckValid())
+			assert.Equal(t, tc.want, dur.AsDuration(), "seconds=%v", tc.seconds)
+		}
+	})
 }
 
 func createSimpleDataclassLiteralSingleType() ([]*task.NamedLiteral, *core.VariableMap) {
