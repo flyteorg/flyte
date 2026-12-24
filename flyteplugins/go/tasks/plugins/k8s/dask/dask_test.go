@@ -899,6 +899,12 @@ func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
 		Operator: v1.TolerationOpEqual,
 		Effect:   v1.TaintEffectNoSchedule,
 	}
+	interruptibleToleration := v1.Toleration{
+		Key:      "x/flyte",
+		Value:    "interruptible",
+		Operator: v1.TolerationOpEqual,
+		Effect:   v1.TaintEffectNoSchedule,
+	}
 	deviceAffinity := &v1.Affinity{
 		NodeAffinity: &v1.NodeAffinity{
 			RequiredDuringSchedulingIgnoredDuringExecution: &v1.NodeSelector{
@@ -923,6 +929,10 @@ func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
 			flytek8s.ResourceNvidiaGPU: {resourceToleration},
 		},
 		AddTolerationsForExtendedResources: []string{flytek8s.ResourceNvidiaGPU},
+		AcceleratorDeviceClasses: map[string]config.AcceleratorDeviceClassConfig{
+			core.GPUAccelerator_AMD_GPU.String(): {ResourceName: "amd.com/gpu"},
+		},
+		InterruptibleTolerations: []v1.Toleration{interruptibleToleration},
 	}))
 
 	cpu := &core.Resources{
@@ -935,6 +945,7 @@ func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
 			{Name: core.Resources_GPU, Value: "2"},
 		},
 	}
+	gpuLimit := &core.Resources{Limits: gpu.GetRequests()}
 	t4 := &core.ExtendedResources{GpuAccelerator: &core.GPUAccelerator{Device: "nvidia-tesla-t4"}}
 
 	tests := []struct {
@@ -947,6 +958,7 @@ func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
 		expectWorker      bool
 	}{
 		{name: "worker", task: cpu, scheduler: cpu, worker: gpu, expectWorker: true},
+		{name: "worker with only limits", task: cpu, scheduler: cpu, worker: gpuLimit, expectWorker: true},
 		{name: "worker with accelerator", task: cpu, scheduler: cpu, worker: gpu, extendedResources: t4, expectWorker: true},
 		{name: "scheduler", task: cpu, scheduler: gpu, worker: cpu, expectScheduler: true},
 		{name: "scheduler with accelerator", task: cpu, scheduler: gpu, worker: cpu, extendedResources: t4, expectScheduler: true},
@@ -1007,6 +1019,36 @@ func TestBuildResourceDaskGroupResourcesGPU(t *testing.T) {
 			assert.NotContains(t, podSpec.Containers[0].Resources.Requests, v1.ResourceName(flytek8s.ResourceNvidiaGPU))
 			assert.NotContains(t, podSpec.Containers[0].Resources.Limits, v1.ResourceName(flytek8s.ResourceNvidiaGPU))
 		}
+	})
+
+	t.Run("accelerator override", func(t *testing.T) {
+		taskTemplate := dummyDaskTaskTemplateWithGroupResources(t, cpu, cpu, gpu)
+		taskTemplate.ExtendedResources = t4
+		override := &core.ExtendedResources{GpuAccelerator: &core.GPUAccelerator{
+			Device:      "amd-mi300x",
+			DeviceClass: core.GPUAccelerator_AMD_GPU,
+		}}
+		taskContext := dummyDaskTaskContext(taskTemplate, &v1.ResourceRequirements{}, override, false)
+		r, err := daskResourceHandler{}.BuildResource(context.TODO(), taskContext)
+		require.NoError(t, err)
+
+		resources := r.(*daskAPI.DaskJob).Spec.Cluster.Spec.Worker.Spec.Containers[0].Resources
+		for _, list := range []v1.ResourceList{resources.Requests, resources.Limits} {
+			assert.Equal(t, resource.MustParse("2"), list["amd.com/gpu"])
+			assert.NotContains(t, list, v1.ResourceName("gpu"))
+			assert.NotContains(t, list, v1.ResourceName(flytek8s.ResourceNvidiaGPU))
+		}
+	})
+
+	t.Run("only the worker is interruptible", func(t *testing.T) {
+		taskTemplate := dummyDaskTaskTemplateWithGroupResources(t, cpu, cpu, cpu)
+		taskContext := dummyDaskTaskContext(taskTemplate, &v1.ResourceRequirements{}, nil, true)
+		r, err := daskResourceHandler{}.BuildResource(context.TODO(), taskContext)
+		require.NoError(t, err)
+
+		cluster := r.(*daskAPI.DaskJob).Spec.Cluster.Spec
+		assert.Empty(t, cluster.Scheduler.Spec.Tolerations)
+		assert.Equal(t, []v1.Toleration{interruptibleToleration}, cluster.Worker.Spec.Tolerations)
 	})
 }
 
