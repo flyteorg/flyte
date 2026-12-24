@@ -19,6 +19,12 @@ type AppConfig struct {
 	// In unified mode this is overridden by the shared mux BaseURL.
 	InternalAppService serviceclient.ServiceConfig `json:"internalAppService" pflag:",Internal app service client configuration"`
 
+	// RunService configures the client for the runs service, which serves
+	// SettingsService. An empty URL falls back to the shared mux BaseURL, which
+	// hosts the runs service only in unified mode. A standalone app component
+	// must set it, because its BaseURL points at the app service itself.
+	RunService serviceclient.ServiceConfig `json:"runService" pflag:",Runs service client configuration"`
+
 	// CacheTTL is the TTL for the in-memory app status cache.
 	// Defaults to 30s. Set to 0 to disable caching.
 	CacheTTL time.Duration `json:"cacheTtl" pflag:",TTL for app status cache"`
@@ -92,7 +98,8 @@ type InternalAppConfig struct {
 	WatchBufferSize int `json:"watchBufferSize" pflag:",Buffer size for watch subscriber channels"`
 
 	// DefaultServiceAccount is assigned to app pods that don't request one via their
-	// security context. Empty means the namespace's `default` ServiceAccount is used.
+	// security context or their pod spec. Empty means the namespace's `default`
+	// ServiceAccount is used.
 	// Set this to the flyte service account (which carries the IRSA role) so app pods
 	// get cloud credentials/region for object storage.
 	DefaultServiceAccount string `json:"defaultServiceAccount" pflag:",Default k8s service account for app pods when the app does not set one"`

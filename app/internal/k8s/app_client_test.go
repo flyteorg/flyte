@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -103,7 +104,7 @@ func TestDeploy_DefaultConfigCapsTimeoutAtKnativeDefaultMax(t *testing.T) {
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
 	app.Spec.Timeouts = &flyteapp.TimeoutConfig{RequestTimeout: durationpb.New(20 * time.Minute)}
 
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, fc.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
@@ -114,7 +115,7 @@ func TestDeploy_Create(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
 
-	err := c.Deploy(context.Background(), app)
+	err := c.Deploy(context.Background(), app, app.Spec)
 	require.NoError(t, err)
 
 	ksvc := &servingv1.Service{}
@@ -138,7 +139,7 @@ func TestDeploy_InvalidResourceQuantityReturnsError(t *testing.T) {
 	}
 
 	var err error
-	require.NotPanics(t, func() { err = c.Deploy(context.Background(), app) })
+	require.NotPanics(t, func() { err = c.Deploy(context.Background(), app, app.Spec) })
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrInvalidAppSpec)
 	assert.Contains(t, err.Error(), "1GB")
@@ -153,7 +154,7 @@ func TestDeploy_InjectsInternalAppEndpointPattern(t *testing.T) {
 	c := testClient(t)
 	c.cfg.NamespacedNameSuffixTemplate = "{{ project }}-{{ domain }}"
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -175,7 +176,7 @@ func TestDeploy_AppEnvOverridesDefaultEnvVars(t *testing.T) {
 	c.cfg.DefaultEnvVars = map[string]string{"_U_EP_OVERRIDE": "cluster", "OTHER": "default"}
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
 	app.Spec.GetContainer().Env = []*flytecoreapp.KeyValuePair{{Key: "_U_EP_OVERRIDE", Value: "app"}}
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -192,7 +193,7 @@ func TestDeploy_AppEnvOverridesDefaultEnvVars(t *testing.T) {
 func TestDeploy_InjectsExecutionEnvVars(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -220,7 +221,7 @@ func TestDeploy_InjectsSecretLabelsAndAnnotations(t *testing.T) {
 			{Group: "my_group", Key: "my_key", MountRequirement: flytecoreapp.Secret_ENV_VAR},
 		},
 	}
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -237,7 +238,7 @@ func TestDeploy_InjectsSecretLabelsAndAnnotations(t *testing.T) {
 func TestDeploy_NoSecretLabelsOrAnnotationsWhenNoSecrets(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -253,7 +254,8 @@ func TestDeploy_NoSecretLabelsOrAnnotationsWhenNoSecrets(t *testing.T) {
 func TestDeploy_DefaultServiceAccount(t *testing.T) {
 	c := testClient(t)
 	c.cfg.DefaultServiceAccount = "flyte2"
-	require.NoError(t, c.Deploy(context.Background(), testApp("proj", "dev", "myapp", "nginx:latest")))
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -268,7 +270,7 @@ func TestDeploy_AppServiceAccountOverridesDefault(t *testing.T) {
 	app.Spec.SecurityContext = &flyteapp.SecurityContext{
 		RunAs: &flytecoreapp.Identity{K8SServiceAccount: "app-requested-sa"},
 	}
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -286,7 +288,7 @@ func TestDeploy_PodServiceAccountOverridesDefault(t *testing.T) {
 			Containers:         []corev1.Container{{Name: "app", Image: "nginx:latest"}},
 		}),
 	}}
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -294,9 +296,57 @@ func TestDeploy_PodServiceAccountOverridesDefault(t *testing.T) {
 	assert.Equal(t, "pod-sa", ksvc.Spec.Template.Spec.ServiceAccountName)
 }
 
+// withServiceAccount returns a copy of spec that names a service account.
+func withServiceAccount(spec *flyteapp.Spec, name string) *flyteapp.Spec {
+	out := proto.Clone(spec).(*flyteapp.Spec)
+	out.SecurityContext = &flyteapp.SecurityContext{RunAs: &flytecoreapp.Identity{K8SServiceAccount: name}}
+	return out
+}
+
+func TestDeploy_RestartUsesNewResolvedSpec(t *testing.T) {
+	ctx := context.Background()
+	c := testClient(t)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	podServiceAccount := func() string {
+		ksvc := &servingv1.Service{}
+		require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+		return ksvc.Spec.Template.Spec.ServiceAccountName
+	}
+
+	require.NoError(t, c.Deploy(ctx, app, withServiceAccount(app.Spec, "old-sa")))
+	assert.Equal(t, "old-sa", podServiceAccount())
+
+	// The stored spec is the user's own, so a client that sends it back requests no
+	// service account.
+	stored, err := c.GetApp(ctx, app.Metadata.Id)
+	require.NoError(t, err)
+	assert.Empty(t, stored.GetSpec().GetSecurityContext().GetRunAs().GetK8SServiceAccount())
+
+	require.NoError(t, c.Stop(ctx, app.Metadata.Id))
+	require.NoError(t, c.Deploy(ctx, stored, withServiceAccount(stored.Spec, "new-sa")))
+	assert.Equal(t, "new-sa", podServiceAccount())
+}
+
+func TestDeploy_StoresAppSpecWhenOnlyItChanges(t *testing.T) {
+	ctx := context.Background()
+	c := testClient(t)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	resolved := withServiceAccount(app.Spec, "my-sa")
+	require.NoError(t, c.Deploy(ctx, app, resolved))
+
+	// The user now names the service account that settings filled in before.
+	app.Spec = withServiceAccount(app.Spec, "my-sa")
+	require.NoError(t, c.Deploy(ctx, app, resolved))
+
+	stored, err := c.GetApp(ctx, app.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "my-sa", stored.GetSpec().GetSecurityContext().GetRunAs().GetK8SServiceAccount())
+}
+
 func TestDeploy_NoServiceAccountWhenUnset(t *testing.T) {
 	c := testClient(t) // cfg.DefaultServiceAccount is empty
-	require.NoError(t, c.Deploy(context.Background(), testApp("proj", "dev", "myapp", "nginx:latest")))
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -307,11 +357,11 @@ func TestDeploy_NoServiceAccountWhenUnset(t *testing.T) {
 func TestDeploy_UpdateOnSpecChange(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:1.0")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	// Change image — spec SHA changes → update should happen.
 	app.Spec.GetContainer().Image = "nginx:2.0"
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -322,7 +372,7 @@ func TestDeploy_UpdateOnSpecChange(t *testing.T) {
 func TestDeploy_SkipUpdateWhenUnchanged(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	// Get initial resource version.
 	ksvc := &servingv1.Service{}
@@ -331,7 +381,7 @@ func TestDeploy_SkipUpdateWhenUnchanged(t *testing.T) {
 	initialRV := ksvc.ResourceVersion
 
 	// Deploy same spec — should be a no-op.
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	require.NoError(t, c.k8sClient.Get(context.Background(),
 		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
@@ -344,7 +394,7 @@ func TestDeploy_AfterStop_ClearsStoppedLabels(t *testing.T) {
 	// the same spec, so the SHA matched and the app could never restart.
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
 	require.NoError(t, c.Stop(context.Background(), id))
@@ -356,7 +406,7 @@ func TestDeploy_AfterStop_ClearsStoppedLabels(t *testing.T) {
 	assert.Equal(t, visibilityClusterLocal, ksvc.Labels[labelKnativeVisibility], "service should be cluster-local after Stop")
 
 	// Deploy same spec (as "Start App" would) — must not skip due to SHA match.
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	require.NoError(t, c.k8sClient.Get(context.Background(),
 		client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
@@ -369,7 +419,7 @@ func TestDeploy_AfterStop_ClearsStoppedLabels(t *testing.T) {
 func TestStop(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
 	require.NoError(t, c.Stop(context.Background(), id))
@@ -454,7 +504,7 @@ func TestStop_DeletesLatestReadyRevision(t *testing.T) {
 func TestDelete(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
 	require.NoError(t, c.Delete(context.Background(), id))
@@ -483,7 +533,7 @@ func TestGetApp_NotFound(t *testing.T) {
 func TestGetApp_Stopped(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
 	require.NoError(t, c.Stop(context.Background(), id))
@@ -545,7 +595,7 @@ func TestGetApp_SpecRoundTrip(t *testing.T) {
 	app.Spec.Autoscaling = &flyteapp.AutoscalingConfig{
 		Replicas: &flyteapp.Replicas{Min: 1, Max: 5},
 	}
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "myapp"}
 	result, err := c.GetApp(context.Background(), id)
@@ -1099,7 +1149,7 @@ func TestKserviceToApp_StoppedDesiredState(t *testing.T) {
 	c := testClient(t)
 	app := testApp("proj", "dev", "myapp", "nginx:latest")
 
-	require.NoError(t, c.Deploy(context.Background(), app))
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 	require.NoError(t, c.Stop(context.Background(), app.Metadata.Id))
 
 	got, err := c.GetApp(context.Background(), app.Metadata.Id)
@@ -1353,7 +1403,7 @@ func TestDeploy_TelemetryOptOutReachesApps(t *testing.T) {
 			}
 			c := testClient(t)
 			app := testApp("proj", "dev", "myapp", "nginx:latest")
-			require.NoError(t, c.Deploy(context.Background(), app))
+			require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 			ksvc := &servingv1.Service{}
 			require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -1401,7 +1451,8 @@ func TestDeploy_AppleSiliconInjectsBridge(t *testing.T) {
 	})
 
 	c := testClient(t)
-	require.NoError(t, c.Deploy(context.Background(), appleSiliconApp()))
+	app := appleSiliconApp()
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
 
 	ksvc := &servingv1.Service{}
 	require.NoError(t, c.k8sClient.Get(context.Background(),
@@ -1418,7 +1469,7 @@ func TestDeploy_AppleSiliconInjectsBridge(t *testing.T) {
 	// A new revision gets its own host workload, so a rollout's old pods can't share or tear down the new one's.
 	updated := appleSiliconApp()
 	updated.Spec.GetContainer().Image = "ghcr.io/example/llm:v2"
-	require.NoError(t, c.Deploy(context.Background(), updated))
+	require.NoError(t, c.Deploy(context.Background(), updated, updated.Spec))
 	require.NoError(t, c.k8sClient.Get(context.Background(),
 		client.ObjectKey{Name: "llm-proj-dev", Namespace: AppNamespace}, ksvc))
 	next := ""
@@ -1435,7 +1486,8 @@ func TestDeploy_AppleSiliconWithoutBridgeFails(t *testing.T) {
 	setK8sConfig(t, &k8sconfig.K8sPluginConfig{})
 
 	c := testClient(t)
-	err := c.Deploy(context.Background(), appleSiliconApp())
+	app := appleSiliconApp()
+	err := c.Deploy(context.Background(), app, app.Spec)
 	require.Error(t, err)
 	assert.True(t, stdErrors.IsCausedBy(err, pluginserrors.AppleSiliconNotAvailable))
 	assert.Contains(t, err.Error(), "requires an Apple Silicon devbox")

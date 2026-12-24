@@ -699,6 +699,9 @@ configuration:
     pprofPort: 0
     internalAppService:
       url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "app") }}'
+    runService:
+      # -- Runs service that serves SettingsService. The app service reads settings from it on every Create and Update.
+      url: '{{ include "flyte-core.componentServiceURL" (dict "root" . "component" "runs") }}'
     server:
       host: 0.0.0.0
       port: 8080
