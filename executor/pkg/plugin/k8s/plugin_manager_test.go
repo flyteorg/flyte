@@ -452,8 +452,10 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 	now := metav1.Now()
 	longAgo := metav1.NewTime(time.Now().Add(-time.Hour))
 	tests := []struct {
-		name      string
-		existing  *v1.Pod
+		name     string
+		existing *v1.Pod
+		// getErr fails the read that follows the AlreadyExists.
+		getErr    error
 		wantPhase pluginsCore.Phase
 		wantCode  string
 		// wantReasonCode is the typed reason a waiting phase carries; a phase that is not a wait has none.
@@ -476,6 +478,20 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			wantReasonCode: pluginsCore.ReasonCodePreviousResourceTerminating,
 		},
 		{
+			// Nothing was seen draining, so the wait is not blamed on a terminating
+			// resource: the next round reads again.
+			name:      "a resource that cannot be read is retried without a reason code",
+			existing:  &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "name", Namespace: "ns"}},
+			getErr:    k8serrors.NewServiceUnavailable("apiserver is unavailable"),
+			wantPhase: pluginsCore.PhaseWaitingForResources,
+		},
+		{
+			name:      "a resource gone by the time it is read is retried without a reason code",
+			existing:  &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "name", Namespace: "ns"}},
+			getErr:    k8serrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "name"),
+			wantPhase: pluginsCore.PhaseWaitingForResources,
+		},
+		{
 			// Stuck terminating well past its grace period, the resource may never free the
 			// name: the launch fails into the system-retry budget rather than waiting forever.
 			name: "a resource stuck terminating fails the launch",
@@ -495,6 +511,14 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(k8sscheme.Scheme).
 				WithObjects(tt.existing).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if tt.getErr != nil {
+							return tt.getErr
+						}
+						return c.Get(ctx, key, obj, opts...)
+					},
+				}).
 				Build()
 
 			kubeClient := &pluginsCoreMock.KubeClient{}

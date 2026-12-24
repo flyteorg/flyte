@@ -1576,12 +1576,32 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 						return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
 					}
 				}
+				// Several containers can wait at once, for different reasons. One that is
+				// merely being created must not hide another that is failing to start, so
+				// the pod's reason does not depend on the order of its containers: the
+				// first waiting container speaks for the pod unless it is an ordinary
+				// wait and a later one is retrying after an error.
+				var ordinary *pluginsCore.PhaseInfo
+				var ordinaryAt time.Time
 				for _, containerStatus := range status.ContainerStatuses {
-					if !containerStatus.Ready {
-						if containerStatus.State.Waiting != nil {
-							return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
-						}
+					if containerStatus.Ready || containerStatus.State.Waiting == nil {
+						continue
 					}
+					info, at := classifyWaitingContainer(containerStatus.State.Waiting, c, t)
+					retrying := info.Phase() == pluginsCore.PhaseInitializing && isErrorReasonCode(info.ReasonCode())
+					if ordinary == nil {
+						if info.Phase() != pluginsCore.PhaseInitializing || retrying {
+							return info, at
+						}
+						ordinary, ordinaryAt = &info, at
+						continue
+					}
+					if retrying {
+						return info, at
+					}
+				}
+				if ordinary != nil {
+					return *ordinary, ordinaryAt
 				}
 			}
 		}
@@ -1611,6 +1631,17 @@ var waitingContainerReasonCodes = map[string]pluginsCore.ReasonCode{
 	"ImagePullBackOff":           pluginsCore.ReasonCodeImagePullError,
 	"CreateContainerError":       pluginsCore.ReasonCodeContainerCreateError,
 	"CreateContainerConfigError": pluginsCore.ReasonCodeContainerConfigError,
+}
+
+// isErrorReasonCode reports whether code is a wait in which a container failed to start and is
+// being retried, as opposed to one where it is still being created.
+func isErrorReasonCode(code pluginsCore.ReasonCode) bool {
+	switch code {
+	case pluginsCore.ReasonCodeImagePullError, pluginsCore.ReasonCodeContainerCreateError, pluginsCore.ReasonCodeContainerConfigError:
+		return true
+	default:
+		return false
+	}
 }
 
 // classifyWaitingContainer maps a container's Waiting state (from either ContainerStatuses or

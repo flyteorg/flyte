@@ -168,6 +168,13 @@ func (pm *PluginManager) launchResource(ctx context.Context, tCtx pluginsCore.Ta
 					client.ObjectKeyFromObject(o), stuckFor.Round(time.Second)),
 				nil)), nil
 		}
+		if o.GetDeletionTimestamp() == nil {
+			// The resource under the name could not be read, or was gone by the time it
+			// was: nothing was seen draining, so the wait has no known cause. The next
+			// round creates the resource or reads it again.
+			return pluginsCore.DoTransition(pluginsCore.PhaseInfoWaitingForResources(
+				time.Now(), pluginsCore.DefaultPhaseVersion, "could not read the existing resource; retrying")), nil
+		}
 		return pluginsCore.DoTransition(pluginsCore.PhaseInfoWaitingForResources(
 			time.Now(), pluginsCore.DefaultPhaseVersion, "waiting for the previous resource to be deleted").
 			WithReasonCode(pluginsCore.ReasonCodePreviousResourceTerminating)), nil
