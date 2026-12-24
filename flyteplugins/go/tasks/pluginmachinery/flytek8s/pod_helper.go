@@ -1576,32 +1576,33 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 						return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
 					}
 				}
-				// Several containers can wait at once, for different reasons. One that is
-				// merely being created must not hide another that is failing to start, so
-				// the pod's reason does not depend on the order of its containers: the
-				// first waiting container speaks for the pod unless it is an ordinary
-				// wait and a later one is retrying after an error.
-				var ordinary *pluginsCore.PhaseInfo
-				var ordinaryAt time.Time
+				// Several containers can wait at once, for different reasons. The first
+				// waiting container decides the phase, and so when the task fails. When
+				// that leaves the task initializing because the container is merely
+				// being created, a later one that is failing to start is the cause to
+				// report: it stays the cause for as long as it fails, also past its
+				// grace period, which only the first waiting container is held to.
+				var first *pluginsCore.PhaseInfo
+				var firstAt time.Time
 				for _, containerStatus := range status.ContainerStatuses {
-					if containerStatus.Ready || containerStatus.State.Waiting == nil {
+					waiting := containerStatus.State.Waiting
+					if containerStatus.Ready || waiting == nil {
 						continue
 					}
-					info, at := classifyWaitingContainer(containerStatus.State.Waiting, c, t)
-					retrying := info.Phase() == pluginsCore.PhaseInitializing && isErrorReasonCode(info.ReasonCode())
-					if ordinary == nil {
-						if info.Phase() != pluginsCore.PhaseInitializing || retrying {
+					if first == nil {
+						info, at := classifyWaitingContainer(waiting, c, t)
+						if info.Phase() != pluginsCore.PhaseInitializing || isErrorReasonCode(info.ReasonCode()) {
 							return info, at
 						}
-						ordinary, ordinaryAt = &info, at
+						first, firstAt = &info, at
 						continue
 					}
-					if retrying {
-						return info, at
+					if isErrorReasonCode(waitingContainerReasonCodes[waiting.Reason]) {
+						return initializingForWaitingContainer(waiting, c, t), t
 					}
 				}
-				if ordinary != nil {
-					return *ordinary, ordinaryAt
+				if first != nil {
+					return *first, firstAt
 				}
 			}
 		}
@@ -1644,6 +1645,17 @@ func isErrorReasonCode(code pluginsCore.ReasonCode) bool {
 	}
 }
 
+// initializingForWaitingContainer is the initializing phase of a task whose container waits
+// for a reason in waitingContainerReasonCodes. t is the time the pod stopped being ready.
+func initializingForWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodCondition, t time.Time) pluginsCore.PhaseInfo {
+	return pluginsCore.PhaseInfoInitializing(
+		t,
+		pluginsCore.DefaultPhaseVersion,
+		fmt.Sprintf("[%s|%s]: %s|%s", c.Reason, waiting.Reason, c.Message, waiting.Message),
+		&pluginsCore.TaskInfo{OccurredAt: &t},
+	).WithReasonCode(waitingContainerReasonCodes[waiting.Reason])
+}
+
 // classifyWaitingContainer maps a container's Waiting state (from either ContainerStatuses or
 // InitContainerStatuses) to a Flyte PhaseInfo, applying per-reason grace periods and failure
 // classifications. t is the condition's LastTransitionTime used as the grace-period clock —
@@ -1665,8 +1677,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 		// ErrImagePull -> Transitionary phase to ImagePullBackOff
 		// ContainerCreating -> Image is being downloaded
 		// PodInitializing -> Init containers are running
-		return pluginsCore.PhaseInfoInitializing(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("[%s]: %s", finalReason, finalMessage), &pluginsCore.TaskInfo{OccurredAt: &t}).
-			WithReasonCode(waitingContainerReasonCodes[reason]), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "CreateContainerError":
 		// This may consist of:
@@ -1695,12 +1706,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 				OccurredAt: &t,
 			}), t
 		}
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		).WithReasonCode(waitingContainerReasonCodes[reason]), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "CreateContainerConfigError":
 		gracePeriod := config.GetK8sPluginConfig().CreateContainerConfigErrorGracePeriod.Duration
@@ -1709,12 +1715,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 				OccurredAt: &t,
 			}), t
 		}
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		).WithReasonCode(waitingContainerReasonCodes[reason]), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "InvalidImageName":
 		return pluginsCore.PhaseInfoFailureWithCleanup(finalReason, finalMessage, &pluginsCore.TaskInfo{
@@ -1738,12 +1739,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 			}), t
 		}
 
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		).WithReasonCode(waitingContainerReasonCodes[reason]), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	default:
 		// Since we are not checking for all error states, we may end up perpetually

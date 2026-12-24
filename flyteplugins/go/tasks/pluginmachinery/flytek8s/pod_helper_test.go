@@ -3496,8 +3496,8 @@ func TestDemystifyPending_ReasonCode(t *testing.T) {
 	}
 
 	// twoWaiting is a pod whose two regular containers wait for different reasons.
-	twoWaiting := func(first, second string) v1.PodStatus {
-		status := containerWaiting(first, 0, false)
+	twoWaiting := func(first, second string, since time.Duration) v1.PodStatus {
+		status := containerWaiting(first, since, false)
 		status.ContainerStatuses = append(status.ContainerStatuses, v1.ContainerStatus{
 			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: second, Message: "detail"}},
 		})
@@ -3522,10 +3522,15 @@ func TestDemystifyPending_ReasonCode(t *testing.T) {
 		{"container create error", containerWaiting("CreateContainerError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreateError},
 		{"container config error", containerWaiting("CreateContainerConfigError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
 		// A container that is failing to start is the pod's reason, wherever it is listed.
-		{"sidecar creating, then task image pull failed", twoWaiting("ContainerCreating", "ErrImagePull"), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
-		{"task image pull failed, then sidecar creating", twoWaiting("ErrImagePull", "ContainerCreating"), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
-		{"sidecar creating, then task config error", twoWaiting("ContainerCreating", "CreateContainerConfigError"), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
-		{"two containers creating", twoWaiting("ContainerCreating", "ContainerCreating"), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		{"sidecar creating, then task image pull failed", twoWaiting("ContainerCreating", "ErrImagePull", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"task image pull failed, then sidecar creating", twoWaiting("ErrImagePull", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"sidecar creating, then task config error", twoWaiting("ContainerCreating", "CreateContainerConfigError", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
+		{"two containers creating", twoWaiting("ContainerCreating", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		// The first waiting container decides the phase. Behind a sidecar that is being created the
+		// task keeps initializing, and the failing container stays the cause past its grace period.
+		{"sidecar creating, then task image pull backing off", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Minute), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"sidecar creating, then task image pull past its grace period", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Hour), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"task image pull past its grace period, then sidecar creating", twoWaiting("ImagePullBackOff", "ContainerCreating", time.Hour), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
 		// Once the wait is over the phase is a failure, which carries an error code instead.
 		{"image pull past its grace period", containerWaiting("ImagePullBackOff", time.Hour, false), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
 		{"config error past its grace period", containerWaiting("CreateContainerConfigError", time.Hour, false), pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified},
