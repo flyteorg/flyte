@@ -95,6 +95,17 @@ func TestQuotaBackoff_HoldsBackPodsAtOrAboveRejectedAmount(t *testing.T) {
 	assert.False(t, held, "the backoff ends after its delay")
 }
 
+func TestQuotaBackoff_DoesNotHoldBackPodsOverHardLimit(t *testing.T) {
+	b, _ := newTestQuotaBackoff(2*time.Second, 20*time.Second)
+
+	b.rejected("ns", memoryRejection("4Gi"))
+
+	_, held := b.holdBack("ns", memoryUsage("12Gi"))
+	assert.False(t, held, "a pod over the 10Gi hard limit can never fit and must fail fast")
+	_, held = b.holdBack("ns", memoryUsage("10Gi"))
+	assert.True(t, held, "a pod at the hard limit may still fit once usage drops")
+}
+
 func TestQuotaBackoff_DelayDoublesUpToMax(t *testing.T) {
 	b, clock := newTestQuotaBackoff(2*time.Second, 20*time.Second)
 
@@ -289,13 +300,18 @@ func TestLaunchResource_QuotaBackoff(t *testing.T) {
 	assert.Equal(t, a.Reason(), b.Reason())
 	assert.Equal(t, []string{"a"}, creates, "b waits without calling the API server")
 
+	big := launch("big", "12Gi")
+	assert.Equal(t, pluginsCore.PhasePermanentFailure, big.Phase())
+	assert.Equal(t, "QuotaRequestExceedsHardLimit", big.Err().GetCode())
+	assert.Equal(t, []string{"a", "big"}, creates, "a pod over the hard limit is not held back")
+
 	c := launch("c", "512Mi")
 	assert.Equal(t, pluginsCore.PhaseQueued, c.Phase())
-	assert.Equal(t, []string{"a", "c"}, creates)
+	assert.Equal(t, []string{"a", "big", "c"}, creates)
 
 	b = launch("b", "6Gi")
 	assert.Equal(t, pluginsCore.PhaseWaitingForResources, b.Phase())
-	assert.Equal(t, []string{"a", "c", "b"}, creates, "c's admission ended the backoff")
+	assert.Equal(t, []string{"a", "big", "c", "b"}, creates, "c's admission ended the backoff")
 }
 
 // TestLaunchResource_QuotaBackoffSkipsNonPods checks that custom resources are created as

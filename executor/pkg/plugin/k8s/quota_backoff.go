@@ -36,6 +36,10 @@ type namespaceBackoff struct {
 	// ceilings holds, per quota resource, the smallest amount rejected so far. Any pod
 	// requesting at least that much would be rejected too while usage stays the same.
 	ceilings v1.ResourceList
+	// limits holds, per quota resource, the smallest hard limit reported so far. A pod
+	// requesting more than that can never fit, so it is not held back: its create fails
+	// fast instead of waiting out the backoff.
+	limits v1.ResourceList
 	// reason is the wait reason of the last rejection, reported by the pods held back.
 	reason string
 }
@@ -65,6 +69,11 @@ func (b *QuotaBackoff) holdBack(namespace string, usage v1.ResourceList) (string
 	if !found || !now.Before(state.until) {
 		return "", false
 	}
+	for name, limit := range state.limits {
+		if requested, found := usage[name]; found && requested.Cmp(limit) > 0 {
+			return "", false
+		}
+	}
 	for name, ceiling := range state.ceilings {
 		if requested, found := usage[name]; found && requested.Cmp(ceiling) >= 0 {
 			return state.reason, true
@@ -86,12 +95,17 @@ func (b *QuotaBackoff) rejected(namespace string, err error) {
 	now := b.now()
 	state, found := b.lookup(namespace, now, cfg)
 	if !found {
-		state = &namespaceBackoff{ceilings: make(v1.ResourceList)}
+		state = &namespaceBackoff{ceilings: make(v1.ResourceList), limits: make(v1.ResourceList)}
 		b.namespaces[namespace] = state
 	}
 	for name, requested := range quotaRequested(err) {
 		if ceiling, found := state.ceilings[name]; !found || requested.Cmp(ceiling) < 0 {
 			state.ceilings[name] = requested
+		}
+	}
+	for name, limit := range quotaLimited(err) {
+		if current, found := state.limits[name]; !found || limit.Cmp(current) < 0 {
+			state.limits[name] = limit
 		}
 	}
 	state.reason = quotaWaitReason(err)
@@ -152,6 +166,24 @@ func quotaRequested(err error) v1.ResourceList {
 	}
 	requested, _, _ = strings.Cut(requested, ", used: ")
 	resources, valid := parseQuotaResources(requested)
+	if !valid {
+		return nil
+	}
+	return resources
+}
+
+// quotaLimited returns the hard limits a ResourceQuota rejection reports for the resources
+// over their quota. A malformed list yields nothing.
+func quotaLimited(err error) v1.ResourceList {
+	var status k8serrors.APIStatus
+	if !stderrors.As(err, &status) {
+		return nil
+	}
+	_, limited, found := strings.Cut(status.Status().Message, ", limited: ")
+	if !found {
+		return nil
+	}
+	resources, valid := parseQuotaResources(limited)
 	if !valid {
 		return nil
 	}
