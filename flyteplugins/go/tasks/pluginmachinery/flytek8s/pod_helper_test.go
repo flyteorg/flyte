@@ -3507,9 +3507,9 @@ func TestDemystifyPending_ReasonCode(t *testing.T) {
 		{"no conditions yet", v1.PodStatus{Phase: v1.PodPending}, pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnspecified},
 		{"init containers running", containerWaiting("PodInitializing", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodePodInitializing},
 		{"container creating", containerWaiting("ContainerCreating", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
-		{"image pull failed", containerWaiting("ErrImagePull", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePull},
-		{"image pull backing off", containerWaiting("ImagePullBackOff", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePull},
-		{"init container image pull backing off", containerWaiting("ImagePullBackOff", 0, true), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePull},
+		{"image pull failed", containerWaiting("ErrImagePull", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"image pull backing off", containerWaiting("ImagePullBackOff", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"init container image pull backing off", containerWaiting("ImagePullBackOff", 0, true), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
 		{"container create error", containerWaiting("CreateContainerError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreateError},
 		{"container config error", containerWaiting("CreateContainerConfigError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
 		// Once the wait is over the phase is a failure, which carries an error code instead.

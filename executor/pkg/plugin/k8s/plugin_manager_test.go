@@ -456,6 +456,8 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 		existing  *v1.Pod
 		wantPhase pluginsCore.Phase
 		wantCode  string
+		// wantReasonCode is the typed reason a waiting phase carries; a phase that is not a wait has none.
+		wantReasonCode pluginsCore.ReasonCode
 	}{
 		{
 			name:      "a live resource is adopted",
@@ -470,7 +472,8 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 				DeletionTimestamp: &now,
 				Finalizers:        []string{"flyte/flytek8s"},
 			}},
-			wantPhase: pluginsCore.PhaseWaitingForResources,
+			wantPhase:      pluginsCore.PhaseWaitingForResources,
+			wantReasonCode: pluginsCore.ReasonCodePreviousResourceTerminating,
 		},
 		{
 			// Stuck terminating well past its grace period, the resource may never free the
@@ -511,6 +514,7 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
 			assert.Equal(t, tt.wantCode, transition.Info().Err().GetCode())
+			assert.Equal(t, tt.wantReasonCode, transition.Info().ReasonCode())
 			if tt.wantCode != "" {
 				assert.Equal(t, core.ExecutionError_SYSTEM, transition.Info().Err().GetKind())
 			}

@@ -105,8 +105,8 @@ const (
 	// ReasonCodeContainerCreating means the pod is on a node and a container is being created,
 	// which includes a first image pull that has not failed.
 	ReasonCodeContainerCreating ReasonCode = "container_creating"
-	// ReasonCodeImagePull means an image pull failed and is being retried.
-	ReasonCodeImagePull ReasonCode = "image_pull"
+	// ReasonCodeImagePullError means an image pull failed and is being retried.
+	ReasonCodeImagePullError ReasonCode = "image_pull_error"
 	// ReasonCodeContainerCreateError means the container runtime failed to create a container and
 	// is retrying.
 	ReasonCodeContainerCreateError ReasonCode = "container_create_error"

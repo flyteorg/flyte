@@ -1607,8 +1607,8 @@ func notScheduledReasonCode(conditionReason string) pluginsCore.ReasonCode {
 var waitingContainerReasonCodes = map[string]pluginsCore.ReasonCode{
 	"PodInitializing":            pluginsCore.ReasonCodePodInitializing,
 	"ContainerCreating":          pluginsCore.ReasonCodeContainerCreating,
-	"ErrImagePull":               pluginsCore.ReasonCodeImagePull,
-	"ImagePullBackOff":           pluginsCore.ReasonCodeImagePull,
+	"ErrImagePull":               pluginsCore.ReasonCodeImagePullError,
+	"ImagePullBackOff":           pluginsCore.ReasonCodeImagePullError,
 	"CreateContainerError":       pluginsCore.ReasonCodeContainerCreateError,
 	"CreateContainerConfigError": pluginsCore.ReasonCodeContainerConfigError,
 }
