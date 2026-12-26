@@ -183,10 +183,12 @@ func (s *InternalAppService) Watch(
 	req *connect.Request[flyteapp.WatchRequest],
 	stream *connect.ServerStream[flyteapp.WatchResponse],
 ) error {
+	var appID *flyteapp.Identifier
 	var project, domain, appName string
 
 	switch t := req.Msg.GetTarget().(type) {
 	case *flyteapp.WatchRequest_AppId:
+		appID = t.AppId
 		project = t.AppId.GetProject()
 		domain = t.AppId.GetDomain()
 		appName = t.AppId.GetName()
@@ -195,8 +197,8 @@ func (s *InternalAppService) Watch(
 	}
 
 	// Subscribe before listing so no events are lost between the two calls.
-	ch := s.k8s.Subscribe(appName)
-	defer s.k8s.Unsubscribe(appName, ch)
+	ch := s.k8s.Subscribe(appID)
+	defer s.k8s.Unsubscribe(appID, ch)
 
 	// Send initial snapshot so the client has current state before streaming changes.
 	snapshot, _, err := s.k8s.List(ctx, project, domain, 0, "")
@@ -234,6 +236,12 @@ func (s *InternalAppService) Watch(
 // deployErrorCode classifies a Deploy failure. An app asking for an accelerator this backend
 // cannot provide is the caller's problem, not an internal error.
 func deployErrorCode(err error) connect.Code {
+	// Errors the K8s client already classified, such as a missing mapped namespace
+	// (FailedPrecondition) or a template that renders an invalid name (InvalidArgument).
+	var connectErr *connect.Error
+	if errors.As(err, &connectErr) {
+		return connectErr.Code()
+	}
 	if stdErrors.IsCausedBy(err, pluginserrors.AppleSiliconNotAvailable) {
 		return connect.CodeFailedPrecondition
 	}

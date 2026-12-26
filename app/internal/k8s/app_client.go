@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
@@ -30,6 +31,7 @@ import (
 	secretUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
 	"github.com/flyteorg/flyte/v2/flytestdlib/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/flytestdlib/namespaceutils"
 	"github.com/flyteorg/flyte/v2/flytestdlib/telemetry"
 	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
@@ -108,11 +110,12 @@ type AppK8sClientInterface interface {
 	StopWatching()
 
 	// Subscribe creates a channel that receives WatchResponse events for the
-	// given app name. Use empty string to receive events for all apps.
-	Subscribe(appName string) chan *flyteapp.WatchResponse
+	// given app. Apps are matched on project, domain and name, since the same
+	// name can exist in several project-domains.
+	Subscribe(appID *flyteapp.Identifier) chan *flyteapp.WatchResponse
 
 	// Unsubscribe removes a subscription channel previously returned by Subscribe.
-	Unsubscribe(appName string, ch chan *flyteapp.WatchResponse)
+	Unsubscribe(appID *flyteapp.Identifier, ch chan *flyteapp.WatchResponse)
 
 	// PublicIngress returns the deterministic public Ingress URL for the given app,
 	// matching Knative's domain-template so Kourier routes traffic correctly.
@@ -125,8 +128,14 @@ type AppK8sClient struct {
 	k8sClient client.WithWatch
 	cache     ctrlcache.Cache
 	cfg       *config.InternalAppConfig
-	// Kubernetes namespace where all KService objects are deployed.
+	// Kubernetes namespace where KService objects are deployed when namespaceTemplate is empty.
 	namespace string
+	// namespaceTemplate maps an app's org, project and domain to the namespace its
+	// KService runs in, such as "{{ project }}-{{ domain }}". Empty uses namespace.
+	namespaceTemplate string
+	// createNamespaces lets Deploy create a missing mapped namespace. When false,
+	// Deploy fails instead.
+	createNamespaces bool
 
 	// Watch management
 	mu          sync.RWMutex
@@ -135,14 +144,17 @@ type AppK8sClient struct {
 	watching    bool
 }
 
-// NewAppK8sClient creates a new AppK8sClient.
-func NewAppK8sClient(k8sClient client.WithWatch, cache ctrlcache.Cache, namespace string, cfg *config.InternalAppConfig) *AppK8sClient {
+// NewAppK8sClient creates a new AppK8sClient. namespaceTemplate and createNamespaces
+// come from the namespaceMapping config section shared with the actions service.
+func NewAppK8sClient(k8sClient client.WithWatch, cache ctrlcache.Cache, namespace string, cfg *config.InternalAppConfig, namespaceTemplate string, createNamespaces bool) *AppK8sClient {
 	return &AppK8sClient{
-		k8sClient:   k8sClient,
-		cache:       cache,
-		cfg:         cfg,
-		namespace:   namespace,
-		subscribers: make(map[string]map[chan *flyteapp.WatchResponse]struct{}),
+		k8sClient:         k8sClient,
+		cache:             cache,
+		cfg:               cfg,
+		namespace:         namespace,
+		namespaceTemplate: namespaceTemplate,
+		createNamespaces:  createNamespaces,
+		subscribers:       make(map[string]map[chan *flyteapp.WatchResponse]struct{}),
 	}
 }
 
@@ -153,14 +165,17 @@ const defaultOrg = secret.DefaultOrganization
 // Deploy creates or updates the KService for the given app.
 func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
 	appID := app.GetMetadata().GetId()
-	ns := c.namespace
 	name := KServiceName(appID)
 
-	if err := k8s.EnsureNamespaceExists(ctx, c.k8sClient, ns); err != nil {
-		return fmt.Errorf("failed to ensure namespace %s: %w", ns, err)
+	ns, err := c.AppNamespace(appID)
+	if err != nil {
+		return err
+	}
+	if err := c.ensureNamespace(ctx, ns); err != nil {
+		return err
 	}
 
-	ksvc, err := c.buildKService(app)
+	ksvc, err := c.buildKService(app, ns)
 	if err != nil {
 		return fmt.Errorf("failed to build KService for app %s: %w", name, err)
 	}
@@ -217,8 +232,11 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
 
 // Stop makes the app unreachable from the public gateway and scales it to zero without deleting the KService.
 func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) error {
-	ns := c.namespace
 	name := KServiceName(appID)
+	ns, err := c.AppNamespace(appID)
+	if err != nil {
+		return err
+	}
 	// Make the Service cluster-local so it is not published to the external gateway,
 	// and set initial/min scale to zero so it converges to 0 pods.
 	// initial-scale=0 requires allow-zero-initial-scale=true in config-autoscaler.
@@ -261,8 +279,11 @@ func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) err
 
 // Delete removes the KService CRD for the given app entirely.
 func (c *AppK8sClient) Delete(ctx context.Context, appID *flyteapp.Identifier) error {
-	ns := c.namespace
 	name := KServiceName(appID)
+	ns, err := c.AppNamespace(appID)
+	if err != nil {
+		return err
+	}
 	ksvc := &servingv1.Service{}
 	ksvc.Name = name
 	ksvc.Namespace = ns
@@ -304,14 +325,14 @@ func (c *AppK8sClient) setupInformer(ctx context.Context) error {
 	_, err = informer.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
 		AddFunc: func(obj interface{}) {
 			ksvc, ok := obj.(*servingv1.Service)
-			if !ok || !isManagedKService(ksvc) {
+			if !ok || !isManagedKService(ksvc) || !c.ownsKService(ksvc) {
 				return
 			}
 			c.handleKServiceEvent(ctx, ksvc, k8swatch.Added)
 		},
 		UpdateFunc: func(_, newObj interface{}) {
 			ksvc, ok := newObj.(*servingv1.Service)
-			if !ok || !isManagedKService(ksvc) {
+			if !ok || !isManagedKService(ksvc) || !c.ownsKService(ksvc) {
 				return
 			}
 			c.handleKServiceEvent(ctx, ksvc, k8swatch.Modified)
@@ -323,7 +344,7 @@ func (c *AppK8sClient) setupInformer(ctx context.Context) error {
 				obj = tombstone.Obj
 			}
 			ksvc, ok := obj.(*servingv1.Service)
-			if !ok {
+			if !ok || !c.ownsKService(ksvc) {
 				return
 			}
 			c.handleKServiceEvent(ctx, ksvc, k8swatch.Deleted)
@@ -375,46 +396,55 @@ func (c *AppK8sClient) handleKServiceEvent(ctx context.Context, ksvc *servingv1.
 		return
 	}
 
-	c.notifySubscribers(ctx, appID.GetName(), resp)
+	c.notifySubscribers(ctx, appID, resp)
 }
 
-// notifySubscribers sends a WatchResponse to all subscribers for the given app name.
-func (c *AppK8sClient) notifySubscribers(ctx context.Context, appName string, resp *flyteapp.WatchResponse) {
+// subscriberKey scopes a subscription to one app. The app name alone is not unique:
+// the same name can exist in several project-domains.
+func subscriberKey(appID *flyteapp.Identifier) string {
+	return appID.GetProject() + "/" + appID.GetDomain() + "/" + appID.GetName()
+}
+
+// notifySubscribers sends a WatchResponse to all subscribers for the given app.
+func (c *AppK8sClient) notifySubscribers(ctx context.Context, appID *flyteapp.Identifier, resp *flyteapp.WatchResponse) {
+	key := subscriberKey(appID)
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	for ch := range c.subscribers[appName] {
+	for ch := range c.subscribers[key] {
 		select {
 		case ch <- resp:
 		default:
-			logger.Warnf(ctx, "subscriber channel full, dropping update for app: %s", appName)
+			logger.Warnf(ctx, "subscriber channel full, dropping update for app: %s", key)
 		}
 	}
 }
 
-// Subscribe creates a channel that receives WatchResponse events for the given app name.
-func (c *AppK8sClient) Subscribe(appName string) chan *flyteapp.WatchResponse {
+// Subscribe creates a channel that receives WatchResponse events for the given app.
+func (c *AppK8sClient) Subscribe(appID *flyteapp.Identifier) chan *flyteapp.WatchResponse {
+	key := subscriberKey(appID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	ch := make(chan *flyteapp.WatchResponse, c.cfg.WatchBufferSize)
-	if c.subscribers[appName] == nil {
-		c.subscribers[appName] = make(map[chan *flyteapp.WatchResponse]struct{})
+	if c.subscribers[key] == nil {
+		c.subscribers[key] = make(map[chan *flyteapp.WatchResponse]struct{})
 	}
-	c.subscribers[appName][ch] = struct{}{}
+	c.subscribers[key][ch] = struct{}{}
 	return ch
 }
 
 // Unsubscribe removes the given channel from the subscription list.
-func (c *AppK8sClient) Unsubscribe(appName string, ch chan *flyteapp.WatchResponse) {
+func (c *AppK8sClient) Unsubscribe(appID *flyteapp.Identifier, ch chan *flyteapp.WatchResponse) {
+	key := subscriberKey(appID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if channels, ok := c.subscribers[appName]; ok {
+	if channels, ok := c.subscribers[key]; ok {
 		delete(channels, ch)
 		close(ch)
 		if len(channels) == 0 {
-			delete(c.subscribers, appName)
+			delete(c.subscribers, key)
 		}
 	}
 }
@@ -432,7 +462,10 @@ func (c *AppK8sClient) StopWatching() {
 
 // GetApp reads the KService and returns the full App including reconstructed Spec and live Status.
 func (c *AppK8sClient) GetApp(ctx context.Context, appID *flyteapp.Identifier) (*flyteapp.App, error) {
-	ns := c.namespace
+	ns, err := c.AppNamespace(appID)
+	if err != nil {
+		return nil, err
+	}
 	name := KServiceName(appID)
 	ksvc := &servingv1.Service{}
 	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: ns}, ksvc); err != nil {
@@ -464,8 +497,6 @@ func specFromAnnotation(ksvc *servingv1.Service) *flyteapp.Spec {
 
 // List returns apps for the given project/domain scope with optional pagination.
 func (c *AppK8sClient) List(ctx context.Context, project, domain string, limit uint32, token string) ([]*flyteapp.App, string, error) {
-	ns := c.namespace
-
 	matchLabels := map[string]string{labelAppManaged: "true"}
 	if project != "" {
 		matchLabels[labelProject] = project
@@ -474,10 +505,7 @@ func (c *AppK8sClient) List(ctx context.Context, project, domain string, limit u
 		matchLabels[labelDomain] = domain
 	}
 
-	listOpts := []client.ListOption{
-		client.InNamespace(ns),
-		client.MatchingLabels(matchLabels),
-	}
+	listOpts := append(c.listScope(), client.MatchingLabels(matchLabels))
 	if limit > 0 {
 		listOpts = append(listOpts, client.Limit(int64(limit)))
 	}
@@ -492,6 +520,9 @@ func (c *AppK8sClient) List(ctx context.Context, project, domain string, limit u
 
 	apps := make([]*flyteapp.App, 0, len(list.Items))
 	for i := range list.Items {
+		if !c.ownsKService(&list.Items[i]) {
+			continue
+		}
 		a, err := c.kserviceToApp(ctx, &list.Items[i])
 		if err != nil {
 			logger.Warnf(ctx, "Skipping KService %s: failed to convert to app: %v", list.Items[i].Name, err)
@@ -506,12 +537,7 @@ func (c *AppK8sClient) List(ctx context.Context, project, domain string, limit u
 // the same apps whose status reports DEPLOYMENT_STATUS_ACTIVE. It reads the
 // informer cache, so it makes no Kubernetes API call.
 func (c *AppK8sClient) CountActiveApps(ctx context.Context) (int64, error) {
-	ns := c.namespace
-	matchLabels := map[string]string{labelAppManaged: "true"}
-	listOpts := []client.ListOption{
-		client.InNamespace(ns),
-		client.MatchingLabels(matchLabels),
-	}
+	listOpts := append(c.listScope(), client.MatchingLabels{labelAppManaged: "true"})
 	list := &servingv1.ServiceList{}
 	if err := c.cache.List(ctx, list, listOpts...); err != nil {
 		return 0, fmt.Errorf("failed to list KServices for active apps: %w", err)
@@ -520,7 +546,7 @@ func (c *AppK8sClient) CountActiveApps(ctx context.Context) (int64, error) {
 	count := 0
 	for i := range list.Items {
 		ksvc := &list.Items[i]
-		if ksvc.Labels[labelAppStopped] == "true" {
+		if !c.ownsKService(ksvc) || ksvc.Labels[labelAppStopped] == "true" {
 			continue
 		}
 		if !ksvc.Status.GetCondition(servingv1.ServiceConditionReady).IsTrue() {
@@ -550,11 +576,70 @@ func (c *AppK8sClient) PublicIngress(id *flyteapp.Identifier) *flyteapp.Ingress 
 	return &flyteapp.Ingress{PublicUrl: url}
 }
 
+// --- Namespace mapping ---
+
+// AppNamespace returns the namespace the app's KService and pods run in: the
+// namespaceMapping template rendered for the app's org, project and domain, or the
+// configured namespace when the template is empty. The org is used as given, as
+// placeRootAction does for runs, so an app shares its project-domain's task namespace.
+func (c *AppK8sClient) AppNamespace(appID *flyteapp.Identifier) (string, error) {
+	ns, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace,
+		appID.GetOrg(), appID.GetProject(), appID.GetDomain())
+	if err != nil {
+		return "", connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return ns, nil
+}
+
+// ensureNamespace makes sure the namespace Deploy writes to exists. A mapped namespace
+// is created only when namespaceMapping.createNamespaces is true; otherwise a missing
+// one fails with FailedPrecondition naming it.
+func (c *AppK8sClient) ensureNamespace(ctx context.Context, namespace string) error {
+	if c.namespaceTemplate != "" && !c.createNamespaces {
+		err := c.k8sClient.Get(ctx, client.ObjectKey{Name: namespace}, &corev1.Namespace{})
+		if k8serrors.IsNotFound(err) {
+			return connect.NewError(connect.CodeFailedPrecondition,
+				fmt.Errorf("namespace %q does not exist; create it before deploying apps in this project and domain", namespace))
+		}
+		if err != nil {
+			return fmt.Errorf("failed to check namespace %s: %w", namespace, err)
+		}
+		return nil
+	}
+	if err := k8s.EnsureNamespaceExists(ctx, c.k8sClient, namespace); err != nil {
+		return fmt.Errorf("failed to ensure namespace %s: %w", namespace, err)
+	}
+	return nil
+}
+
+// ownsKService reports whether ksvc is in the namespace this client would deploy it
+// to. The informer, and List with a template, are cluster-wide, so KServices of
+// another Flyte install in the same cluster are skipped.
+func (c *AppK8sClient) ownsKService(ksvc *servingv1.Service) bool {
+	ns, err := namespaceutils.MappedNamespace(c.namespaceTemplate, c.namespace,
+		ksvc.Annotations[annotationAppOrg], ksvc.Labels[labelProject], ksvc.Labels[labelDomain])
+	return err == nil && ns == ksvc.Namespace
+}
+
+// listScope limits a KService List to the configured namespace when there is no
+// template. With a template apps span many namespaces, so the List is cluster-wide
+// and callers drop KServices this client does not own.
+func (c *AppK8sClient) listScope() []client.ListOption {
+	if c.namespaceTemplate == "" {
+		return []client.ListOption{client.InNamespace(c.namespace)}
+	}
+	return nil
+}
+
 // --- Helpers ---
 
-// KServiceName returns the KService name for an app. All apps share the
-// "flyte" namespace, so the name must be unique across all (project, domain, name)
-// triples — we encode all three in the name. Lower-cased and capped at 63 chars
+// KServiceName returns the KService name for an app. Without namespaceMapping all
+// apps share one namespace, so the name must be unique across all (project, domain,
+// name) triples — we encode all three in the name. The name is kept in a mapped
+// namespace too: the public URL is "{name}.{baseDomain}" (Knative domain-template
+// "{{.Name}}.{{.Domain}}"), so dropping the suffix would make same-named apps of two
+// project-domains claim the same host. A domain template that includes {{.Namespace}}
+// changes the URL when the app moves to a mapped namespace. Lower-cased and capped at 63 chars
 // (K8s DNS label limit); names exceeding the cap fall back to a deterministic
 // 8-char SHA256 suffix to guarantee uniqueness without exceeding the limit.
 func KServiceName(id *flyteapp.Identifier) string {
@@ -603,11 +688,10 @@ func AppleSiliconWorkloadID(name, specSHA string) string {
 }
 
 // buildKService constructs a Knative Service manifest from an App proto.
-func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, error) {
+func (c *AppK8sClient) buildKService(app *flyteapp.App, ns string) (*servingv1.Service, error) {
 	appID := app.GetMetadata().GetId()
 	spec := app.GetSpec()
 	name := KServiceName(appID)
-	ns := c.namespace
 
 	specBytes, err := marshalSpec(spec)
 	if err != nil {
@@ -1009,7 +1093,10 @@ func (c *AppK8sClient) kserviceToStatus(ctx context.Context, ksvc *servingv1.Ser
 // has no ready revision yet (initial rollout), all pods for the service are
 // returned.
 func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifier) ([]*flyteapp.Replica, error) {
-	ns := c.namespace
+	ns, err := c.AppNamespace(appID)
+	if err != nil {
+		return nil, err
+	}
 	name := KServiceName(appID)
 
 	labels := client.MatchingLabels{labelKnativeService: name}
@@ -1041,7 +1128,10 @@ func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifi
 
 // DeleteReplica force-deletes a specific pod. Knative will schedule a replacement automatically.
 func (c *AppK8sClient) DeleteReplica(ctx context.Context, replicaID *flyteapp.ReplicaIdentifier) error {
-	ns := c.namespace
+	ns, err := c.AppNamespace(replicaID.GetAppId())
+	if err != nil {
+		return err
+	}
 	pod := &corev1.Pod{}
 	pod.Name = replicaID.GetName()
 	pod.Namespace = ns
