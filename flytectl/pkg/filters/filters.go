@@ -131,24 +131,24 @@ func (i UnescapedRune) Error() string {
 func parse(filter string) (lhs, op, rhs string, ok bool) {
 	for i := range filter {
 		remaining := filter[i:]
-		var results []string
 		for _, op := range termOperators {
-			if op == Contains {
-				if ContainsReg.MatchString(filter) {
-					results = ContainsReg.Split(filter, 2)
-					return results[0], op, results[1], true
-				}
-			} else if op == In {
-				if InReg.MatchString(filter) {
-					results = InReg.Split(filter, 2)
-					values := InRegValue.FindAllStringSubmatch(strings.TrimSpace(results[1]), -1)
-					return results[0], op, values[0][1], true
-				}
-			} else {
-				if strings.HasPrefix(remaining, op) {
-					return filter[0:i], op, filter[i+len(op):], true
-				}
+			prefix := op
+			if op == Contains || op == In {
+				prefix = " " + op + " "
 			}
+			value, found := strings.CutPrefix(remaining, prefix)
+			if !found {
+				continue
+			}
+			if op == In {
+				match := InRegValue.FindStringSubmatch(strings.TrimSpace(value))
+				if match == nil {
+					// Let Transform reject a missing list as an empty value.
+					return filter[:i], op, "", true
+				}
+				value = match[1]
+			}
+			return filter[:i], op, value, true
 		}
 	}
 	return "", "", "", false
