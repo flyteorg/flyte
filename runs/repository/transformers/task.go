@@ -60,6 +60,7 @@ func NewTaskModel(ctx context.Context, taskId *task.TaskIdentifier, spec *task.T
 		TaskSpec:         specBytes,
 		EnvDescription:   newNullString(envDescription),
 		ShortDescription: newNullString(shortDescription),
+		IsEntrypoint:     spec.GetTaskTemplate().GetMetadata().GetIsEntrypoint(),
 	}
 	return m, nil
 }
