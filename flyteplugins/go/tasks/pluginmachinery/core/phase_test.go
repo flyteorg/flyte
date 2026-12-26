@@ -2,6 +2,7 @@ package core
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -68,4 +69,17 @@ func TestPhaseInfo_WithReason_DoesNotAffectOtherFields(t *testing.T) {
 	assert.Equal(t, uint32(1), phaseInfo.version)
 	assert.Equal(t, info, phaseInfo.info)
 	assert.Equal(t, "initial, additional", phaseInfo.reason)
+}
+
+func TestPhaseInfo_ReasonCode(t *testing.T) {
+	queued := PhaseInfoQueued(time.Now(), DefaultPhaseVersion, "Unschedulable:0/3 nodes are available")
+	assert.Equal(t, ReasonCodeUnspecified, queued.ReasonCode())
+
+	coded := queued.WithReasonCode(ReasonCodeUnschedulable)
+	assert.Equal(t, ReasonCodeUnschedulable, coded.ReasonCode())
+	assert.Equal(t, queued.Reason(), coded.Reason())
+	assert.Equal(t, ReasonCodeUnspecified, queued.ReasonCode(), "the original is not changed")
+
+	// A reason change within a phase is reported by bumping the version, which must keep the code.
+	assert.Equal(t, ReasonCodeUnschedulable, coded.WithVersion(coded.Version()+1).ReasonCode())
 }

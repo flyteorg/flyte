@@ -76,6 +76,45 @@ func (p Phase) IsWaitingForResources() bool {
 	return p == PhaseWaitingForResources
 }
 
+// ReasonCode says why a task is in a phase before running, as one of a small fixed set of values.
+// It complements the free-text reason on PhaseInfo: the text is written for people and carries
+// unbounded detail such as pod and node names, the code is for programs. Consumers can branch on it
+// or use it as a metric label without parsing the text.
+//
+// The values below are the ones the shared pod and Kubernetes code sets. A plugin with its own
+// kinds of wait can define further values, as long as it keeps them few and fixed: no names, counts
+// or other per-task detail.
+type ReasonCode string
+
+const (
+	// ReasonCodeUnspecified means the plugin gave no code for the phase.
+	ReasonCodeUnspecified ReasonCode = ""
+	// ReasonCodeNamespaceQuota means the resource was not created because a ResourceQuota in its
+	// namespace is full. It is created once other usage in the namespace goes down.
+	ReasonCodeNamespaceQuota ReasonCode = "namespace_quota"
+	// ReasonCodePreviousResourceTerminating means the resource was not created because the one from
+	// an earlier attempt still holds its name while it terminates.
+	ReasonCodePreviousResourceTerminating ReasonCode = "previous_resource_terminating"
+	// ReasonCodeUnschedulable means the pod exists and the scheduler found no node for it.
+	ReasonCodeUnschedulable ReasonCode = "unschedulable"
+	// ReasonCodeSchedulingGated means the pod exists and a scheduling gate keeps the scheduler
+	// from considering it yet.
+	ReasonCodeSchedulingGated ReasonCode = "scheduling_gated"
+	// ReasonCodePodInitializing means the pod is on a node and its init containers are running.
+	ReasonCodePodInitializing ReasonCode = "pod_initializing"
+	// ReasonCodeContainerCreating means the pod is on a node and a container is being created,
+	// which includes a first image pull that has not failed.
+	ReasonCodeContainerCreating ReasonCode = "container_creating"
+	// ReasonCodeImagePullError means an image pull failed and is being retried.
+	ReasonCodeImagePullError ReasonCode = "image_pull_error"
+	// ReasonCodeContainerCreateError means the container runtime failed to create a container and
+	// is retrying.
+	ReasonCodeContainerCreateError ReasonCode = "container_create_error"
+	// ReasonCodeContainerConfigError means a container cannot be created from its configuration,
+	// for example because it refers to a missing secret or config map.
+	ReasonCodeContainerConfigError ReasonCode = "container_config_error"
+)
+
 type ExternalResource struct {
 	// A unique identifier for the external resource
 	ExternalID string
@@ -161,6 +200,8 @@ type PhaseInfo struct {
 	err *core.ExecutionError
 	// reason why the current phase exists.
 	reason string
+	// reasonCode is the machine-readable counterpart of reason. See ReasonCode.
+	reasonCode ReasonCode
 	// cleanupOnFailure indicates that this task should be cleaned up even though the phase indicates a failure. This
 	// applies to situations where a task is marked a failure but is still running, for example an ImagePullBackoff in
 	// a k8s Pod where the image does not exist will continually reattempt the pull even though it will never succeed.
@@ -177,6 +218,12 @@ func (p PhaseInfo) Version() uint32 {
 
 func (p PhaseInfo) Reason() string {
 	return p.reason
+}
+
+// ReasonCode is the machine-readable reason for the current phase, or ReasonCodeUnspecified when
+// the plugin set none.
+func (p PhaseInfo) ReasonCode() ReasonCode {
+	return p.reasonCode
 }
 
 func (p PhaseInfo) Info() *TaskInfo {
@@ -198,8 +245,15 @@ func (p PhaseInfo) WithVersion(version uint32) PhaseInfo {
 		info:             p.info,
 		err:              p.err,
 		reason:           p.reason,
+		reasonCode:       p.reasonCode,
 		cleanupOnFailure: p.cleanupOnFailure,
 	}
+}
+
+// WithReasonCode returns a copy of this PhaseInfo with the reason code set.
+func (p PhaseInfo) WithReasonCode(code ReasonCode) PhaseInfo {
+	p.reasonCode = code
+	return p
 }
 
 // WithCleanupOnFailure returns a copy of this PhaseInfo with the cleanup flag set,

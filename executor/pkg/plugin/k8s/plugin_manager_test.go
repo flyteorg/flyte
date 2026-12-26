@@ -369,6 +369,7 @@ func TestLaunchResourceErrors(t *testing.T) {
 			if tt.wantPhase == pluginsCore.PhaseWaitingForResources {
 				assert.True(t, strings.HasPrefix(transition.Info().Reason(), quotaWaitReasonPrefix+"tasks"))
 				assert.NotContains(t, transition.Info().Reason(), "used:")
+				assert.Equal(t, pluginsCore.ReasonCodeNamespaceQuota, transition.Info().ReasonCode())
 			}
 		})
 	}
@@ -451,10 +452,14 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 	now := metav1.Now()
 	longAgo := metav1.NewTime(time.Now().Add(-time.Hour))
 	tests := []struct {
-		name      string
-		existing  *v1.Pod
+		name     string
+		existing *v1.Pod
+		// getErr fails the read that follows the AlreadyExists.
+		getErr    error
 		wantPhase pluginsCore.Phase
 		wantCode  string
+		// wantReasonCode is the typed reason a waiting phase carries; a phase that is not a wait has none.
+		wantReasonCode pluginsCore.ReasonCode
 	}{
 		{
 			name:      "a live resource is adopted",
@@ -469,6 +474,21 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 				DeletionTimestamp: &now,
 				Finalizers:        []string{"flyte/flytek8s"},
 			}},
+			wantPhase:      pluginsCore.PhaseWaitingForResources,
+			wantReasonCode: pluginsCore.ReasonCodePreviousResourceTerminating,
+		},
+		{
+			// Nothing was seen draining, so the wait is not blamed on a terminating
+			// resource: the next round reads again.
+			name:      "a resource that cannot be read is retried without a reason code",
+			existing:  &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "name", Namespace: "ns"}},
+			getErr:    k8serrors.NewServiceUnavailable("apiserver is unavailable"),
+			wantPhase: pluginsCore.PhaseWaitingForResources,
+		},
+		{
+			name:      "a resource gone by the time it is read is retried without a reason code",
+			existing:  &v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "name", Namespace: "ns"}},
+			getErr:    k8serrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "name"),
 			wantPhase: pluginsCore.PhaseWaitingForResources,
 		},
 		{
@@ -491,6 +511,14 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			fakeClient := fake.NewClientBuilder().
 				WithScheme(k8sscheme.Scheme).
 				WithObjects(tt.existing).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if tt.getErr != nil {
+							return tt.getErr
+						}
+						return c.Get(ctx, key, obj, opts...)
+					},
+				}).
 				Build()
 
 			kubeClient := &pluginsCoreMock.KubeClient{}
@@ -510,6 +538,7 @@ func TestLaunchResource_AlreadyExists(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, tt.wantPhase, transition.Info().Phase())
 			assert.Equal(t, tt.wantCode, transition.Info().Err().GetCode())
+			assert.Equal(t, tt.wantReasonCode, transition.Info().ReasonCode())
 			if tt.wantCode != "" {
 				assert.Equal(t, core.ExecutionError_SYSTEM, transition.Info().Err().GetKind())
 			}
