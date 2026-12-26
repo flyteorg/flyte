@@ -380,7 +380,7 @@ func refreshTaskTriggerMeta(ctx context.Context, tx *sqlx.Tx, t *models.Trigger)
 	err := sqlx.SelectContext(ctx, tx, &rows, `
 		SELECT active, COUNT(*) AS count,
 		       STRING_AGG(name, ',') AS trigger_name,
-		       STRING_AGG(encode(automation_spec, 'escape'), ',') AS automation_spec
+		       (ARRAY_AGG(automation_spec))[1] AS automation_spec
 		FROM triggers
 		WHERE project = $1 AND domain = $2 AND task_name = $3 AND task_version = $4
 		  AND deleted_at IS NULL
