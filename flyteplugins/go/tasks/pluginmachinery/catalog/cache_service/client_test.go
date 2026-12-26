@@ -141,6 +141,26 @@ func TestPutUsesOutputURI(t *testing.T) {
 	assert.Equal(t, "mem://bucket/prefix/outputs.pb", got.GetBaseRequest().GetOutput().GetOutputUri())
 }
 
+func TestPutMapsAlreadyExists(t *testing.T) {
+	ctx := context.Background()
+	store := newTestDataStore(t)
+	client := NewWithServiceClient(&stubCacheService{
+		putFunc: func(context.Context, *connect.Request[cacheservicev2.PutCacheRequest]) (*connect.Response[cacheservicepb.PutCacheResponse], error) {
+			return nil, connect.NewError(connect.CodeAlreadyExists, assert.AnError)
+		},
+	}, store, 0)
+
+	outputPrefix := mem.DataReference("mem://bucket/prefix")
+	reader := ioutils.NewRemoteFileOutputReader(ctx, store, ioutils.NewReadOnlyOutputFilePaths(ctx, store, outputPrefix), 0)
+	require.NoError(t, store.WriteProtobuf(ctx, mem.DataReference("mem://bucket/prefix/outputs.pb"), mem.Options{}, &corepb.LiteralMap{}))
+
+	_, err := client.Put(ctx, newCatalogKey(t), reader, catalog.Metadata{CreatedAt: timestamppb.Now()})
+	require.Error(t, err)
+	// Callers (e.g. the executor's cache write-back) treat AlreadyExists as "already populated"
+	// by checking the gRPC status code, so the connect code must be mapped like Get does for NotFound.
+	assert.Equal(t, codes.AlreadyExists, grpcstatus.Code(err))
+}
+
 func TestPutSendsMaxCacheAge(t *testing.T) {
 	tests := []struct {
 		name        string
