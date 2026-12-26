@@ -154,3 +154,25 @@ class LookupActionResponse(_message.Message):
     output_uri: str
     output: _literals_pb2.Literal
     def __init__(self, phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., attempts: _Optional[int] = ..., cache_status: _Optional[_Union[_catalog_pb2.CatalogCacheStatus, str]] = ..., output_uri: _Optional[str] = ..., output: _Optional[_Union[_literals_pb2.Literal, _Mapping]] = ...) -> None: ...
+
+class ListChildTracesRequest(_message.Message):
+    __slots__ = ["parent_action_id"]
+    PARENT_ACTION_ID_FIELD_NUMBER: _ClassVar[int]
+    parent_action_id: _identifier_pb2.ActionIdentifier
+    def __init__(self, parent_action_id: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ...) -> None: ...
+
+class ListChildTracesResponse(_message.Message):
+    __slots__ = ["traces"]
+    TRACES_FIELD_NUMBER: _ClassVar[int]
+    traces: _containers.RepeatedCompositeFieldContainer[ChildTrace]
+    def __init__(self, traces: _Optional[_Iterable[_Union[ChildTrace, _Mapping]]] = ...) -> None: ...
+
+class ChildTrace(_message.Message):
+    __slots__ = ["action_id", "phase", "output_uri"]
+    ACTION_ID_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    OUTPUT_URI_FIELD_NUMBER: _ClassVar[int]
+    action_id: _identifier_pb2.ActionIdentifier
+    phase: _phase_pb2.ActionPhase
+    output_uri: str
+    def __init__(self, action_id: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ..., phase: _Optional[_Union[_phase_pb2.ActionPhase, str]] = ..., output_uri: _Optional[str] = ...) -> None: ...
