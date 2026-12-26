@@ -1283,6 +1283,52 @@ func TestBuildPodSpec_Pod(t *testing.T) {
 	assert.False(t, *podSpec.EnableServiceLinks)
 }
 
+func TestDeploy_PodPayloadInjectsEnvIntoPrimaryContainer(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		primaryName string
+		k8sPrimary  string
+	}{
+		{name: "explicit primary container name", primaryName: "main", k8sPrimary: "main"},
+		{name: "sdk primary container named app", primaryName: "app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := testClient(t)
+			c.cfg.DefaultEnvVars = map[string]string{"_U_EP_OVERRIDE": "cluster"}
+			app := testApp("proj", "dev", "myapp", "")
+			app.Spec.AppPayload = &flyteapp.Spec_Pod{
+				Pod: &flytecoreapp.K8SPod{
+					PrimaryContainerName: tc.k8sPrimary,
+					PodSpec: transformStructToStructPB(t, map[string]interface{}{
+						"containers": []map[string]interface{}{
+							{"name": "log-shipper", "image": "fluent-bit:latest"},
+							{"name": tc.primaryName, "image": "my-image:v1"},
+						},
+					}),
+				},
+			}
+			require.NoError(t, c.Deploy(context.Background(), app))
+
+			ksvc := &servingv1.Service{}
+			require.NoError(t, c.k8sClient.Get(context.Background(),
+				client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+			containers := ksvc.Spec.Template.Spec.Containers
+			require.Len(t, containers, 2)
+			require.Equal(t, tc.primaryName, containers[1].Name)
+
+			primaryEnv := map[string]string{}
+			for _, e := range containers[1].Env {
+				primaryEnv[e.Name] = e.Value
+			}
+			assert.Equal(t, "proj", primaryEnv["FLYTE_INTERNAL_EXECUTION_PROJECT"])
+			assert.Equal(t, "dev", primaryEnv["FLYTE_INTERNAL_EXECUTION_DOMAIN"])
+			assert.Contains(t, primaryEnv, "INTERNAL_APP_ENDPOINT_PATTERN")
+			assert.Equal(t, "cluster", primaryEnv["_U_EP_OVERRIDE"])
+			assert.Empty(t, containers[0].Env)
+		})
+	}
+}
+
 func TestBuildPodSpec_Pod_NilPodSpec(t *testing.T) {
 	spec := &flyteapp.Spec{
 		AppPayload: &flyteapp.Spec_Pod{
