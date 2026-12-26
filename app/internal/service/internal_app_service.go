@@ -183,20 +183,19 @@ func (s *InternalAppService) Watch(
 	req *connect.Request[flyteapp.WatchRequest],
 	stream *connect.ServerStream[flyteapp.WatchResponse],
 ) error {
-	var project, domain, appName string
+	var appID *flyteapp.Identifier
 
 	switch t := req.Msg.GetTarget().(type) {
 	case *flyteapp.WatchRequest_AppId:
-		project = t.AppId.GetProject()
-		domain = t.AppId.GetDomain()
-		appName = t.AppId.GetName()
+		appID = t.AppId
 	case *flyteapp.WatchRequest_Project, *flyteapp.WatchRequest_Org, *flyteapp.WatchRequest_ClusterId:
 		return connect.NewError(connect.CodeUnimplemented, fmt.Errorf("only app_id watch target is supported"))
 	}
+	project, domain, appName := appID.GetProject(), appID.GetDomain(), appID.GetName()
 
 	// Subscribe before listing so no events are lost between the two calls.
-	ch := s.k8s.Subscribe(appName)
-	defer s.k8s.Unsubscribe(appName, ch)
+	ch := s.k8s.Subscribe(appID)
+	defer s.k8s.Unsubscribe(appID, ch)
 
 	// Send initial snapshot so the client has current state before streaming changes.
 	snapshot, _, err := s.k8s.List(ctx, project, domain, 0, "")
