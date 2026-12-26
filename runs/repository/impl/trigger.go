@@ -320,18 +320,24 @@ func insertTriggerRevision(ctx context.Context, tx *sqlx.Tx, t *models.Trigger, 
 	return nil
 }
 
-// listTaskTriggers returns the names of all non-deleted triggers for a given task (across all task versions).
-func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]string, error) {
-	var names []string
-	err := sqlx.SelectContext(ctx, tx, &names,
-		`SELECT name FROM triggers
+// taskTriggerRef identifies a non-deleted trigger of a task and the task version it currently targets.
+type taskTriggerRef struct {
+	Name        string `db:"name"`
+	TaskVersion string `db:"task_version"`
+}
+
+// listTaskTriggers returns all non-deleted triggers for a given task (across all task versions).
+func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]taskTriggerRef, error) {
+	var refs []taskTriggerRef
+	err := sqlx.SelectContext(ctx, tx, &refs,
+		`SELECT name, task_version FROM triggers
 		 WHERE project = $1 AND domain = $2 AND task_name = $3
 		   AND deleted_at IS NULL`,
 		project, domain, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list task triggers: %w", err)
 	}
-	return names, nil
+	return refs, nil
 }
 
 // softDeleteTrigger soft-deletes a trigger by name and appends a DELETE revision snapshot.
@@ -354,6 +360,18 @@ func softDeleteTrigger(ctx context.Context, tx *sqlx.Tx, project, domain, taskNa
 		return fmt.Errorf("failed to soft-delete trigger %q: %w", name, err)
 	}
 	return insertTriggerRevision(ctx, tx, &t, triggerpb.TriggerRevisionAction_TRIGGER_REVISION_ACTION_DELETE)
+}
+
+// lockTaskTriggers serializes transactions that deploy a task or its triggers, using a
+// transaction-scoped advisory lock keyed by the task identity. Unlike row locks it also
+// covers rows that do not exist yet, and it keeps writers that touch several task versions
+// from locking those versions' rows in conflicting orders.
+func lockTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		strings.Join([]string{"task-triggers", project, domain, taskName}, "/")); err != nil {
+		return fmt.Errorf("failed to lock triggers of task %s/%s/%s: %w", project, domain, taskName, err)
+	}
+	return nil
 }
 
 // refreshTaskTriggerMeta is the single source of truth for the denormalized
