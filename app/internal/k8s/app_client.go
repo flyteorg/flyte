@@ -768,6 +768,8 @@ func buildPodSpec(spec *flyteapp.Spec) (corev1.PodSpec, error) {
 		if err != nil {
 			return corev1.PodSpec{}, err
 		}
+		// Name the GPU after the requested accelerator (e.g. nvidia.com/gpu), as task pods do.
+		flytek8s.SanitizeGPUResourceRequirements(&resources, spec.GetExtendedResources().GetGpuAccelerator())
 		container.Resources = resources
 		return corev1.PodSpec{
 			Containers:         []corev1.Container{container},
@@ -802,6 +804,10 @@ func primaryContainerName(spec *flyteapp.Spec, podSpec corev1.PodSpec) string {
 	return podSpec.Containers[0].Name
 }
 
+// resourceGPU is the generic GPU resource name that flytek8s.SanitizeGPUResourceRequirements renames
+// to the accelerator's Kubernetes resource name.
+const resourceGPU corev1.ResourceName = "gpu"
+
 // buildResourceRequirements maps flyteidl2 Resources to corev1.ResourceRequirements.
 func buildResourceRequirements(res *flytecore.Resources) (corev1.ResourceRequirements, error) {
 	if res == nil {
@@ -832,6 +838,16 @@ func buildResourceRequirements(res *flytecore.Resources) (corev1.ResourceRequire
 			}
 		}
 	}
+	// Kubernetes rejects an accelerator request without a matching limit, and the SDK sends the GPU
+	// count as a request only.
+	if q, ok := reqs.Requests[resourceGPU]; ok {
+		if _, ok := reqs.Limits[resourceGPU]; !ok {
+			if reqs.Limits == nil {
+				reqs.Limits = make(corev1.ResourceList)
+			}
+			reqs.Limits[resourceGPU] = q
+		}
+	}
 	return reqs, nil
 }
 
@@ -848,6 +864,8 @@ func protoResourceName(name flytecore.Resources_ResourceName) (corev1.ResourceNa
 	switch name {
 	case flytecore.Resources_CPU:
 		return corev1.ResourceCPU, true
+	case flytecore.Resources_GPU:
+		return resourceGPU, true
 	case flytecore.Resources_MEMORY:
 		return corev1.ResourceMemory, true
 	case flytecore.Resources_STORAGE:

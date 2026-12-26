@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8swatch "k8s.io/apimachinery/pkg/watch"
@@ -1239,6 +1240,60 @@ func TestBuildPodSpec_Container(t *testing.T) {
 	assert.Equal(t, "128Mi", podSpec.Containers[0].Resources.Requests.Memory().String())
 	assert.NotNil(t, podSpec.EnableServiceLinks)
 	assert.False(t, *podSpec.EnableServiceLinks)
+}
+
+func TestBuildPodSpec_ContainerGPU(t *testing.T) {
+	setK8sConfig(t, &k8sconfig.K8sPluginConfig{
+		GpuResourceName: k8sconfig.ResourceNvidiaGPU, //nolint: staticcheck
+		AcceleratorDeviceClasses: map[string]k8sconfig.AcceleratorDeviceClassConfig{
+			"AMD_GPU": {ResourceName: "amd.com/gpu"},
+		},
+	})
+	gpuSpec := func(accelerator *flytecoreapp.GPUAccelerator) *flyteapp.Spec {
+		spec := &flyteapp.Spec{
+			AppPayload: &flyteapp.Spec_Container{
+				Container: &flytecoreapp.Container{
+					Image: "vllm:latest",
+					Resources: &flytecoreapp.Resources{
+						Requests: []*flytecoreapp.Resources_ResourceEntry{
+							{Name: flytecoreapp.Resources_CPU, Value: "2"},
+							{Name: flytecoreapp.Resources_GPU, Value: "1"},
+						},
+					},
+				},
+			},
+		}
+		if accelerator != nil {
+			spec.ExtendedResources = &flytecoreapp.ExtendedResources{GpuAccelerator: accelerator}
+		}
+		return spec
+	}
+
+	for _, tc := range []struct {
+		name        string
+		accelerator *flytecoreapp.GPUAccelerator
+		want        corev1.ResourceName
+	}{
+		{name: "default", want: k8sconfig.ResourceNvidiaGPU},
+		{name: "nvidia device", accelerator: &flytecoreapp.GPUAccelerator{Device: "nvidia-l4"}, want: k8sconfig.ResourceNvidiaGPU},
+		{
+			name:        "amd device class",
+			accelerator: &flytecoreapp.GPUAccelerator{Device: "mi300x", DeviceClass: flytecoreapp.GPUAccelerator_AMD_GPU},
+			want:        "amd.com/gpu",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			podSpec, err := buildPodSpec(gpuSpec(tc.accelerator))
+			require.NoError(t, err)
+			res := podSpec.Containers[0].Resources
+			assert.Equal(t, resource.MustParse("1"), res.Requests[tc.want])
+			assert.Equal(t, resource.MustParse("1"), res.Limits[tc.want], "accelerator requests need a matching limit")
+			assert.NotContains(t, res.Requests, corev1.ResourceName("gpu"))
+			assert.NotContains(t, res.Limits, corev1.ResourceName("gpu"))
+			assert.Equal(t, resource.MustParse("2"), res.Requests[corev1.ResourceCPU])
+			assert.NotContains(t, res.Limits, corev1.ResourceCPU)
+		})
+	}
 }
 
 func TestBuildPodSpec_Pod(t *testing.T) {
