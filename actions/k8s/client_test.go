@@ -17,6 +17,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -527,6 +528,41 @@ func TestEmbedTaskTemplate_SubstitutesRunStartTime(t *testing.T) {
 		}
 		out := embedded(action)
 		assert.Equal(t, []string{"pyflyte-execute", "--inputs", "{{.input}}"}, out.GetContainer().GetArgs())
+	})
+
+	t.Run("replaces the placeholder in K8sPod container args (pod_template tasks)", func(t *testing.T) {
+		podSpec, err := structpb.NewStruct(map[string]interface{}{
+			"containers": []interface{}{
+				map[string]interface{}{
+					"name": "primary",
+					"args": []interface{}{"a0", "--run-start-time", runStartTimeTemplateVar, "--name", "{{.actionName}}"},
+				},
+				map[string]interface{}{"name": "sidecar", "image": "busybox"},
+			},
+		})
+		require.NoError(t, err)
+		action := &actions.Action{
+			Spec: &actions.Action_Task{
+				Task: &workflow.TaskAction{
+					Spec: &task.TaskSpec{
+						TaskTemplate: &core.TaskTemplate{
+							Type:   "python",
+							Target: &core.TaskTemplate_K8SPod{K8SPod: &core.K8SPod{PodSpec: podSpec}},
+						},
+					},
+				},
+			},
+		}
+
+		out := embedded(action)
+		containers := out.GetK8SPod().GetPodSpec().GetFields()["containers"].GetListValue().GetValues()
+		require.Len(t, containers, 2)
+		args := containers[0].GetStructValue().GetFields()["args"].GetListValue().AsSlice()
+		assert.Equal(t, []interface{}{"a0", "--run-start-time", "2026-06-03T12:00:00Z", "--name", "{{.actionName}}"}, args)
+		// The caller's proto must be left untouched.
+		origArgs := action.GetSpec().(*actions.Action_Task).Task.Spec.TaskTemplate.GetK8SPod().GetPodSpec().
+			GetFields()["containers"].GetListValue().GetValues()[0].GetStructValue().GetFields()["args"].GetListValue().AsSlice()
+		assert.Equal(t, runStartTimeTemplateVar, origArgs[2])
 	})
 }
 
