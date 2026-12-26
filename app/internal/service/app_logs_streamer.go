@@ -10,7 +10,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"knative.dev/serving/pkg/apis/serving"
 
+	appk8s "github.com/flyteorg/flyte/v2/app/internal/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/k8s/podlogs"
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/logs/dataplane"
@@ -52,6 +54,13 @@ func (s *K8sAppLogStreamer) TailLogs(ctx context.Context, replicaID *flyteapp.Re
 			return connect.NewError(connect.CodeNotFound, fmt.Errorf("pod %s not found in namespace %s", podName, ns))
 		}
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to get pod: %w", err))
+	}
+
+	// The namespace is shared by every app (and, by default, by task pods), so
+	// only stream from pods that back the KService of the requested app.
+	if pod.Labels[serving.ServiceLabelKey] != appk8s.KServiceName(replicaID.GetAppId()) {
+		return connect.NewError(connect.CodeNotFound, fmt.Errorf("replica %s not found for app %s/%s/%s",
+			podName, replicaID.GetAppId().GetProject(), replicaID.GetAppId().GetDomain(), replicaID.GetAppId().GetName()))
 	}
 
 	containerName := pickUserContainer(pod)
