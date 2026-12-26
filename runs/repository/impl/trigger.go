@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	taskpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
@@ -320,18 +322,69 @@ func insertTriggerRevision(ctx context.Context, tx *sqlx.Tx, t *models.Trigger, 
 	return nil
 }
 
-// listTaskTriggers returns the names of all non-deleted triggers for a given task (across all task versions).
-func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]string, error) {
-	var names []string
-	err := sqlx.SelectContext(ctx, tx, &names,
-		`SELECT name FROM triggers
+type liveTrigger struct {
+	Active         bool
+	TaskVersion    string
+	Spec           []byte
+	AutomationSpec []byte
+}
+
+// listTaskTriggers returns name -> live state for all non-deleted triggers of a given task (across all task versions).
+func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) (map[string]liveTrigger, error) {
+	var rows []struct {
+		Name           string `db:"name"`
+		Active         bool   `db:"active"`
+		TaskVersion    string `db:"task_version"`
+		Spec           []byte `db:"spec"`
+		AutomationSpec []byte `db:"automation_spec"`
+	}
+	err := sqlx.SelectContext(ctx, tx, &rows,
+		`SELECT name, active, task_version, spec, automation_spec FROM triggers
 		 WHERE project = $1 AND domain = $2 AND task_name = $3
 		   AND deleted_at IS NULL`,
 		project, domain, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list task triggers: %w", err)
 	}
-	return names, nil
+	out := make(map[string]liveTrigger, len(rows))
+	for _, r := range rows {
+		out[r.Name] = liveTrigger{
+			Active:         r.Active,
+			TaskVersion:    r.TaskVersion,
+			Spec:           r.Spec,
+			AutomationSpec: r.AutomationSpec,
+		}
+	}
+	return out, nil
+}
+
+// sameTriggerConfig reports whether t carries the same configuration as the live trigger:
+// inputs, run spec, description and automation (schedule). Task version and active state
+// are ignored, since those are what a deploy is expected to change.
+func sameTriggerConfig(live liveTrigger, t *models.Trigger) (bool, error) {
+	var liveSpec, newSpec triggerpb.TriggerSpec
+	if err := proto.Unmarshal(live.Spec, &liveSpec); err != nil {
+		return false, fmt.Errorf("failed to unmarshal live trigger spec: %w", err)
+	}
+	if err := proto.Unmarshal(t.Spec, &newSpec); err != nil {
+		return false, fmt.Errorf("failed to unmarshal new trigger spec: %w", err)
+	}
+	for _, s := range []*triggerpb.TriggerSpec{&liveSpec, &newSpec} {
+		s.TaskVersion = ""
+		s.Active = false
+	}
+	if !proto.Equal(&liveSpec, &newSpec) {
+		return false, nil
+	}
+
+	var liveAutomation, newAutomation taskpb.TriggerAutomationSpec
+	if err := proto.Unmarshal(live.AutomationSpec, &liveAutomation); err != nil {
+		return false, fmt.Errorf("failed to unmarshal live trigger automation spec: %w", err)
+	}
+	if err := proto.Unmarshal(t.AutomationSpec, &newAutomation); err != nil {
+		return false, fmt.Errorf("failed to unmarshal new trigger automation spec: %w", err)
+	}
+	return proto.Equal(&liveAutomation, &newAutomation), nil
 }
 
 // softDeleteTrigger soft-deletes a trigger by name and appends a DELETE revision snapshot.

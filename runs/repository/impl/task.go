@@ -76,16 +76,17 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 		newTask.Project, newTask.Domain, newTask.Name, newTask.Version)
 
 	// Prune triggers that are no longer attached to this task.
+	var oldTriggers map[string]liveTrigger
 	if len(triggers) > 0 {
 		newTriggerNames := make(map[string]struct{}, len(triggers))
 		for _, t := range triggers {
 			newTriggerNames[t.Name] = struct{}{}
 		}
-		oldTriggers, err := listTaskTriggers(ctx, tx, triggers[0].Project, triggers[0].Domain, triggers[0].TaskName)
+		oldTriggers, err = listTaskTriggers(ctx, tx, triggers[0].Project, triggers[0].Domain, triggers[0].TaskName)
 		if err != nil {
 			return fmt.Errorf("failed to list existing task triggers: %w", err)
 		}
-		for _, oldName := range oldTriggers {
+		for oldName := range oldTriggers {
 			if _, keep := newTriggerNames[oldName]; !keep {
 				if err := softDeleteTrigger(ctx, tx, triggers[0].Project, triggers[0].Domain, triggers[0].TaskName, oldName); err != nil {
 					return fmt.Errorf("failed to delete stale trigger %q: %w", oldName, err)
@@ -96,15 +97,38 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 
 	// Upsert each trigger and append a revision snapshot within the same transaction.
 	for _, t := range triggers {
+		// auto_activate=False on an already-active trigger: if its config is unchanged, leave it
+		// running on its current version. Otherwise the new config may not fit that version, so
+		// fall through and move it to this version deactivated.
+		if old, ok := oldTriggers[t.Name]; ok && !t.Active && old.Active {
+			same, err := sameTriggerConfig(old, t)
+			if err != nil {
+				return fmt.Errorf("failed to compare trigger %q: %w", t.Name, err)
+			}
+			if same {
+				continue
+			}
+		}
 		if err := upsertTrigger(ctx, tx, t, 0); err != nil {
 			return fmt.Errorf("failed to upsert trigger %q: %w", t.Name, err)
 		}
 	}
 
-	// Refresh task trigger summary once after all triggers are written.
+	// Refresh trigger meta for every version touched: the new one, versions triggers stayed on, and versions they moved off.
 	if len(triggers) > 0 {
-		if err := refreshTaskTriggerMeta(ctx, tx, triggers[0]); err != nil {
-			return err
+		versions := map[string]struct{}{newTask.Version: {}}
+		for _, t := range triggers {
+			versions[t.TaskVersion] = struct{}{}
+		}
+		for _, old := range oldTriggers {
+			versions[old.TaskVersion] = struct{}{}
+		}
+		for v := range versions {
+			ref := *triggers[0]
+			ref.TaskVersion = v
+			if err := refreshTaskTriggerMeta(ctx, tx, &ref); err != nil {
+				return err
+			}
 		}
 	}
 
