@@ -152,7 +152,7 @@ func TestMain(m *testing.M) {
 		"TaskAction",
 		promutils.NewScope("integration"),
 	)
-	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
+	pluginRegistry = plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry(), "")
 	if err := pluginRegistry.Initialize(ctx); err != nil {
 		log.Printf("Failed to initialize plugin registry: %v", err)
 		return

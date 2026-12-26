@@ -16,6 +16,8 @@ import (
 	k8sError "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/mocks"
@@ -249,7 +251,7 @@ func TestEmbeddedSecretManagerInjector_Inject(t *testing.T) {
 
 			secretCache := newAlwaysMissCache(t)
 			parentCfg := &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix}
-			injector := NewEmbeddedSecretManagerInjector(config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeK8s, K8sConfig: config.K8sConfig{Namespace: testPodNamespace}}, []SecretFetcher{gcpSecretsFetcher}, mockClient, testReferenceNamespace, secretCache, parentCfg)
+			injector := NewEmbeddedSecretManagerInjector(config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeK8s, K8sConfig: config.K8sConfig{Namespace: testPodNamespace}}, []SecretFetcher{gcpSecretsFetcher}, mockClient, mockClient, testReferenceNamespace, secretCache, parentCfg)
 
 			actualP, injected, err := injector.Inject(ctx, inputSecret, tt.pod)
 			assert.Equal(t, tt.expectedInjected, injected)
@@ -324,7 +326,7 @@ func TestEmbeddedSecretManagerInjector_InjectAsFile(t *testing.T) {
 							BinaryValue: []byte("banana"),
 						},
 					},
-				}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+				}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 			pod, injected, err := injector.Inject(ctx, tt.secret, pod)
 			assert.NoError(t, err)
@@ -407,7 +409,7 @@ func TestEmbeddedSecretManagerInjector_InjectSecretScopedToOrganization(t *testi
 							StringValue: "fruits",
 						},
 					},
-				}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+				}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 			pod, injected, err := injector.Inject(ctx, tt.secret, pod)
 			assert.NoError(t, err)
@@ -470,7 +472,7 @@ func TestEmbeddedSecretManagerInjector_InjectSecretScopedToDomain(t *testing.T) 
 					StringValue: "fruits @ domain",
 				},
 			},
-		}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+		}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 	pod, injected, err := injector.Inject(ctx, secret, pod)
 	assert.NoError(t, err)
@@ -544,7 +546,7 @@ func TestEmbeddedSecretManagerInjector_InjectSecretScopedToProject(t *testing.T)
 					StringValue: "fruits @ project",
 				},
 			},
-		}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+		}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 	pod, injected, err := injector.Inject(ctx, secret, pod)
 	assert.NoError(t, err)
@@ -602,7 +604,7 @@ func TestEmbeddedSecretManagerInjector_LookUpSecret_StaleOrgCacheDoesNotMaskProj
 				orgID:           {StringValue: "stale org value"},
 			},
 		}},
-		mockClient, testReferenceNamespace, secretCache,
+		mockClient, mockClient, testReferenceNamespace, secretCache,
 		&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix},
 	)
 
@@ -640,7 +642,7 @@ func TestEmbeddedSecretManagerInjector_InjectAsEnvVar_ReferencesStoredSecret(t *
 			[]SecretFetcher{secretFetcherMock{
 				Secrets: map[string]SecretValue{secretID: {StringValue: "fruits"}},
 			}},
-			mockClient, testReferenceNamespace, newAlwaysMissCache(t),
+			mockClient, mockClient, testReferenceNamespace, newAlwaysMissCache(t),
 			&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix},
 		)
 	}
@@ -720,12 +722,12 @@ func TestEmbeddedSecretManagerInjector_InjectAsEnvVar_FailsWithoutNamespace(t *t
 				"u__org__o-apple__domain__d-cherry__project__p-banana__key__secret1": {StringValue: "fruits"},
 			},
 		}},
-		mockClient, testReferenceNamespace, newAlwaysMissCache(t),
+		mockClient, mockClient, testReferenceNamespace, newAlwaysMissCache(t),
 		&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix},
 	)
 
 	pod, injected, err := injector.Inject(ctx, &core.Secret{Key: "secret1"}, pod)
-	assert.ErrorContains(t, err, "pod namespace [] does not match the Kubernetes secret manager namespace")
+	assert.ErrorContains(t, err, "pod has no namespace")
 	assert.False(t, injected)
 	assert.Empty(t, pod.Spec.Containers[0].Env)
 }
@@ -816,7 +818,7 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 						BinaryValue: []byte("test-credentials"),
 					},
 				},
-			}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+			}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 		resultPod, injected, err := injector.Inject(ctx, secret, testPod)
 		assert.NoError(t, err)
@@ -854,7 +856,7 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 						BinaryValue: []byte("test-credentials"),
 					},
 				},
-			}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+			}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 		resultPod, injected, err := injector.Inject(ctx, secret, testPod)
 		assert.NoError(t, err)
@@ -877,7 +879,7 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 						BinaryValue: []byte("test-credentials"),
 					},
 				},
-			}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+			}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 		resultPod, injected, err := injector.Inject(ctx, secret, testPod)
 		assert.NoError(t, err)
@@ -929,7 +931,7 @@ func TestEmbeddedSecretManagerInjector_InjectImagePullSecret(t *testing.T) {
 						BinaryValue: []byte("test-credentials"),
 					},
 				},
-			}}, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+			}}, mockClient, mockClient, testReferenceNamespace, secretCache, &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 
 		resultPod, injected, err := injector.Inject(ctx, secret, testPod)
 		assert.NoError(t, err)
@@ -996,7 +998,7 @@ func TestEmbeddedSecretManagerInjector_InvalidateCache_ClearsAllCascadeScopes(t 
 
 	injector := NewEmbeddedSecretManagerInjector(
 		config.EmbeddedSecretManagerConfig{}, nil,
-		&mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, secretCache,
+		&mocks.MockableControllerRuntimeClient{}, &mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, secretCache,
 		&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix},
 	)
 
@@ -1046,7 +1048,7 @@ func TestEmbeddedSecretManagerInjector_InjectClusterScopedSecret(t *testing.T) {
 				ClusterName: clusterCfg,
 			},
 			[]SecretFetcher{secretFetcherMock{Secrets: secrets}},
-			mockClient, testReferenceNamespace, newAlwaysMissCache(t),
+			mockClient, mockClient, testReferenceNamespace, newAlwaysMissCache(t),
 			&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 	}
 
@@ -1102,7 +1104,7 @@ func TestEmbeddedSecretManagerInjector_InjectClusterScopedSecret(t *testing.T) {
 				ClusterName: clusterName,
 			},
 			[]SecretFetcher{failingSecretFetcher{}},
-			&mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, newAlwaysMissCache(t),
+			&mocks.MockableControllerRuntimeClient{}, &mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, newAlwaysMissCache(t),
 			&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
 		_, injected, err := injector.Inject(ctx, &core.Secret{Key: EagerSecretKey}, newPod())
 		assert.Error(t, err)
@@ -1140,7 +1142,7 @@ func TestEmbeddedSecretManagerInjector_InvalidateCache_ClusterScopedKey(t *testi
 
 	injector := NewEmbeddedSecretManagerInjector(
 		config.EmbeddedSecretManagerConfig{ClusterName: "c1"}, nil,
-		&mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, secretCache,
+		&mocks.MockableControllerRuntimeClient{}, &mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, secretCache,
 		&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix},
 	)
 
@@ -1175,7 +1177,7 @@ func TestEmbeddedSecretManagerInjector_FetcherOrder(t *testing.T) {
 
 	lookUp := func(fetchers ...SecretFetcher) (*resolvedUserSecret, error) {
 		injector := NewEmbeddedSecretManagerInjector(config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeAWS},
-			fetchers, nil, testReferenceNamespace, newAlwaysMissCache(t), &config.Config{})
+			fetchers, nil, nil, testReferenceNamespace, newAlwaysMissCache(t), &config.Config{})
 		resolved, _, err := injector.(*EmbeddedSecretManagerInjector).lookUpSecret(ctx, components)
 		return resolved, err
 	}
@@ -1192,12 +1194,17 @@ func TestEmbeddedSecretManagerInjector_FetcherOrder(t *testing.T) {
 	assert.ErrorContains(t, err, "control plane unreachable", "any other error is not masked by a later fetcher")
 }
 
-// With EnvVarsFromValues, a secret no Kubernetes secret in the pod's namespace holds is injected as
-// its value when mounted as an environment variable: one a fetcher resolved, or a pod outside the
-// Kubernetes store's namespace. Off, such a mount still fails.
-func TestEmbeddedSecretManagerInjector_EnvVarsFromValues(t *testing.T) {
+// EnvVarMountMode decides how an ENV_VAR secret reaches the pod: Inline references the Secret when
+// the pod shares its namespace and otherwise writes the value into the pod spec; Reference always
+// references the Flyte-managed Secret, copying it to the pod's namespace if that is another one.
+func TestEmbeddedSecretManagerInjector_EnvVarMountMode(t *testing.T) {
 	ctx := context.Background()
-	holds := fetcherFunc(func(context.Context, string) (*SecretValue, error) { return &SecretValue{StringValue: "s3cr3t"}, nil })
+	const (
+		secretsNS = "secrets-ns"
+		otherNS   = "o-apple"
+		secretID  = "u__org__o-apple__domain__d__project__p__key__token" //nolint:gosec
+	)
+
 	newPod := func(ns string) *corev1.Pod {
 		return &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Labels: map[string]string{"organization": "o-apple", "domain": "d", "project": "p"}},
@@ -1205,45 +1212,115 @@ func TestEmbeddedSecretManagerInjector_EnvVarsFromValues(t *testing.T) {
 		}
 	}
 
-	envOf := func(pod *corev1.Pod, name string) *corev1.EnvVar {
-		for _, e := range pod.Spec.Containers[0].Env {
-			if e.Name == name {
-				e := e
-				return &e
-			}
-		}
-
-		return nil
-	}
-
-	cases := map[string]config.EmbeddedSecretManagerConfig{
-		"a fetcher's secret":                  {Type: config.EmbeddedSecretManagerTypeAWS, K8sConfig: config.K8sConfig{Namespace: "secrets-ns"}},
-		"a pod outside the store's namespace": {Type: config.EmbeddedSecretManagerTypeAWS, K8sConfig: config.K8sConfig{Namespace: "secrets-ns"}},
-	}
-
-	for name, cfg := range cases {
-		t.Run(name, func(t *testing.T) {
-			podNS := "secrets-ns"
-			if name == "a pod outside the store's namespace" {
-				podNS = "o-apple"
-			}
-
-			cfg.EnvVarsFromValues = true
-			injector := NewEmbeddedSecretManagerInjector(cfg, []SecretFetcher{holds}, nil, testReferenceNamespace, newAlwaysMissCache(t),
-				&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
-			pod, injected, err := injector.Inject(ctx, &core.Secret{Key: "token", MountRequirement: core.Secret_ENV_VAR}, newPod(podNS))
-			require.NoError(t, err)
-			require.True(t, injected)
-			env := envOf(pod, config.DefaultSecretEnvVarPrefix+"TOKEN")
-			require.NotNil(t, env)
-			assert.Equal(t, "s3cr3t", env.Value)
-			assert.Nil(t, env.ValueFrom)
-
-			cfg.EnvVarsFromValues = false
-			injector = NewEmbeddedSecretManagerInjector(cfg, []SecretFetcher{holds}, nil, testReferenceNamespace, newAlwaysMissCache(t),
-				&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
-			_, _, err = injector.Inject(ctx, &core.Secret{Key: "token", MountRequirement: core.Secret_ENV_VAR}, newPod(podNS))
-			assert.Error(t, err, "off: an env var only ever references a Kubernetes secret")
+	envOf := func(pod *corev1.Pod) *corev1.EnvVar {
+		env, found := lo.Find(pod.Spec.Containers[0].Env, func(env corev1.EnvVar) bool {
+			return env.Name == config.DefaultSecretEnvVarPrefix+"TOKEN"
 		})
+		if !found {
+			return nil
+		}
+		return &env
 	}
+
+	inject := func(t *testing.T, cfg config.EmbeddedSecretManagerConfig, mockClient client.Client, podNS string) (*corev1.Pod, bool, error) {
+		fetcher := secretFetcherMock{Secrets: map[string]SecretValue{secretID: {StringValue: "s3cr3t"}}}
+		injector := NewEmbeddedSecretManagerInjector(cfg, []SecretFetcher{fetcher}, mockClient, mockClient, testReferenceNamespace,
+			newAlwaysMissCache(t), &config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+		return injector.Inject(ctx, &core.Secret{Key: "token", MountRequirement: core.Secret_ENV_VAR}, newPod(podNS))
+	}
+
+	k8sCfg := func(mode config.EnvVarMountMode) config.EmbeddedSecretManagerConfig {
+		return config.EmbeddedSecretManagerConfig{
+			Type:            config.EmbeddedSecretManagerTypeK8s,
+			K8sConfig:       config.K8sConfig{Namespace: secretsNS},
+			EnvVarMountMode: mode,
+		}
+	}
+
+	assertReferenced := func(t *testing.T, env *corev1.EnvVar, podNS string) {
+		require.NotNil(t, env, podNS)
+		assert.Empty(t, env.Value, podNS)
+		require.NotNil(t, env.ValueFrom, podNS)
+		assert.Equal(t, EncodeK8sSecretName(secretID), env.ValueFrom.SecretKeyRef.Name, podNS)
+		assert.Equal(t, secretID, env.ValueFrom.SecretKeyRef.Key, podNS)
+	}
+
+	t.Run("Inline references the Secret in its own namespace", func(t *testing.T) {
+		mockClient := &mocks.MockableControllerRuntimeClient{}
+		expectStoredSecret(mockClient, secretID, secretsNS)
+
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeInline), mockClient, secretsNS)
+		require.NoError(t, err)
+		require.True(t, injected)
+		assertReferenced(t, envOf(pod), secretsNS)
+	})
+
+	t.Run("Inline injects the value in other namespaces", func(t *testing.T) {
+		for _, podNS := range []string{otherNS, ""} {
+			mockClient := &mocks.MockableControllerRuntimeClient{}
+			expectStoredSecret(mockClient, secretID, secretsNS)
+
+			pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeInline), mockClient, podNS)
+			require.NoError(t, err, podNS)
+			require.True(t, injected, podNS)
+			env := envOf(pod)
+			require.NotNil(t, env, podNS)
+			assert.Equal(t, "s3cr3t", env.Value, podNS)
+			assert.Nil(t, env.ValueFrom, podNS)
+		}
+	})
+
+	t.Run("Inline injects a secret not stored in a Kubernetes secret", func(t *testing.T) {
+		cfg := config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeAWS, EnvVarMountMode: config.EnvVarMountModeInline}
+		pod, injected, err := inject(t, cfg, nil, otherNS)
+		require.NoError(t, err)
+		require.True(t, injected)
+		assert.Equal(t, "s3cr3t", envOf(pod).Value)
+	})
+
+	t.Run("Reference references the Secret in its own namespace", func(t *testing.T) {
+		mockClient := &mocks.MockableControllerRuntimeClient{}
+		expectStoredSecret(mockClient, secretID, secretsNS)
+
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), mockClient, secretsNS)
+		require.NoError(t, err)
+		require.True(t, injected)
+		assertReferenced(t, envOf(pod), secretsNS)
+	})
+
+	t.Run("Reference copies the Secret to other namespaces", func(t *testing.T) {
+		stored := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: EncodeK8sSecretName(secretID), Namespace: secretsNS},
+			Data:       map[string][]byte{secretID: []byte("s3cr3t")},
+		}
+		c := newCopyTestClient(t, interceptor.Funcs{}, stored)
+
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), c, otherNS)
+		require.NoError(t, err)
+		require.True(t, injected)
+		assertReferenced(t, envOf(pod), otherNS)
+
+		secretCopy := &corev1.Secret{}
+		require.NoError(t, c.Get(ctx, types.NamespacedName{Name: stored.Name, Namespace: otherNS}, secretCopy))
+		assert.Equal(t, stored.Data, secretCopy.Data)
+	})
+
+	t.Run("Reference fails for a pod without a namespace", func(t *testing.T) {
+		pod, injected, err := inject(t, k8sCfg(config.EnvVarMountModeReference), &mocks.MockableControllerRuntimeClient{}, "")
+		assert.ErrorContains(t, err, "pod has no namespace")
+		assert.False(t, injected)
+		assert.Nil(t, envOf(pod))
+	})
+
+	t.Run("Reference fails for a secret not stored in a Kubernetes secret", func(t *testing.T) {
+		cfg := config.EmbeddedSecretManagerConfig{
+			Type:            config.EmbeddedSecretManagerTypeAWS,
+			K8sConfig:       config.K8sConfig{Namespace: secretsNS},
+			EnvVarMountMode: config.EnvVarMountModeReference,
+		}
+		pod, injected, err := inject(t, cfg, nil, secretsNS)
+		assert.ErrorContains(t, err, "not stored in a Kubernetes secret")
+		assert.False(t, injected)
+		assert.Nil(t, envOf(pod))
+	})
 }
