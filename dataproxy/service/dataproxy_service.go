@@ -507,10 +507,12 @@ func (s *Service) runBaseDirFromSettings(ctx context.Context, org, domain, proje
 	return strings.TrimRight(baseDir.GetStringValue(), "/"), nil
 }
 
-// filterInputs returns a new Inputs with cache-ignored variables removed.
+// filterInputs returns the Inputs that make up the cache key: the literals minus cache-ignored
+// variables. Context is always dropped, since it is not part of the cache key (see Inputs.context),
+// matching how the runs service hashes inline inputs.
 func filterInputs(inputs *task.Inputs, ignoreVars []string) *task.Inputs {
 	if len(ignoreVars) == 0 {
-		return inputs
+		return &task.Inputs{Literals: inputs.GetLiterals()}
 	}
 	var filtered []*task.NamedLiteral
 	for _, nl := range inputs.GetLiterals() {

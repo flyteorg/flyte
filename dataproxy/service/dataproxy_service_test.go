@@ -656,6 +656,48 @@ func TestUploadInputs_CacheIgnoredInputsDoNotShareLocation(t *testing.T) {
 	assert.NotEqual(t, first.GetUri(), second.GetUri(), "different inputs must not be written to the same location")
 }
 
+// Inputs.context is documented as not used for cache key computation, so runs that differ only
+// in context (e.g. custom_context) must get the same inputs hash, whether or not the task
+// declares cache-ignored inputs.
+func TestUploadInputs_ContextDoesNotAffectInputsHash(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.DataProxyConfig{Upload: config.DataProxyUploadConfig{StoragePrefix: "uploads"}}
+	literals := []*task.NamedLiteral{{Name: "x", Value: &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{
+		Value: &core.Scalar_Primitive{Primitive: &core.Primitive{Value: &core.Primitive_Integer{Integer: 1}}},
+	}}}}}
+
+	projectClient := projectMocks.NewProjectServiceClient(t)
+	projectClient.On("GetProject", mock.Anything, mock.Anything).Return(
+		connect.NewResponse(&project.GetProjectResponse{}), nil)
+	settingsClient := settingsMocks.NewSettingsServiceClient(t)
+	settingsClient.On("GetSettings", mock.Anything, mock.Anything).Return(
+		connect.NewResponse(&settings.GetSettingsResponse{}), nil)
+	svc := NewService(cfg, setupMockDataStoreWithWriteProtobuf(t), nil, nil, nil, projectClient, settingsClient, nil)
+
+	upload := func(ignoreVars []string, kvs ...*core.KeyValuePair) string {
+		resp, err := svc.UploadInputs(ctx, connect.NewRequest(&dataproxy.UploadInputsRequest{
+			Id: &dataproxy.UploadInputsRequest_ProjectId{ProjectId: &common.ProjectIdentifier{
+				Organization: "test-org", Name: "test-project", Domain: "test-domain",
+			}},
+			Task: &dataproxy.UploadInputsRequest_TaskSpec{TaskSpec: &task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+				Id:       &core.Identifier{Name: "test-task"},
+				Metadata: &core.TaskMetadata{CacheIgnoreInputVars: ignoreVars},
+			}}},
+			Inputs: &task.Inputs{Literals: literals, Context: kvs},
+		}))
+		require.NoError(t, err)
+		return resp.Msg.GetOffloadedInputData().GetInputsHash()
+	}
+
+	for _, ignoreVars := range [][]string{nil, {"y"}} {
+		noContext := upload(ignoreVars)
+		assert.Equal(t, noContext, upload(ignoreVars, &core.KeyValuePair{Key: "trace", Value: "a"}),
+			"context must not change the inputs hash (cache_ignore_input_vars=%v)", ignoreVars)
+		assert.Equal(t, noContext, upload(ignoreVars, &core.KeyValuePair{Key: "trace", Value: "b"}),
+			"context must not change the inputs hash (cache_ignore_input_vars=%v)", ignoreVars)
+	}
+}
+
 func setupMockDataStoreWithWriteProtobuf(t *testing.T) *storage.DataStore {
 	mockComposedStore := storageMocks.NewComposedProtobufStore(t)
 
