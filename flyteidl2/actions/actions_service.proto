@@ -10,6 +10,7 @@ import "flyteidl2/core/literals.proto";
 import "flyteidl2/task/run.proto";
 import "flyteidl2/workflow/run_definition.proto";
 import "flyteidl2/workflow/state_service.proto";
+import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions";
 
@@ -145,6 +146,11 @@ message UpdateRequest {
   // action's pod is relaunched (a system retry), or the action is terminal. An address reported
   // for an attempt older than the current one is ignored. Watchers are notified when it changes.
   flyteidl2.common.ActionAddress address = 5;
+
+  // When the attempt entered `status.phase`, stamped by the service that moved it there: the worker
+  // that observed the phase, or the scheduler that queued a retry. Unset when the sender has no such
+  // time; the phase is then recorded without one, never with the time the update was received.
+  google.protobuf.Timestamp phase_started_at = 6;
 }
 
 // UpdateResponse is the response message for updating the status of an action.
