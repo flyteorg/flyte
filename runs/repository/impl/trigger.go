@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,13 +32,42 @@ func (r *triggerRepo) SaveTrigger(ctx context.Context, trigger *models.Trigger, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The upsert may retarget the trigger to another task version; that version's summary must be refreshed too.
+	// FOR UPDATE cannot lock a row that does not exist yet (or is soft-deleted), so serialize writers first.
+	if err := lockTaskTriggers(ctx, tx, trigger.Project, trigger.Domain, trigger.TaskName); err != nil {
+		return nil, err
+	}
+	var previousVersion string
+	err = tx.GetContext(ctx, &previousVersion, `
+		SELECT task_version FROM triggers
+		WHERE project = $1 AND domain = $2 AND task_name = $3 AND name = $4
+		  AND deleted_at IS NULL
+		FOR UPDATE`,
+		trigger.Project, trigger.Domain, trigger.TaskName, trigger.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("failed to get current trigger task version: %w", err)
+	}
+
 	if err := upsertTrigger(ctx, tx, trigger, expectedRevision); err != nil {
 		logger.Errorf(ctx, "SaveTrigger failed for %s/%s/%s/%s: %v",
 			trigger.Project, trigger.Domain, trigger.TaskName, trigger.Name, err)
 		return nil, err
 	}
-	if err := refreshTaskTriggerMeta(ctx, tx, trigger); err != nil {
-		return nil, err
+	versions := []string{trigger.TaskVersion}
+	if previousVersion != "" && previousVersion != trigger.TaskVersion {
+		versions = append(versions, previousVersion)
+	}
+	// Lock task rows in a fixed order so opposite-direction retargets cannot deadlock.
+	sort.Strings(versions)
+	for _, version := range versions {
+		if err := refreshTaskTriggerMeta(ctx, tx, &models.Trigger{
+			Project:     trigger.Project,
+			Domain:      trigger.Domain,
+			TaskName:    trigger.TaskName,
+			TaskVersion: version,
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -356,6 +386,18 @@ func softDeleteTrigger(ctx context.Context, tx *sqlx.Tx, project, domain, taskNa
 	return insertTriggerRevision(ctx, tx, &t, triggerpb.TriggerRevisionAction_TRIGGER_REVISION_ACTION_DELETE)
 }
 
+// lockTaskTriggers serializes transactions that deploy a task or its triggers, using a
+// transaction-scoped advisory lock keyed by the task identity. Unlike row locks it also
+// covers rows that do not exist yet, and it keeps writers that touch several task versions
+// from locking those versions' rows in conflicting orders.
+func lockTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		strings.Join([]string{"task-triggers", project, domain, taskName}, "/")); err != nil {
+		return fmt.Errorf("failed to lock triggers of task %s/%s/%s: %w", project, domain, taskName, err)
+	}
+	return nil
+}
+
 // refreshTaskTriggerMeta is the single source of truth for the denormalized
 // trigger summary columns on the tasks row. It recomputes them from the current
 // set of (non-deleted) rows in the triggers table and writes:
@@ -374,6 +416,17 @@ func refreshTaskTriggerMeta(ctx context.Context, tx *sqlx.Tx, t *models.Trigger)
 		Count          int            `db:"count"`
 		TriggerName    sql.NullString `db:"trigger_name"`
 		AutomationSpec []byte         `db:"automation_spec"`
+	}
+
+	// Lock the task row before counting so the count's snapshot includes every concurrent
+	// trigger change to this version that committed first (READ COMMITTED takes a new snapshot per statement).
+	if _, err := tx.ExecContext(ctx, `
+		SELECT 1 FROM tasks
+		WHERE project = $1 AND domain = $2 AND name = $3 AND version = $4
+		FOR UPDATE`,
+		t.Project, t.Domain, t.TaskName, t.TaskVersion,
+	); err != nil {
+		return fmt.Errorf("failed to lock task for trigger stats: %w", err)
 	}
 
 	var rows []statRow
