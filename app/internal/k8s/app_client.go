@@ -585,9 +585,12 @@ func renderNamespacedSuffix(tmpl, project, domain string) string {
 	).Replace(tmpl)
 }
 
-// marshalSpec serializes the App Spec proto and returns the raw bytes.
+// marshalSpec serializes the App Spec proto and returns the raw bytes. The same spec
+// always gives the same bytes, because Deploy compares them to detect a change. Plain
+// proto.Marshal writes map entries in random order, and a K8sPod payload holds its pod
+// spec in a map.
 func marshalSpec(spec *flyteapp.Spec) ([]byte, error) {
-	b, err := proto.Marshal(spec)
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal spec: %w", err)
 	}

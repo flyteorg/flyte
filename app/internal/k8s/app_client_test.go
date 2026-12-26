@@ -388,6 +388,33 @@ func TestDeploy_SkipUpdateWhenUnchanged(t *testing.T) {
 	assert.Equal(t, initialRV, ksvc.ResourceVersion, "resource version should not change on no-op deploy")
 }
 
+// A K8sPod payload holds its pod spec in a proto map, and plain proto.Marshal writes map
+// entries in random order. The test repeats the deploy, so one lucky order cannot hide a
+// spec whose bytes change between calls.
+func TestDeploy_SkipUpdateWhenUnchanged_PodPayload(t *testing.T) {
+	c := testClient(t)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Spec.AppPayload = &flyteapp.Spec_Pod{Pod: &flytecoreapp.K8SPod{
+		PodSpec: transformStructToStructPB(t, corev1.PodSpec{
+			ServiceAccountName: "pod-sa",
+			Containers:         []corev1.Container{{Name: "app", Image: "nginx:latest"}},
+		}),
+	}}
+	key := client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(), key, ksvc))
+	initialRV := ksvc.ResourceVersion
+
+	for range 20 {
+		require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
+	}
+
+	require.NoError(t, c.k8sClient.Get(context.Background(), key, ksvc))
+	assert.Equal(t, initialRV, ksvc.ResourceVersion, "resource version should not change on no-op deploy")
+}
+
 func TestDeploy_AfterStop_ClearsStoppedLabels(t *testing.T) {
 	// Regression: Deploy() was skipping the update when the spec SHA was unchanged,
 	// even if Stop() had marked the KService as stopped. Clicking "Start App" in the UI sends
