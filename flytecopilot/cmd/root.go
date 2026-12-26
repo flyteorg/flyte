@@ -87,7 +87,7 @@ func NewDataCommand() *cobra.Command {
 				return errors.Wrap(err, "failed to get the federated store's credentials")
 			}
 
-			store, err := storage.NewDataStore(cfg, rootOpts.Scope)
+			store, err := storage.NewDataStoreWithoutInitialContainerLookup(cfg, rootOpts.Scope)
 			if err != nil {
 				return errors.Wrap(err, "failed to create datastore client")
 			}
