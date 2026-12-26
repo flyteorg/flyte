@@ -28,7 +28,7 @@ var sentryOperations = map[string]string{
 // SetupInternal registers the data plane InternalAppService on the SetupContext mux.
 // It must be called before Setup so the proxy can reach /internal/... on the same mux.
 func SetupInternal(ctx context.Context, sc *stdlibapp.SetupContext) error {
-	return appinternal.Setup(ctx, sc, appconfig.GetInternalAppConfig())
+	return appinternal.Setup(ctx, sc, appconfig.GetInternalAppConfig(), appconfig.GetAppConfig().RunService)
 }
 
 // Setup registers the control plane AppService handler on the SetupContext mux.

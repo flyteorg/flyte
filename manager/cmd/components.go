@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -158,6 +159,10 @@ func setupCache(ctx context.Context, sc *stdlibapp.SetupContext) error {
 
 func setupApp(ctx context.Context, sc *stdlibapp.SetupContext) error {
 	cfg := appconfig.GetAppConfig()
+	// BaseURL below is the app service itself, so it cannot stand in for a missing runs URL.
+	if cfg.RunService.URL == "" {
+		return errors.New("apps.runService.url is required when the app component runs on its own")
+	}
 	k8sCfg := actionsconfig.GetConfig().Kubernetes
 	sc.Host = cfg.Server.Host
 	sc.Port = cfg.Server.Port
