@@ -2817,6 +2817,8 @@ func (m *ListRunsRequest) validate(all bool) error {
 
 	// no validation rules for PausedActionsOnly
 
+	// no validation rules for IncludeTotalCount
+
 	switch v := m.ScopeBy.(type) {
 	case *ListRunsRequest_Org:
 		if v == nil {
@@ -3133,6 +3135,10 @@ func (m *ListRunsResponse) validate(all bool) error {
 	}
 
 	// no validation rules for Token
+
+	if m.TotalCount != nil {
+		// no validation rules for TotalCount
+	}
 
 	if len(errors) > 0 {
 		return ListRunsResponseMultiError(errors)
