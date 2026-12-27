@@ -104,9 +104,9 @@ func (d Downloader) handleBlob(ctx context.Context, blob *core.Blob, toPath stri
 
 		for {
 			items, cursor, err = d.store.List(ctx, blobRef, maxItems, cursor)
-			if err != nil || len(items) == 0 {
+			if err != nil {
 				logger.Errorf(ctx, "failed to collect items from multipart blob [%s]", blobRef)
-				return nil, err
+				return nil, errors.Wrapf(err, "failed to list multipart blob [%s]", blobRef)
 			}
 			for _, item := range items {
 				if !inBlobDir(item, baseContainer, basePrefix) {
@@ -117,7 +117,8 @@ func (d Downloader) handleBlob(ctx context.Context, blob *core.Blob, toPath stri
 				}
 				absPaths = append(absPaths, item.String())
 			}
-			if storage.IsCursorEnd(cursor) {
+			// Object stores such as S3 list a prefix with no objects as an empty page, not an error.
+			if len(items) == 0 || storage.IsCursorEnd(cursor) {
 				break
 			}
 		}
