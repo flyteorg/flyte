@@ -26,7 +26,7 @@ func (r RemoteFileOutputReader) IsError(ctx context.Context) (bool, error) {
 	}
 	if metadata.Exists() {
 		if metadata.Size() > r.maxPayloadSize {
-			return false, errors.Wrapf(err, "error file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetErrorPath(), metadata.Size(), r.maxPayloadSize)
+			return false, errors.Errorf("error file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetErrorPath(), metadata.Size(), r.maxPayloadSize)
 		}
 		return true, nil
 	}
