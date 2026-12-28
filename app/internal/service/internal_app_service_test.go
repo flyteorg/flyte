@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -75,13 +76,13 @@ func (m *mockAppK8sClient) StopWatching() {
 	m.Called()
 }
 
-func (m *mockAppK8sClient) Subscribe(appName string) chan *flyteapp.WatchResponse {
-	args := m.Called(appName)
+func (m *mockAppK8sClient) Subscribe(appID *flyteapp.Identifier) chan *flyteapp.WatchResponse {
+	args := m.Called(appID)
 	return args.Get(0).(chan *flyteapp.WatchResponse)
 }
 
-func (m *mockAppK8sClient) Unsubscribe(appName string, ch chan *flyteapp.WatchResponse) {
-	m.Called(appName, ch)
+func (m *mockAppK8sClient) Unsubscribe(appID *flyteapp.Identifier, ch chan *flyteapp.WatchResponse) {
+	m.Called(appID, ch)
 }
 
 func (m *mockAppK8sClient) PublicIngress(id *flyteapp.Identifier) *flyteapp.Ingress {
@@ -341,8 +342,8 @@ func TestWatch_AppIDTarget(t *testing.T) {
 	close(ch)
 
 	k8s.On("List", mock.Anything, "proj", "dev", uint32(0), "").Return([]*flyteapp.App{}, "", nil)
-	k8s.On("Subscribe", "myapp").Return(ch)
-	k8s.On("Unsubscribe", "myapp", ch).Return()
+	k8s.On("Subscribe", mock.MatchedBy(func(id *flyteapp.Identifier) bool { return proto.Equal(id, testAppID()) })).Return(ch)
+	k8s.On("Unsubscribe", mock.MatchedBy(func(id *flyteapp.Identifier) bool { return proto.Equal(id, testAppID()) }), ch).Return()
 
 	client := newTestClient(t, k8s)
 	stream, err := client.Watch(context.Background(), connect.NewRequest(&flyteapp.WatchRequest{
@@ -361,10 +362,12 @@ func TestDeployErrorCode_K8sRejections(t *testing.T) {
 		err  error
 		want connect.Code
 	}{
-		"invalid object": {k8serrors.NewInvalid(gk, "a_b", field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), "a_b", "bad")}), connect.CodeInvalidArgument},
-		"webhook denial": {k8serrors.NewBadRequest(`admission webhook "x" denied the request`), connect.CodeInvalidArgument},
-		"webhook down":   {k8serrors.NewInternalError(fmt.Errorf("failed calling webhook")), connect.CodeInternal},
-		"invalid spec":   {fmt.Errorf("%w: bad memory quantity", appk8s.ErrInvalidAppSpec), connect.CodeInvalidArgument},
+		"invalid object":           {k8serrors.NewInvalid(gk, "a_b", field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), "a_b", "bad")}), connect.CodeInvalidArgument},
+		"webhook denial":           {k8serrors.NewBadRequest(`admission webhook "x" denied the request`), connect.CodeInvalidArgument},
+		"webhook down":             {k8serrors.NewInternalError(fmt.Errorf("failed calling webhook")), connect.CodeInternal},
+		"invalid spec":             {fmt.Errorf("%w: bad memory quantity", appk8s.ErrInvalidAppSpec), connect.CodeInvalidArgument},
+		"missing mapped namespace": {connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(`namespace "proj-dev" does not exist`)), connect.CodeFailedPrecondition},
+		"invalid mapped namespace": {connect.NewError(connect.CodeInvalidArgument, fmt.Errorf(`namespace "Proj_dev" is not a valid Kubernetes namespace name`)), connect.CodeInvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, deployErrorCode(fmt.Errorf("failed to create KService: %w", tc.err)))
