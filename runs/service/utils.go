@@ -15,7 +15,10 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/apimachinery/pkg/api/validate/content"
+	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	flyteIdlCore "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -149,6 +152,26 @@ func validateRunName(name string) error {
 	if errs := validation.IsDNS1035Label(name); len(errs) > 0 {
 		return connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("invalid run name %q: %s", name, strings.Join(errs, "; ")))
+	}
+	return nil
+}
+
+// validateRunMetadata checks metadata copied to TaskActions. The controller
+// uses flyte.org labels to track state, including labels set after creation.
+func validateRunMetadata(labels, annotations map[string]string) error {
+	for key, value := range labels {
+		if strings.HasPrefix(key, "flyte.org/") {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("label %q is reserved for Flyte", key))
+		}
+		if errs := content.IsLabelKey(key); len(errs) > 0 {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid label key %q: %s", key, strings.Join(errs, "; ")))
+		}
+		if errs := content.IsLabelValue(value); len(errs) > 0 {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid value for labels[%q]: %s", key, strings.Join(errs, "; ")))
+		}
+	}
+	if errs := apivalidation.ValidateAnnotations(annotations, field.NewPath("annotations")); len(errs) > 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errs.ToAggregate())
 	}
 	return nil
 }

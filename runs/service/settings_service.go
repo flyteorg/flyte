@@ -295,6 +295,9 @@ func validateDefaultAccelerator(setting *settings.AcceleratorSetting) error {
 }
 
 func validateSettings(s *settings.Settings) error {
+	if err := validateRunMetadata(mapSettingValues(s.GetLabels()), mapSettingValues(s.GetAnnotations())); err != nil {
+		return err
+	}
 	if err := validateMaxActionConcurrency(s.GetRun().GetMaxActionConcurrency()); err != nil {
 		return err
 	}
