@@ -579,6 +579,30 @@ func TestBuildResourceRay_DisablesLogNoiseEnv(t *testing.T) {
 	}
 }
 
+func TestBuildResourceRay_WorkerResourceEnv(t *testing.T) {
+	taskTemplate := dummyRayTaskTemplate("ray-id", dummyRayCustomObj())
+	rayCtx := dummyRayTaskContext(taskTemplate, resourceRequirements, nil, "", serviceAccount)
+
+	rayResource, err := rayJobResourceHandler{}.BuildResource(context.TODO(), rayCtx)
+	require.NoError(t, err)
+	ray, ok := rayResource.(*rayv1.RayJob)
+	require.True(t, ok)
+
+	workerPod := ray.Spec.RayClusterSpec.WorkerGroupSpecs[0].Template.Spec
+	resourceEnv := map[string]corev1.ResourceFieldSelector{}
+	for _, env := range rayTestContainer(t, &workerPod, RayWorkerContainerName).Env {
+		if env.ValueFrom != nil && env.ValueFrom.ResourceFieldRef != nil {
+			resourceEnv[env.Name] = *env.ValueFrom.ResourceFieldRef
+		}
+	}
+	assert.Equal(t, map[string]corev1.ResourceFieldSelector{
+		"CPU_REQUEST":     {ContainerName: RayWorkerContainerName, Resource: "requests.cpu"},
+		"CPU_LIMITS":      {ContainerName: RayWorkerContainerName, Resource: "limits.cpu"},
+		"MEMORY_REQUESTS": {ContainerName: RayWorkerContainerName, Resource: "requests.memory"},
+		"MEMORY_LIMITS":   {ContainerName: RayWorkerContainerName, Resource: "limits.memory"},
+	}, resourceEnv)
+}
+
 func TestBuildResourceRayContainerImage(t *testing.T) {
 	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{}))
 

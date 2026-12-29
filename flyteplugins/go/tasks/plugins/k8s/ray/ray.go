@@ -674,7 +674,7 @@ func buildWorkerPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodS
 			ValueFrom: &v1.EnvVarSource{
 				ResourceFieldRef: &v1.ResourceFieldSelector{
 					ContainerName: RayWorkerContainerName,
-					Resource:      "requests.cpu",
+					Resource:      "requests.memory",
 				},
 			},
 		},
@@ -683,7 +683,7 @@ func buildWorkerPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodS
 			ValueFrom: &v1.EnvVarSource{
 				ResourceFieldRef: &v1.ResourceFieldSelector{
 					ContainerName: RayWorkerContainerName,
-					Resource:      "limits.cpu",
+					Resource:      "limits.memory",
 				},
 			},
 		},
