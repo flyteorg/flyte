@@ -76,45 +76,6 @@ func (p Phase) IsWaitingForResources() bool {
 	return p == PhaseWaitingForResources
 }
 
-// ReasonCode says why a task is in a phase before running, as one of a small fixed set of values.
-// It complements the free-text reason on PhaseInfo: the text is written for people and carries
-// unbounded detail such as pod and node names, the code is for programs. Consumers can branch on it
-// or use it as a metric label without parsing the text.
-//
-// The values below are the ones the shared pod and Kubernetes code sets. A plugin with its own
-// kinds of wait can define further values, as long as it keeps them few and fixed: no names, counts
-// or other per-task detail.
-type ReasonCode string
-
-const (
-	// ReasonCodeUnspecified means the plugin gave no code for the phase.
-	ReasonCodeUnspecified ReasonCode = ""
-	// ReasonCodeNamespaceQuota means the resource was not created because a ResourceQuota in its
-	// namespace is full. It is created once other usage in the namespace goes down.
-	ReasonCodeNamespaceQuota ReasonCode = "namespace_quota"
-	// ReasonCodePreviousResourceTerminating means the resource was not created because the one from
-	// an earlier attempt still holds its name while it terminates.
-	ReasonCodePreviousResourceTerminating ReasonCode = "previous_resource_terminating"
-	// ReasonCodeUnschedulable means the pod exists and the scheduler found no node for it.
-	ReasonCodeUnschedulable ReasonCode = "unschedulable"
-	// ReasonCodeSchedulingGated means the pod exists and a scheduling gate keeps the scheduler
-	// from considering it yet.
-	ReasonCodeSchedulingGated ReasonCode = "scheduling_gated"
-	// ReasonCodePodInitializing means the pod is on a node and its init containers are running.
-	ReasonCodePodInitializing ReasonCode = "pod_initializing"
-	// ReasonCodeContainerCreating means the pod is on a node and a container is being created,
-	// which includes a first image pull that has not failed.
-	ReasonCodeContainerCreating ReasonCode = "container_creating"
-	// ReasonCodeImagePullError means an image pull failed and is being retried.
-	ReasonCodeImagePullError ReasonCode = "image_pull_error"
-	// ReasonCodeContainerCreateError means the container runtime failed to create a container and
-	// is retrying.
-	ReasonCodeContainerCreateError ReasonCode = "container_create_error"
-	// ReasonCodeContainerConfigError means a container cannot be created from its configuration,
-	// for example because it refers to a missing secret or config map.
-	ReasonCodeContainerConfigError ReasonCode = "container_config_error"
-)
-
 type ExternalResource struct {
 	// A unique identifier for the external resource
 	ExternalID string
