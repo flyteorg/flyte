@@ -29,8 +29,23 @@ const (
 	maxLimit     = 200
 )
 
+// ColumnAlias allows a public field name to refer to a differently named database column.
+type ColumnAlias struct {
+	Field  string
+	Column string
+}
+
+func resolveColumn(field string, allowed sets.Set[string], aliases []ColumnAlias) (string, bool) {
+	for _, alias := range aliases {
+		if field == alias.Field {
+			return alias.Column, true
+		}
+	}
+	return field, allowed.Has(field)
+}
+
 // NewListResourceInputFromProto converts a proto ListRequest to ListResourceInput for querying DB
-func NewListResourceInputFromProto(request *common.ListRequest, allowedColumns sets.Set[string]) (interfaces.ListResourceInput, error) {
+func NewListResourceInputFromProto(request *common.ListRequest, allowedColumns sets.Set[string], aliases ...ColumnAlias) (interfaces.ListResourceInput, error) {
 	if request == nil {
 		request = &common.ListRequest{}
 	}
@@ -47,12 +62,12 @@ func NewListResourceInputFromProto(request *common.ListRequest, allowedColumns s
 		return interfaces.ListResourceInput{}, fmt.Errorf("invalid limit: %d (exceeds maximum of %d)", limit, maxLimit)
 	}
 
-	sortParameters, err := GetSortByFieldsV2(request, allowedColumns)
+	sortParameters, err := GetSortByFieldsV2(request, allowedColumns, aliases...)
 	if err != nil {
 		return interfaces.ListResourceInput{}, err
 	}
 
-	combinedFilter, err := ConvertProtoFilters(request.GetFilters(), allowedColumns)
+	combinedFilter, err := ConvertProtoFilters(request.GetFilters(), allowedColumns, aliases...)
 	if err != nil {
 		return interfaces.ListResourceInput{}, fmt.Errorf("failed to convert filters: %w", err)
 	}

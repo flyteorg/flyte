@@ -1195,7 +1195,8 @@ func (s *RunService) ListActions(
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	listInput, err := impl.NewListResourceInputFromProto(req.Msg.Request, models.ActionColumnsSet)
+	listInput, err := impl.NewListResourceInputFromProto(req.Msg.Request, models.ActionColumnsSet,
+		impl.ColumnAlias{Field: "parent_name", Column: "parent_action_name"})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}

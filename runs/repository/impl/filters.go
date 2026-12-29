@@ -415,7 +415,7 @@ func hasNUL(strs ...string) bool {
 
 // ConvertProtoFilters converts proto filters to our Filter interfaces.
 // allowedColumns is checked to prevent SQL injection via user-supplied field names.
-func ConvertProtoFilters(protoFilters []*common.Filter, allowedColumns sets.Set[string]) (interfaces.Filter, error) {
+func ConvertProtoFilters(protoFilters []*common.Filter, allowedColumns sets.Set[string], aliases ...ColumnAlias) (interfaces.Filter, error) {
 	if len(protoFilters) == 0 {
 		return nil, nil
 	}
@@ -423,7 +423,8 @@ func ConvertProtoFilters(protoFilters []*common.Filter, allowedColumns sets.Set[
 	filters := make([]interfaces.Filter, 0, len(protoFilters))
 
 	for _, protoFilter := range protoFilters {
-		if !allowedColumns.Has(protoFilter.Field) {
+		column, ok := resolveColumn(protoFilter.Field, allowedColumns, aliases)
+		if !ok {
 			return nil, fmt.Errorf("invalid filter field: %s", protoFilter.Field)
 		}
 		// Convert filter function to expression
@@ -468,7 +469,7 @@ func ConvertProtoFilters(protoFilters []*common.Filter, allowedColumns sets.Set[
 
 		// Create basic filter
 		filter := &basicFilter{
-			field:      protoFilter.Field,
+			field:      column,
 			expression: expression,
 			value:      value,
 		}
