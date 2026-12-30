@@ -53,6 +53,10 @@ const (
 	// the latest revision during/after a rollout.
 	labelKnativeRevision = "serving.knative.dev/revision"
 
+	// labelKnativeServiceUID is set by Knative on every Revision to the UID of the
+	// KService that owns it. Revision names are reused when a KService is recreated.
+	labelKnativeServiceUID = "serving.knative.dev/serviceUID"
+
 	annotationSpecSHA = "flyte.org/spec-sha"
 	annotationAppID   = "flyte.org/app-id"
 	annotationAppOrg  = "flyte.org/app-org"
@@ -80,6 +84,10 @@ var ErrAppNameConflict = errors.New("KService name is used by another app")
 // identity labels hold the raw project, domain and name, so unlike the KService name
 // they tell colliding apps apart. A KService without any of them predates the labels
 // and has nothing to compare, so it is treated as owned.
+//
+// The org is left out on purpose. OSS Flyte has no organization concept, and clients
+// derive the value from the endpoint they connect to, so the same user can send
+// different orgs for the same app.
 func ownerMismatch(ksvc *servingv1.Service, appID *flyteapp.Identifier) bool {
 	project, hasProject := ksvc.Labels[labelProject]
 	domain, hasDomain := ksvc.Labels[labelDomain]
@@ -251,23 +259,25 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App, resolvedSp
 func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) error {
 	ns := c.namespace
 	name := KServiceName(appID)
-	if owned, err := c.getOwnedKService(ctx, appID); err != nil || owned == nil {
+	ksvc, err := c.getOwnedKService(ctx, appID)
+	if err != nil || ksvc == nil {
 		return err
 	}
 	// Make the Service cluster-local so it is not published to the external gateway,
 	// and set initial/min scale to zero so it converges to 0 pods.
 	// initial-scale=0 requires allow-zero-initial-scale=true in config-autoscaler.
+	//
+	// The UID is immutable, so the API server rejects the patch when the KService was
+	// recreated, possibly for another app, since the read above.
 	patch := []byte(fmt.Sprintf(
-		`{"metadata":{"labels":{"%s":"true","%s":"%s"}},"spec":{"template":{"metadata":{"annotations":{"autoscaling.knative.dev/min-scale":"%s","autoscaling.knative.dev/initial-scale":"%s"}}}}}`,
+		`{"metadata":{"uid":"%s","labels":{"%s":"true","%s":"%s"}},"spec":{"template":{"metadata":{"annotations":{"autoscaling.knative.dev/min-scale":"%s","autoscaling.knative.dev/initial-scale":"%s"}}}}}`,
+		ksvc.UID,
 		labelAppStopped,
 		labelKnativeVisibility,
 		visibilityClusterLocal,
 		scaleZero,
 		scaleZero,
 	))
-	ksvc := &servingv1.Service{}
-	ksvc.Name = name
-	ksvc.Namespace = ns
 	if err := c.k8sClient.Patch(ctx, ksvc, client.RawPatch(types.MergePatchType, patch)); err != nil {
 		if k8serrors.IsNotFound(err) {
 			return nil
@@ -278,15 +288,9 @@ func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) err
 	// The patch above updates the revision template, which creates a new Revision.
 	// To ensure running pods are terminated immediately (instead of waiting for the
 	// stable window with no traffic), delete the latest ready Revision.
-	current := &servingv1.Service{}
-	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: ns}, current); err == nil {
-		if revName := current.Status.LatestReadyRevisionName; revName != "" {
-			rev := &servingv1.Revision{}
-			rev.Name = revName
-			rev.Namespace = ns
-			if delErr := c.k8sClient.Delete(ctx, rev); delErr != nil && !k8serrors.IsNotFound(delErr) {
-				logger.Warnf(ctx, "Failed to delete Revision %s/%s to stop: %v", ns, revName, delErr)
-			}
+	if revName := ksvc.Status.LatestReadyRevisionName; revName != "" {
+		if err := c.deleteRevision(ctx, ksvc, revName); err != nil {
+			logger.Warnf(ctx, "Failed to delete Revision %s/%s to stop: %v", ns, revName, err)
 		}
 	}
 
@@ -311,6 +315,19 @@ func (c *AppK8sClient) Delete(ctx context.Context, appID *flyteapp.Identifier) e
 	}
 	logger.Infof(ctx, "Deleted KService %s/%s", ns, name)
 	return nil
+}
+
+// deleteRevision deletes the named Revision of ksvc. It leaves a Revision that belongs
+// to another KService instance alone.
+func (c *AppK8sClient) deleteRevision(ctx context.Context, ksvc *servingv1.Service, name string) error {
+	rev := &servingv1.Revision{}
+	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: ksvc.Namespace}, rev); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if uid, ok := rev.Labels[labelKnativeServiceUID]; ok && uid != string(ksvc.UID) {
+		return nil
+	}
+	return client.IgnoreNotFound(c.k8sClient.Delete(ctx, rev, client.Preconditions{UID: &rev.UID}))
 }
 
 // getOwnedKService returns the KService of appID, or nil when there is none. A KService
