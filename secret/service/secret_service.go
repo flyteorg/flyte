@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/flyteorg/flyte/v2/executor/pkg/webhook"
@@ -42,6 +43,10 @@ const (
 	// cacheInvalidationTimeout bounds the best-effort call to the webhook's invalidation
 	// endpoint so a wedged webhook can't stall secret writes.
 	cacheInvalidationTimeout = 5 * time.Second
+
+	// rollbackTimeout bounds the cleanup of a half-created secret, which runs detached from the
+	// request context so a cancelled request still gets rolled back.
+	rollbackTimeout = 10 * time.Second
 
 	// defaultCacheInvalidationPort is used when webhookURL names no port. Must match
 	// the webhook's cacheInvalidationPort.
@@ -250,9 +255,9 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	var imagePullSecret *corev1.Secret
-	if req.Msg.GetSecretSpec().GetType() == secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET {
-		if imagePullSecret, err = buildImagePullK8sSecret(secretNamespace(), req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
+	isImagePull := req.Msg.GetSecretSpec().GetType() == secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET
+	if isImagePull {
+		if err := validateImagePullSpec(req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
 	}
@@ -265,11 +270,14 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if imagePullSecret != nil {
-		if err := s.upsertImagePullSecret(ctx, imagePullSecret); err != nil {
-			logger.Errorf(ctx, "failed to write image pull secret %v: %v", imagePullSecret.GetName(), err)
+	if isImagePull {
+		if err := s.syncImagePullSecret(ctx, req.Msg.GetId(), client.ObjectKeyFromObject(k8sSecret), encodedName); err != nil {
+			logger.Errorf(ctx, "failed to write image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
 			// Roll back so the secret is not left half-created and a retry does not hit AlreadyExists.
-			if delErr := s.k8sClient.Delete(ctx, k8sSecret); delErr != nil && !k8sErrors.IsNotFound(delErr) {
+			// The request context may already be cancelled (that can be why the write failed).
+			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+			defer cancel()
+			if delErr := s.k8sClient.Delete(rollbackCtx, k8sSecret); delErr != nil && !k8sErrors.IsNotFound(delErr) {
 				logger.Errorf(ctx, "failed to roll back secret %v: %v", encodedName, delErr)
 			}
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -303,16 +311,21 @@ func specValueBytes(spec *secretpb.SecretSpec) ([]byte, error) {
 	}
 }
 
-// buildImagePullK8sSecret builds the kubernetes.io/dockerconfigjson Secret the pod webhook mirrors
-// into task namespaces and adds to pod.spec.imagePullSecrets.
-func buildImagePullK8sSecret(namespace string, id *secretpb.SecretIdentifier, spec *secretpb.SecretSpec) (*corev1.Secret, error) {
+// validateImagePullSpec rejects image pull secret values that are not a dockerconfigjson document.
+func validateImagePullSpec(id *secretpb.SecretIdentifier, spec *secretpb.SecretSpec) error {
 	value, err := specValueBytes(spec)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !json.Valid(value) {
-		return nil, fmt.Errorf("image pull secret %q must be a dockerconfigjson document", id.GetName())
+		return fmt.Errorf("image pull secret %q must be a dockerconfigjson document", id.GetName())
 	}
+	return nil
+}
+
+// buildImagePullK8sSecret builds the kubernetes.io/dockerconfigjson Secret the pod webhook mirrors
+// into task namespaces and adds to pod.spec.imagePullSecrets.
+func buildImagePullK8sSecret(namespace string, id *secretpb.SecretIdentifier, value []byte) *corev1.Secret {
 	components := imagePullSecretComponents(id)
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -322,7 +335,48 @@ func buildImagePullK8sSecret(namespace string, id *secretpb.SecretIdentifier, sp
 		},
 		Type: corev1.SecretTypeDockerConfigJson,
 		Data: map[string][]byte{corev1.DockerConfigJsonKey: value},
-	}, nil
+	}
+}
+
+func managedSecretValue(k8sSecret *corev1.Secret, encodedName string) ([]byte, bool) {
+	if value, ok := k8sSecret.Data[encodedName]; ok {
+		return value, true
+	}
+	if value, ok := k8sSecret.StringData[encodedName]; ok {
+		return []byte(value), true
+	}
+	return nil, false
+}
+
+// syncImagePullSecret makes the companion image pull Secret match the managed Secret's current value.
+// It copies from the managed Secret, not from the request, and re-checks the managed Secret after
+// writing: if a concurrent rotation changed it meanwhile, the copy is redone, so the companion
+// always ends on the value that won the managed write.
+func (s *SecretService) syncImagePullSecret(ctx context.Context, id *secretpb.SecretIdentifier, managedKey client.ObjectKey, encodedName string) error {
+	return retry.OnError(retry.DefaultRetry, func(err error) bool {
+		return k8sErrors.IsConflict(err) || k8sErrors.IsAlreadyExists(err)
+	}, func() error {
+		managed := &corev1.Secret{}
+		if err := s.k8sClient.Get(ctx, managedKey, managed); err != nil {
+			return err
+		}
+		value, ok := managedSecretValue(managed, encodedName)
+		if !ok {
+			return fmt.Errorf("secret %v has no value for key %v", managedKey.Name, encodedName)
+		}
+		if err := s.upsertImagePullSecret(ctx, buildImagePullK8sSecret(managedKey.Namespace, id, value)); err != nil {
+			return err
+		}
+		latest := &corev1.Secret{}
+		if err := s.k8sClient.Get(ctx, managedKey, latest); err != nil {
+			return err
+		}
+		if latest.GetResourceVersion() != managed.GetResourceVersion() {
+			return k8sErrors.NewConflict(corev1.Resource("secrets"), managedKey.Name,
+				fmt.Errorf("secret changed while its image pull secret was being written"))
+		}
+		return nil
+	})
 }
 
 // upsertImagePullSecret creates desired, or overwrites a Secret left behind under the same name.
@@ -395,9 +449,9 @@ func (s *SecretService) UpdateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	var imagePullSecret *corev1.Secret
-	if isImagePullK8sSecret(existing) {
-		if imagePullSecret, err = buildImagePullK8sSecret(secretNamespace(), req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
+	isImagePull := isImagePullK8sSecret(existing)
+	if isImagePull {
+		if err := validateImagePullSpec(req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, err)
 		}
 	}
@@ -421,9 +475,12 @@ func (s *SecretService) UpdateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
-	if imagePullSecret != nil {
-		if err := s.upsertImagePullSecret(ctx, imagePullSecret); err != nil {
-			logger.Errorf(ctx, "failed to write image pull secret %v: %v", imagePullSecret.GetName(), err)
+	if isImagePull {
+		if err := s.syncImagePullSecret(ctx, req.Msg.GetId(), client.ObjectKeyFromObject(existing), encodedName); err != nil {
+			logger.Errorf(ctx, "failed to write image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
+			// The new value is already committed to the managed Secret, so drop cached copies of the
+			// old one; a retried UpdateSecret brings the image pull Secret back in line.
+			s.invalidateWebhookSecretCache(ctx, req.Msg.GetId())
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
@@ -495,9 +552,11 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 
 	if err := s.k8sClient.Delete(ctx, k8sSecret); err != nil {
 		if k8sErrors.IsNotFound(err) {
-			// Still drop a companion image pull Secret left behind by an earlier partial delete.
+			// Still drop a companion image pull Secret left behind by an earlier partial delete, and
+			// report a failure so the caller retries instead of leaving pods able to pull with it.
 			if err := s.deleteImagePullSecret(ctx, req.Msg.GetId()); err != nil {
-				logger.Warnf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
+				logger.Errorf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
+				return nil, connect.NewError(connect.CodeInternal, err)
 			}
 			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("secret %v not found", req.Msg.GetId().GetName()))
 		}

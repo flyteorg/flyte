@@ -18,10 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sRuntime "k8s.io/apimachinery/pkg/runtime"
 	k8sFake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/flyteorg/flyte/v2/executor/pkg/webhook"
 	flytesecret "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
@@ -581,4 +583,179 @@ func TestSecretService_InvalidatesWithAlreadyCancelledContext(t *testing.T) {
 	default:
 		t.Fatal("invalidation was not sent: a cancelled caller context suppressed it")
 	}
+}
+
+func newInterceptedTestClient(t *testing.T, funcs interceptor.Funcs) client.Client {
+	t.Helper()
+	scheme := k8sRuntime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	return fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(funcs).Build()
+}
+
+func imagePullCompanionKey(id *secretpb.SecretIdentifier) client.ObjectKey {
+	return client.ObjectKey{
+		Name:      flytesecret.ToImagePullK8sName(imagePullSecretComponents(id)),
+		Namespace: secretNamespace(),
+	}
+}
+
+func imagePullCreateRequest(id *secretpb.SecretIdentifier, value []byte) *connect.Request[secretpb.CreateSecretRequest] {
+	return connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id: id,
+		SecretSpec: &secretpb.SecretSpec{
+			Type:  secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET,
+			Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: value},
+		},
+	})
+}
+
+// Two rotations racing: the second one lands entirely between the first one reading the value it
+// copies and writing the image pull Secret. The image pull Secret must still end on the value the
+// managed Secret holds, otherwise pods pull with credentials the user already replaced.
+func TestSecretService_ConcurrentImagePullRotationsConverge(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	first := []byte(`{"auths":{"ghcr.io":{"auth":"Zmlyc3Q="}}}`)
+	second := []byte(`{"auths":{"ghcr.io":{"auth":"c2Vjb25k"}}}`)
+
+	var s *SecretService
+	var armed, fired bool
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if armed && !fired && key == companion {
+				fired = true
+				_, err := s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+					Id:         id,
+					SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: second}},
+				}))
+				require.NoError(t, err)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+	s = NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+
+	armed = true
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: first}},
+	}))
+	require.NoError(t, err)
+	require.True(t, fired)
+
+	encodedName, k8sSecretName, err := getK8sSecretName(ctx, id)
+	require.NoError(t, err)
+	managed := &corev1.Secret{}
+	require.NoError(t, k.Get(ctx, client.ObjectKey{Name: k8sSecretName, Namespace: secretNamespace()}, managed))
+	ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, managed.Data[encodedName], ref.Data[corev1.DockerConfigJsonKey],
+		"the image pull secret must hold the managed secret's final value")
+}
+
+// The image pull Secret write can fail because the caller hung up; the rollback must still run,
+// otherwise the managed Secret is left half-created and every retry hits AlreadyExists.
+func TestSecretService_CreateRollbackSurvivesCancelledContext(t *testing.T) {
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if client.ObjectKeyFromObject(obj) == companion {
+				cancel()
+				return ctx.Err()
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	s := NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+
+	_, err = s.GetSecret(context.Background(), connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "the half-created secret must be rolled back")
+}
+
+// A failed image pull Secret write after the managed Secret was updated still has to invalidate:
+// the new value is committed, so the webhook must stop serving the old one from cache.
+func TestSecretService_UpdateImagePullFailureInvalidatesCache(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+
+	var got []webhook.InvalidateRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var req webhook.InvalidateRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		got = append(got, req)
+	}))
+	defer srv.Close()
+
+	var failCompanion bool
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if failCompanion && client.ObjectKeyFromObject(obj) == companion {
+				return fmt.Errorf("api server unavailable")
+			}
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+	s := NewSecretService(k, srv.URL)
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+	got = nil
+
+	failCompanion = true
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: []byte(`{"auths":{"a":{}}}`)}},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	assert.Equal(t, []webhook.InvalidateRequest{{Org: defaultOrganization, Name: "registry"}}, got)
+}
+
+// Deleting a secret whose managed Secret is already gone must not report success-like NotFound when
+// the leftover image pull Secret could not be removed: pods could still pull with it.
+func TestSecretService_DeleteNotFoundReportsImagePullDeleteFailure(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+
+	var failCompanion bool
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if failCompanion && client.ObjectKeyFromObject(obj) == companion {
+				return fmt.Errorf("api server unavailable")
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	s := NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+	_, k8sSecretName, err := getK8sSecretName(ctx, id)
+	require.NoError(t, err)
+	require.NoError(t, k.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: k8sSecretName, Namespace: secretNamespace()}}))
+
+	failCompanion = true
+	_, err = s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 }
