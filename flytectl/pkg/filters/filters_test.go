@@ -22,6 +22,18 @@ func TestTransformFilter(t *testing.T) {
 			Output: "value_in(execution.phase,FAILED;SUCCEEDED)+eq(execution.name,y8n2wtuspj)+gt(execution.duration,200)",
 		},
 		{
+			Input:  "project.name=Report contains charts,project.id=demo",
+			Output: "eq(project.name,Report contains charts)+eq(project.id,demo)",
+		},
+		{
+			Input:  "project.name!=Work in (progress)",
+			Output: "ne(project.name,Work in (progress))",
+		},
+		{
+			Input:  "project.name in (Report contains charts;Summary)",
+			Output: "value_in(project.name,Report contains charts;Summary)",
+		},
+		{
 			Input:  `k=\\,,k2=v2`,
 			Output: "eq(k,\\)+eq(k2,v2)",
 		},
@@ -37,6 +49,10 @@ func TestTransformFilter(t *testing.T) {
 
 func TestTransformFilterError(t *testing.T) {
 	tests := []TestCase{
+		{
+			Input:  "project.name in Report contains charts",
+			Output: "",
+		},
 		{
 			Input:  `\=\,\`,
 			Output: "",
