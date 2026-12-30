@@ -177,7 +177,14 @@ func (s *taskService) ListTasks(ctx context.Context, c *connect.Request[task.Lis
 					listInput.Filter = listInput.Filter.And(deployedByFilter)
 				}
 			case *task.ListTasksRequest_KnownFilter_IsEntrypoint:
-				listInput = listInput.WithFilter(impl.NewEqualFilter("is_entrypoint", filterType.IsEntrypoint))
+				// Filter on the latest version only: a task whose newest version is no longer an
+				// entrypoint must not match through an older one.
+				entrypointFilter := impl.NewEqualFilter("is_entrypoint", filterType.IsEntrypoint)
+				if listInput.LatestVersionFilter == nil {
+					listInput.LatestVersionFilter = entrypointFilter
+				} else {
+					listInput.LatestVersionFilter = listInput.LatestVersionFilter.And(entrypointFilter)
+				}
 			}
 		}
 	}

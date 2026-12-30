@@ -19,6 +19,13 @@ type tasksRepo struct {
 	db *sqlx.DB
 }
 
+// taskSelectColumns lists the models.Task columns explicitly so task reads keep scanning
+// when a later migration adds a column this version does not know about.
+const taskSelectColumns = `project, domain, name, version, environment, function_name,
+	created_at, updated_at, deployed_by, trigger_name, total_triggers, active_triggers,
+	trigger_automation_spec, trigger_types, task_spec, env_description, short_description,
+	is_entrypoint`
+
 func NewTaskRepo(db *sqlx.DB) interfaces.TaskRepo {
 	return &tasksRepo{
 		db: db,
@@ -120,7 +127,7 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 func (r *tasksRepo) GetTask(ctx context.Context, key models.TaskKey) (*models.Task, error) {
 	var task models.Task
 	err := sqlx.GetContext(ctx, r.db, &task,
-		"SELECT * FROM tasks WHERE project = $1 AND domain = $2 AND name = $3 AND version = $4",
+		"SELECT "+taskSelectColumns+" FROM tasks WHERE project = $1 AND domain = $2 AND name = $3 AND version = $4",
 		key.Project, key.Domain, key.Name, key.Version)
 
 	if err != nil {
@@ -198,6 +205,19 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 		filteredWhere = "WHERE " + strings.Join(filteredWhereClauses, " AND ")
 	}
 
+	// latest_tasks WHERE: rn = 1 plus the filters that must see only the latest version.
+	latestWhere := "WHERE rn = 1"
+	if input.LatestVersionFilter != nil {
+		expr, err := input.LatestVersionFilter.QueryExpression("")
+		if err != nil {
+			return nil, fmt.Errorf("failed to build latest version filter: %w", err)
+		}
+		rewritten, rewrittenArgs := rewritePlaceholders(expr.Query, expr.Args, argIdx)
+		latestWhere += " AND " + rewritten
+		allArgs = append(allArgs, rewrittenArgs...)
+		argIdx += len(rewrittenArgs)
+	}
+
 	// unfiltered_tasks WHERE: scope only (for the total count).
 	unfilteredWhere := ""
 	if input.ScopeByFilter != nil {
@@ -224,26 +244,29 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 	allArgs = append(allArgs, input.Limit, input.Offset)
 
 	// CTE: rank all rows within each (project, domain, name) by created_at DESC,
-	// then select only rn=1 (latest version per task name).
+	// then select only rn=1 (latest version per task name). LatestVersionFilter applies
+	// to those rows, before counting and paginating.
 	cte := fmt.Sprintf(`
 WITH filtered_tasks AS (
-	SELECT *, ROW_NUMBER() OVER (PARTITION BY project, domain, name ORDER BY created_at DESC) AS rn
-	FROM tasks %s
+	SELECT %[1]s, ROW_NUMBER() OVER (PARTITION BY project, domain, name ORDER BY created_at DESC) AS rn
+	FROM tasks %[2]s
+),
+latest_tasks AS (
+	SELECT * FROM filtered_tasks %[3]s
 ),
 unfiltered_tasks AS (
-	SELECT *, ROW_NUMBER() OVER (PARTITION BY project, domain, name ORDER BY created_at DESC) AS rn
-	FROM tasks %s
+	SELECT %[1]s, ROW_NUMBER() OVER (PARTITION BY project, domain, name ORDER BY created_at DESC) AS rn
+	FROM tasks %[4]s
 ),
 total_counts AS (
 	SELECT
-		(SELECT COUNT(*) FROM filtered_tasks   WHERE rn = 1) AS filtered_total,
+		(SELECT COUNT(*) FROM latest_tasks) AS filtered_total,
 		(SELECT COUNT(*) FROM unfiltered_tasks WHERE rn = 1) AS total
 )
-SELECT filtered_tasks.*, total_counts.filtered_total, total_counts.total
-FROM filtered_tasks, total_counts
-WHERE filtered_tasks.rn = 1
-ORDER BY %s
-LIMIT $%d OFFSET $%d`, filteredWhere, unfilteredWhere, orderBy, argIdx, argIdx+1)
+SELECT latest_tasks.*, total_counts.filtered_total, total_counts.total
+FROM latest_tasks, total_counts
+ORDER BY %[5]s
+LIMIT $%[6]d OFFSET $%[7]d`, taskSelectColumns, filteredWhere, latestWhere, unfilteredWhere, orderBy, argIdx, argIdx+1)
 
 	type taskWithCounts struct {
 		models.Task

@@ -17,6 +17,7 @@ import (
 	projectMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/project/projectconnect/mocks"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
+	runsmigrations "github.com/flyteorg/flyte/v2/runs/migrations"
 	"github.com/flyteorg/flyte/v2/runs/repository/impl"
 	mocks "github.com/flyteorg/flyte/v2/runs/repository/mocks"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
@@ -263,19 +264,37 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 	mockProjectClient.EXPECT().GetProject(ctx, mock.Anything).Return(connect.NewResponse(&project.GetProjectResponse{}), nil)
 	service := NewTaskService(mockRepo, mockProjectClient)
 
-	deploy := func(name string, isEntrypoint bool) {
+	deploy := func(name, version string, isEntrypoint bool) {
 		_, err := service.DeployTask(ctx, connect.NewRequest(&task.DeployTaskRequest{
-			TaskId: &task.TaskIdentifier{Project: "p", Domain: "d", Name: name, Version: "v1"},
+			TaskId: &task.TaskIdentifier{Project: "p", Domain: "d", Name: name, Version: version},
 			Spec: &task.TaskSpec{TaskTemplate: &core.TaskTemplate{
 				Metadata: &core.TaskMetadata{IsEntrypoint: isEntrypoint},
 			}},
 		}))
 		require.NoError(t, err)
 	}
-	deploy("env.driver", true)
-	deploy("env.helper", false)
+	deploy("env.driver", "v1", true)
+	deploy("env.helper", "v1", false)
+	// env.flip was an entrypoint at v1 but its latest version, v2, is not.
+	deploy("env.flip", "v1", true)
+	deploy("env.flip", "v2", false)
+	_, err := testDB.Exec("UPDATE tasks SET created_at = created_at - INTERVAL '1 hour' WHERE name = 'env.flip' AND version = 'v1'")
+	require.NoError(t, err)
 
-	list := func(isEntrypoint bool) []string {
+	// Versions written before the column existed hold NULL until RunMigrations backfills them
+	// from task_spec; an undecodable spec is backfilled as not an entrypoint.
+	legacySpec, err := proto.Marshal(&task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+		Metadata: &core.TaskMetadata{IsEntrypoint: true},
+	}})
+	require.NoError(t, err)
+	for name, spec := range map[string][]byte{"env.legacy_driver": legacySpec, "env.legacy_broken": []byte("not a proto")} {
+		_, err = testDB.Exec(`INSERT INTO tasks (project, domain, name, version, task_spec, is_entrypoint)
+			VALUES ('p', 'd', $1, 'v1', $2, NULL)`, name, spec)
+		require.NoError(t, err)
+	}
+	require.NoError(t, runsmigrations.RunMigrations(ctx, testDB))
+
+	list := func(isEntrypoint bool) ([]string, uint32) {
 		resp, err := service.ListTasks(ctx, connect.NewRequest(&task.ListTasksRequest{
 			ScopeBy: &task.ListTasksRequest_ProjectId{ProjectId: &common.ProjectIdentifier{Name: "p", Domain: "d"}},
 			Request: &common.ListRequest{Limit: 10},
@@ -288,10 +307,14 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 		for _, tk := range resp.Msg.GetTasks() {
 			names = append(names, tk.GetTaskId().GetName())
 		}
-		return names
+		return names, resp.Msg.GetMetadata().GetFilteredTotal()
 	}
-	assert.Equal(t, []string{"env.driver"}, list(true))
-	assert.Equal(t, []string{"env.helper"}, list(false))
+	names, filteredTotal := list(true)
+	assert.ElementsMatch(t, []string{"env.driver", "env.legacy_driver"}, names)
+	assert.Equal(t, uint32(2), filteredTotal)
+	names, filteredTotal = list(false)
+	assert.ElementsMatch(t, []string{"env.helper", "env.flip", "env.legacy_broken"}, names)
+	assert.Equal(t, uint32(3), filteredTotal)
 }
 
 func TestListVersions(t *testing.T) {
