@@ -162,44 +162,34 @@ func GetLogs(pluginContext k8s.PluginContext, taskType string, objectMeta meta_v
 		return taskLogs, nil
 	}
 
-	// get all parameter servers logs
+	// The training operator names TFJob pods <job>-<lowercased replica type>-<index>.
+	replicaPodNames := make([]string, 0, psReplicasCount+2)
 	for psReplicaIndex := int32(0); psReplicaIndex < psReplicasCount; psReplicaIndex++ {
-		psReplicaLog, err := logPlugin.GetTaskLogs(tasklog.Input{
-			PodName:         name + fmt.Sprintf("-psReplica-%d", psReplicaIndex),
-			Namespace:       namespace,
-			TaskExecutionID: taskExecID,
-			TaskTemplate:    taskTemplate,
-		})
-		if err != nil {
-			return nil, err
-		}
-		taskLogs = append(taskLogs, psReplicaLog.TaskLogs...)
+		replicaPodNames = append(replicaPodNames, name+fmt.Sprintf("-ps-%d", psReplicaIndex))
 	}
-	// get chief worker log, and the max number of chief worker is 1
+	// the max number of chief workers and evaluators is 1
 	if chiefReplicasCount != 0 {
-		chiefReplicaLog, err := logPlugin.GetTaskLogs(tasklog.Input{
-			PodName:         name + fmt.Sprintf("-chiefReplica-%d", 0),
-			Namespace:       namespace,
-			TaskExecutionID: taskExecID,
-			TaskTemplate:    taskTemplate,
-		})
-		if err != nil {
-			return nil, err
-		}
-		taskLogs = append(taskLogs, chiefReplicaLog.TaskLogs...)
+		replicaPodNames = append(replicaPodNames, name+"-chief-0")
 	}
-	// get evaluator log, and the max number of evaluator is 1
 	if evaluatorReplicasCount != 0 {
-		evaluatorReplicasCount, err := logPlugin.GetTaskLogs(tasklog.Input{
-			PodName:         name + fmt.Sprintf("-evaluatorReplica-%d", 0),
-			Namespace:       namespace,
-			TaskExecutionID: taskExecID,
-			TaskTemplate:    taskTemplate,
+		replicaPodNames = append(replicaPodNames, name+"-evaluator-0")
+	}
+	for _, podName := range replicaPodNames {
+		replicaLog, err := logPlugin.GetTaskLogs(tasklog.Input{
+			PodName:              podName,
+			Namespace:            namespace,
+			PodRFC3339StartTime:  RFC3999StartTime,
+			PodRFC3339FinishTime: RFC3999FinishTime,
+			PodUnixStartTime:     startTime,
+			PodUnixFinishTime:    finishTime,
+			TaskExecutionID:      taskExecID,
+			TaskTemplate:         taskTemplate,
+			ContainerName:        primaryContainerName,
 		})
 		if err != nil {
 			return nil, err
 		}
-		taskLogs = append(taskLogs, evaluatorReplicasCount.TaskLogs...)
+		taskLogs = append(taskLogs, replicaLog.TaskLogs...)
 	}
 
 	return taskLogs, nil
