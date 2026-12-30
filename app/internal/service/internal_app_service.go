@@ -252,7 +252,7 @@ func (s *InternalAppService) Watch(
 // changed: clients send a stored spec back to restart an app, and a filled value in it
 // would look like the user's own and hide later settings changes. A failed lookup fails
 // the request, matching CreateRun, so an app never deploys without the settings an admin
-// configured.
+// configured. A spec that breaks a policy in those settings is rejected.
 func (s *InternalAppService) resolveSpec(ctx context.Context, app *flyteapp.App) (*flyteapp.Spec, error) {
 	if app.GetSpec() == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("app spec is required"))
@@ -265,8 +265,12 @@ func (s *InternalAppService) resolveSpec(ctx context.Context, app *flyteapp.App)
 		logger.Errorf(ctx, "Failed to resolve settings for app %s: %v", id.GetName(), err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to resolve settings: %w", err))
 	}
+	resolved := resp.Msg.GetSettingsRecord().GetSettings()
+	if err := checkAppPolicy(app.GetSpec(), resolved); err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	spec := proto.Clone(app.GetSpec()).(*flyteapp.Spec)
-	applyAppSettings(spec, resp.Msg.GetSettingsRecord().GetSettings())
+	applyAppSettings(spec, resolved)
 	return spec, nil
 }
 

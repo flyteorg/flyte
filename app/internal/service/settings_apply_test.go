@@ -100,3 +100,47 @@ func TestApplyAppSettings_KeepsOtherSecurityFields(t *testing.T) {
 	require.Len(t, spec.GetSecurityContext().GetSecrets(), 1)
 	assert.Equal(t, "token", spec.GetSecurityContext().GetSecrets()[0].GetKey())
 }
+
+func disallowAnonymousSettings(state settings.SettingState, value bool) *settings.Settings {
+	return &settings.Settings{App: &settings.AppSettings{
+		DisallowAnonymous: &settings.BoolSetting{
+			State: state, BoolValue: value, ScopeLevel: settings.ScopeLevel_SCOPE_LEVEL_DOMAIN,
+		},
+	}}
+}
+
+func TestCheckAppPolicy_DisallowAnonymous(t *testing.T) {
+	anonymous := &flyteapp.Spec{SecurityContext: &flyteapp.SecurityContext{AllowAnonymous: true}}
+	disallowed := disallowAnonymousSettings(settings.SettingState_SETTING_STATE_VALUE, true)
+
+	tests := []struct {
+		name     string
+		spec     *flyteapp.Spec
+		resolved *settings.Settings
+		wantErr  bool
+	}{
+		{name: "anonymous app is rejected", spec: anonymous, resolved: disallowed, wantErr: true},
+		{name: "authenticated app is allowed", spec: &flyteapp.Spec{}, resolved: disallowed},
+		{
+			name:     "false allows anonymous apps",
+			spec:     anonymous,
+			resolved: disallowAnonymousSettings(settings.SettingState_SETTING_STATE_VALUE, false),
+		},
+		{
+			name:     "a value that is not set is ignored",
+			spec:     anonymous,
+			resolved: disallowAnonymousSettings(settings.SettingState_SETTING_STATE_UNSET, true),
+		},
+		{name: "no settings", spec: anonymous},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkAppPolicy(tt.spec, tt.resolved)
+			if !tt.wantErr {
+				assert.NoError(t, err)
+				return
+			}
+			assert.ErrorContains(t, err, "app.disallow_anonymous setting (domain scope)")
+		})
+	}
+}
