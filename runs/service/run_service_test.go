@@ -1010,6 +1010,51 @@ func TestListActions_FunctionName(t *testing.T) {
 	assert.Equal(t, "my_func", got.Msg.Actions[0].GetMetadata().GetFunctionName())
 }
 
+// TestBuildTaskGroups_EnvironmentAndShortName verifies each task group carries the
+// environment and short name of its newest run.
+func TestBuildTaskGroups_EnvironmentAndShortName(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	spec, err := proto.Marshal(&workflow.ActionSpec{
+		Spec: &workflow.ActionSpec_Task{Task: &workflow.TaskAction{
+			Id: &task.TaskIdentifier{Project: "p", Domain: "d", Name: "my_env.my_task", Version: "v1"},
+		}},
+	})
+	require.NoError(t, err)
+
+	now := time.Now()
+	actionRepo.On("ListRootActions", mock.Anything, "p", "d", mock.Anything, mock.Anything, 1000).Return([]*models.Action{
+		{
+			Project: "p", Domain: "d", RunName: "run-2", Name: "a0",
+			ActionSpec:      spec,
+			Phase:           int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED),
+			EnvironmentName: sql.NullString{String: "my_env", Valid: true},
+			TaskShortName:   sql.NullString{String: "my_task", Valid: true},
+			CreatedAt:       now,
+		},
+		{
+			Project: "p", Domain: "d", RunName: "run-1", Name: "a0",
+			ActionSpec:      spec,
+			Phase:           int32(common.ActionPhase_ACTION_PHASE_FAILED),
+			EnvironmentName: sql.NullString{String: "old_env", Valid: true},
+			TaskShortName:   sql.NullString{String: "old_task", Valid: true},
+			CreatedAt:       now.Add(-time.Hour),
+		},
+	}, nil).Once()
+
+	groups, err := svc.buildTaskGroups(context.Background(), &workflow.WatchGroupsRequest{
+		ScopeBy:   &workflow.WatchGroupsRequest_ProjectId{ProjectId: &common.ProjectIdentifier{Name: "p", Domain: "d"}},
+		StartDate: timestamppb.New(now.Add(-24 * time.Hour)),
+	})
+	require.NoError(t, err)
+
+	require.Len(t, groups, 1)
+	assert.Equal(t, "my_env.my_task", groups[0].GetTaskName())
+	assert.Equal(t, int64(2), groups[0].GetTotalRuns())
+	assert.Equal(t, "my_env", groups[0].GetEnvironmentName())
+	assert.Equal(t, "my_task", groups[0].GetShortName())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in

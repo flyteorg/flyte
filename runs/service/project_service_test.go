@@ -174,6 +174,44 @@ func TestListProjects_ValueInState(t *testing.T) {
 	assert.Len(t, resp.Msg.GetProjects().GetProjects(), 2)
 }
 
+func TestListProjects_DefaultOrderIsStableAcrossPages(t *testing.T) {
+	ctx := context.Background()
+	svc := setupProjectService(t)
+
+	for _, id := range []string{"c", "a", "b"} {
+		_, err := svc.CreateProject(ctx, connect.NewRequest(&project.CreateProjectRequest{
+			Project: &project.Project{Id: id, Name: id, State: project.ProjectState_PROJECT_STATE_ACTIVE},
+		}))
+		require.NoError(t, err)
+	}
+
+	ids := func(resp *connect.Response[project.ListProjectsResponse]) []string {
+		var out []string
+		for _, p := range resp.Msg.GetProjects().GetProjects() {
+			out = append(out, p.GetId())
+		}
+		return out
+	}
+
+	page1, err := svc.ListProjects(ctx, connect.NewRequest(&project.ListProjectsRequest{Limit: 2}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, ids(page1))
+	require.NotEmpty(t, page1.Msg.GetProjects().GetToken())
+
+	// Updating a row between page fetches must not reshuffle the listing.
+	_, err = svc.UpdateProject(ctx, connect.NewRequest(&project.UpdateProjectRequest{
+		Project: &project.Project{Id: "a", Name: "a", Description: "updated", State: project.ProjectState_PROJECT_STATE_ACTIVE},
+	}))
+	require.NoError(t, err)
+
+	page2, err := svc.ListProjects(ctx, connect.NewRequest(&project.ListProjectsRequest{
+		Limit: 2,
+		Token: page1.Msg.GetProjects().GetToken(),
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c"}, ids(page2))
+}
+
 func TestListProjects_ZeroLimitDoesNotApplyLimit(t *testing.T) {
 	ctx := context.Background()
 	svc := setupProjectService(t)

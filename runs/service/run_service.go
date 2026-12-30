@@ -2372,6 +2372,13 @@ func (s *RunService) buildTaskGroups(ctx context.Context, req *workflow.WatchGro
 			}
 			groups[taskName] = g
 		}
+		// Root actions arrive newest first, so the first non-empty value is the latest.
+		if g.envName == "" {
+			g.envName = action.EnvironmentName.String
+		}
+		if g.shortName == "" {
+			g.shortName = action.TaskShortName.String
+		}
 		g.count++
 		if action.CreatedAt.After(g.latestTime) {
 			g.latestTime = action.CreatedAt
