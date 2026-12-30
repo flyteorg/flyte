@@ -71,6 +71,29 @@ const (
 // ErrInvalidAppSpec marks deploy failures caused by an invalid app spec supplied by the caller.
 var ErrInvalidAppSpec = errors.New("invalid app spec")
 
+// ErrAppNameConflict marks deploy failures where the KService name derived for the app
+// already belongs to a different app. KServiceName is not injective, so distinct
+// identities such as svc/team/prod-x and svc/team-prod/x share a name.
+var ErrAppNameConflict = errors.New("KService name is used by another app")
+
+// ownerMismatch reports whether ksvc was created for an app other than appID. The
+// identity labels hold the raw project, domain and name, so unlike the KService name
+// they tell colliding apps apart. A KService without any of them predates the labels
+// and has nothing to compare, so it is treated as owned.
+func ownerMismatch(ksvc *servingv1.Service, appID *flyteapp.Identifier) bool {
+	project, hasProject := ksvc.Labels[labelProject]
+	domain, hasDomain := ksvc.Labels[labelDomain]
+	name, hasName := ksvc.Labels[labelAppName]
+	if !hasProject && !hasDomain && !hasName {
+		return false
+	}
+	return project != appID.GetProject() || domain != appID.GetDomain() || name != appID.GetName()
+}
+
+func ownerLabels(ksvc *servingv1.Service) string {
+	return fmt.Sprintf("%s/%s/%s", ksvc.Labels[labelProject], ksvc.Labels[labelDomain], ksvc.Labels[labelAppName])
+}
+
 // AppK8sClientInterface defines the KService lifecycle operations for the App service.
 type AppK8sClientInterface interface {
 	// Deploy creates or updates the KService for the given app. The pods run
@@ -178,6 +201,10 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App, resolvedSp
 	if err != nil {
 		return fmt.Errorf("failed to get KService %s: %w", name, err)
 	}
+	if ownerMismatch(existing, appID) {
+		return fmt.Errorf("%w: KService %s/%s belongs to app %s, cannot deploy app %s/%s/%s; rename the app",
+			ErrAppNameConflict, ns, name, ownerLabels(existing), appID.GetProject(), appID.GetDomain(), appID.GetName())
+	}
 
 	// Always update when the existing KService is in stopped state,
 	// even if the spec SHA is unchanged. Stop() marks the KService with a label
@@ -224,6 +251,9 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App, resolvedSp
 func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) error {
 	ns := c.namespace
 	name := KServiceName(appID)
+	if owned, err := c.getOwnedKService(ctx, appID); err != nil || owned == nil {
+		return err
+	}
 	// Make the Service cluster-local so it is not published to the external gateway,
 	// and set initial/min scale to zero so it converges to 0 pods.
 	// initial-scale=0 requires allow-zero-initial-scale=true in config-autoscaler.
@@ -268,10 +298,12 @@ func (c *AppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) err
 func (c *AppK8sClient) Delete(ctx context.Context, appID *flyteapp.Identifier) error {
 	ns := c.namespace
 	name := KServiceName(appID)
-	ksvc := &servingv1.Service{}
-	ksvc.Name = name
-	ksvc.Namespace = ns
-	if err := c.k8sClient.Delete(ctx, ksvc); err != nil {
+	ksvc, err := c.getOwnedKService(ctx, appID)
+	if err != nil || ksvc == nil {
+		return err
+	}
+	// The UID precondition keeps a KService recreated for another app since the read above.
+	if err := c.k8sClient.Delete(ctx, ksvc, client.Preconditions{UID: &ksvc.UID}); err != nil {
 		if k8serrors.IsNotFound(err) {
 			return nil
 		}
@@ -279,6 +311,27 @@ func (c *AppK8sClient) Delete(ctx context.Context, appID *flyteapp.Identifier) e
 	}
 	logger.Infof(ctx, "Deleted KService %s/%s", ns, name)
 	return nil
+}
+
+// getOwnedKService returns the KService of appID, or nil when there is none. A KService
+// under the same name that belongs to another app counts as none, so Stop and Delete
+// never touch it.
+func (c *AppK8sClient) getOwnedKService(ctx context.Context, appID *flyteapp.Identifier) (*servingv1.Service, error) {
+	ns := c.namespace
+	name := KServiceName(appID)
+	ksvc := &servingv1.Service{}
+	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: ns}, ksvc); err != nil {
+		if k8serrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get KService %s: %w", name, err)
+	}
+	if ownerMismatch(ksvc, appID) {
+		logger.Warnf(ctx, "KService %s/%s belongs to app %s, not %s/%s/%s; leaving it alone",
+			ns, name, ownerLabels(ksvc), appID.GetProject(), appID.GetDomain(), appID.GetName())
+		return nil, nil
+	}
+	return ksvc, nil
 }
 
 // StartWatching starts the KService informer and begins dispatching events
@@ -445,6 +498,10 @@ func (c *AppK8sClient) GetApp(ctx context.Context, appID *flyteapp.Identifier) (
 			return nil, fmt.Errorf("KService %s not found: %w", name, err)
 		}
 		return nil, fmt.Errorf("failed to get KService %s: %w", name, err)
+	}
+	if ownerMismatch(ksvc, appID) {
+		return nil, fmt.Errorf("KService %s belongs to app %s: %w", name, ownerLabels(ksvc),
+			k8serrors.NewNotFound(servingv1.Resource("services"), name))
 	}
 	return c.kserviceToApp(ctx, ksvc)
 }
@@ -1031,6 +1088,8 @@ func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifi
 			return nil, fmt.Errorf("failed to get KService for app %s/%s/%s: %w",
 				appID.GetProject(), appID.GetDomain(), appID.GetName(), err)
 		}
+	} else if ownerMismatch(ksvc, appID) {
+		return []*flyteapp.Replica{}, nil
 	} else if rev := ksvc.Status.LatestReadyRevisionName; rev != "" {
 		labels[labelKnativeRevision] = rev
 	}

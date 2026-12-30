@@ -548,6 +548,107 @@ func TestDelete_NotFound(t *testing.T) {
 	require.NoError(t, c.Delete(context.Background(), id))
 }
 
+// collidingApps returns two apps whose identities differ but whose KService names
+// are both svc-team-prod-x.
+func collidingApps() (*flyteapp.App, *flyteapp.App) {
+	return testApp("team", "prod-x", "svc", "owner:v1"), testApp("team-prod", "x", "svc", "intruder:v1")
+}
+
+func TestDeploy_RefusesKServiceOfAnotherApp(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.Equal(t, KServiceName(a.Metadata.Id), KServiceName(b.Metadata.Id))
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	err := c.Deploy(ctx, b, b.Spec)
+	require.ErrorIs(t, err, ErrAppNameConflict)
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, "owner:v1", ksvc.Spec.Template.Spec.Containers[0].Image)
+	assert.Equal(t, "team/prod-x/svc", ksvc.Annotations[annotationAppID])
+
+	got, err := c.GetApp(ctx, a.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "prod-x", got.Metadata.Id.Domain)
+}
+
+func TestGetApp_KServiceOfAnotherAppIsNotFound(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	got, err := c.GetApp(ctx, b.Metadata.Id)
+	require.Error(t, err)
+	assert.True(t, k8serrors.IsNotFound(err))
+	assert.Nil(t, got)
+}
+
+func TestStopAndDelete_LeaveKServiceOfAnotherApp(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	require.NoError(t, c.Stop(ctx, b.Metadata.Id))
+	require.NoError(t, c.Delete(ctx, b.Metadata.Id))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc))
+	_, stopped := ksvc.Labels[labelAppStopped]
+	assert.False(t, stopped, "Stop of another app must not stop this one")
+
+	require.NoError(t, c.Delete(ctx, a.Metadata.Id))
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc)
+	assert.True(t, k8serrors.IsNotFound(err), "the owner can still delete its KService")
+}
+
+func TestGetReplicas_KServiceOfAnotherAppHasNone(t *testing.T) {
+	s := testScheme(t)
+	ksvc := &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "svc-team-prod-x",
+			Namespace: AppNamespace,
+			Labels:    map[string]string{labelProject: "team", labelDomain: "prod-x", labelAppName: "svc"},
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "svc-abc",
+			Namespace: AppNamespace,
+			Labels:    map[string]string{labelKnativeService: "svc-team-prod-x"},
+		},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(ksvc, pod).Build()
+	c := &AppK8sClient{k8sClient: fc, namespace: AppNamespace, cfg: &config.InternalAppConfig{}}
+
+	_, b := collidingApps()
+	replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+	require.NoError(t, err)
+	assert.Empty(t, replicas)
+}
+
+func TestDeploy_UpdatesKServiceWithoutIdentityLabels(t *testing.T) {
+	ksvc := &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "myapp-proj-dev",
+			Namespace:   AppNamespace,
+			Annotations: map[string]string{annotationAppID: "proj/dev/myapp"},
+		},
+	}
+	c := testClient(t, ksvc)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
+
+	got := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, got))
+	assert.Equal(t, "myapp", got.Labels[labelAppName])
+}
+
 func TestGetApp_NotFound(t *testing.T) {
 	c := testClient(t)
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "missing"}
