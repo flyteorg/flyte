@@ -126,6 +126,10 @@ func (q *ResourceCache) SyncResource(ctx context.Context, batch autorefreshcache
 		}
 
 		cacheItem.Resource = newResource
+		// Only failures in a row count towards MaxSystemFailures. Otherwise, a few unrelated errors spread over a
+		// long-running task would use up the limit.
+		cacheItem.SyncFailureCount = 0
+		cacheItem.ErrorMessage = ""
 
 		resp = append(resp, autorefreshcache.ItemSyncResponse{
 			ID:     resource.GetID(),
