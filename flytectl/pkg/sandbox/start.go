@@ -28,6 +28,7 @@ import (
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	corev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 const (
@@ -149,10 +150,34 @@ func MountVolume(file, destination string) (*mount.Mount, error) {
 	return nil, nil
 }
 
-func UpdateLocalKubeContext(k8sCtxMgr k8s.ContextOps, dockerCtx string, contextName string, kubeConfigPath string) error {
-	srcConfigAccess := &clientcmd.PathOptions{
-		GlobalFile:   kubeConfigPath,
-		LoadingRules: clientcmd.NewDefaultClientConfigLoadingRules(),
+// endpointOverride is a ConfigAccess that replaces the API server address of a cluster.
+type endpointOverride struct {
+	clientcmd.ConfigAccess
+	cluster  string
+	endpoint string
+}
+
+func (e endpointOverride) GetStartingConfig() (*clientcmdapi.Config, error) {
+	cfg, err := e.ConfigAccess.GetStartingConfig()
+	if err != nil {
+		return nil, err
+	}
+	if cluster, ok := cfg.Clusters[e.cluster]; ok {
+		cluster.Server = e.endpoint
+	}
+	return cfg, nil
+}
+
+// UpdateLocalKubeContext copies the sandbox context to the user's kubeconfig. The kubeconfig at kubeConfigPath is written
+// inside the container, so it has the container's API server port. k8sEndpoint is the address published on the host.
+func UpdateLocalKubeContext(k8sCtxMgr k8s.ContextOps, dockerCtx string, contextName string, kubeConfigPath string, k8sEndpoint string) error {
+	srcConfigAccess := endpointOverride{
+		ConfigAccess: &clientcmd.PathOptions{
+			GlobalFile:   kubeConfigPath,
+			LoadingRules: clientcmd.NewDefaultClientConfigLoadingRules(),
+		},
+		cluster:  dockerCtx,
+		endpoint: k8sEndpoint,
 	}
 	return k8sCtxMgr.CopyContext(srcConfigAccess, dockerCtx, contextName, flyteNamespace)
 }
@@ -337,7 +362,7 @@ func StartCluster(ctx context.Context, args []string, sandboxConfig *sandboxCmdC
 		// This will copy the kubeconfig from where k3s writes it () to the main file.
 		// This code is located after the waits above since it appears that k3s goes through at least a couple versions
 		// of the config keys/certs. If this copy is done too early, the copied credentials won't work.
-		if err = UpdateLocalKubeContext(k8sCtxMgr, sandboxDockerContext, sandboxContextName, docker.Kubeconfig); err != nil {
+		if err = UpdateLocalKubeContext(k8sCtxMgr, sandboxDockerContext, sandboxContextName, docker.Kubeconfig, k8sEndpoint); err != nil {
 			return err
 		}
 
@@ -388,7 +413,7 @@ func StartClusterForSandbox(ctx context.Context, args []string, sandboxConfig *s
 		if err != nil {
 			return err
 		}
-		if err = UpdateLocalKubeContext(k8sCtxMgr, sandboxDockerContext, sandboxContextName, docker.SandboxKubeconfig); err != nil {
+		if err = UpdateLocalKubeContext(k8sCtxMgr, sandboxDockerContext, sandboxContextName, docker.SandboxKubeconfig, sandboxK8sEndpoint); err != nil {
 			return err
 		}
 
