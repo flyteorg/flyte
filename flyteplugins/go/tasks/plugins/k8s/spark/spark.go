@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -165,18 +164,18 @@ func serviceAccountName(metadata pluginsCore.TaskExecutionMetadata) string {
 }
 
 func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionContext, podSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta,
-	customPodSpec *v1.PodSpec, customPodMeta *core.K8SObjectMetadata, container *v1.Container, sparkContainerName string) (*sparkOp.SparkPodSpec, error) {
+	customPodSpec *v1.PodSpec, customPod *core.K8SPod, container *v1.Container, sparkContainerName string) (*sparkOp.SparkPodSpec, error) {
 	annotations := utils.UnionMaps(
 		config.GetK8sPluginConfig().DefaultAnnotations,
 		objectMeta.GetAnnotations(),
 		utils.CopyMap(taskCtx.TaskExecutionMetadata().GetAnnotations()),
-		customPodMeta.GetAnnotations(),
+		customPod.GetMetadata().GetAnnotations(),
 	)
 	labels := utils.UnionMaps(
 		config.GetK8sPluginConfig().DefaultLabels,
 		objectMeta.GetLabels(),
 		utils.CopyMap(taskCtx.TaskExecutionMetadata().GetLabels()),
-		customPodMeta.GetLabels(),
+		customPod.GetMetadata().GetLabels(),
 		// Applied last: a custom pod label must not take the pod out of the executor's pod
 		// cache or overwrite the identity the pod is looked up and attributed by.
 		flytek8s.PreservedPodLabels(taskCtx.TaskExecutionMetadata()),
@@ -210,34 +209,33 @@ func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 
 	// The legacy fields above are always populated so the object stays valid on clusters whose
 	// CRD/operator predate pod-template support (unknown fields are pruned by the API server
-	// there). Where the CRD accepts it, additionally pass a pod spec through as the pod template;
-	// the operator treats explicit fields as overrides of the template. The user's driver/executor
-	// pod spec is passed through verbatim so the operator can patch it onto the container it
-	// generates (`spark-kubernetes-driver`/`spark-kubernetes-executor`); Flyte's own container
-	// names never match those, so merging it here would drop it on the floor.
+	// there). Where the CRD accepts it, additionally pass the full pod spec through as the pod
+	// template, with the user's driver/executor pod spec overlaid on it; the operator treats
+	// explicit fields as overrides of the template.
 	if GetSparkConfig().EnablePodTemplate && podTemplateSupported(ctx) {
 		templatePodSpec := podSpec.DeepCopy()
-		if customPodSpec != nil {
-			templatePodSpec = customPodSpec.DeepCopy()
-			// Preserve Flyte defaults when the user doesn't specify them in the custom pod spec.
-			if templatePodSpec.EnableServiceLinks == nil {
-				templatePodSpec.EnableServiceLinks = podSpec.EnableServiceLinks
+		for i := range templatePodSpec.Containers {
+			if templatePodSpec.Containers[i].Name != container.Name {
+				continue
 			}
-			if err := applyPodSpecMutators(templatePodSpec, sparkContainerName, sparkEnv); err != nil {
+			// The operator's mutating webhook patches the container it finds by name --
+			// spark-kubernetes-driver, or executor/spark-kubernetes-executor.
+			templatePodSpec.Containers[i].Name = sparkContainerName
+			// SparkApplication already set the command and args, so we don't need to set it in the primary pod again.
+			templatePodSpec.Containers[i].Command = nil
+			templatePodSpec.Containers[i].Args = nil
+			break
+		}
+		if customPodSpec != nil {
+			var err error
+			templatePodSpec, err = overlayCustomPodSpec(templatePodSpec, customPodSpec, customPod.GetPrimaryContainerName(), sparkContainerName)
+			if err != nil {
 				return nil, err
 			}
-		} else {
-			for i := range templatePodSpec.Containers {
-				if templatePodSpec.Containers[i].Name != container.Name {
-					continue
-				}
-				// The operator's mutating webhook patches the container it finds by name --
-				// spark-kubernetes-driver, or executor/spark-kubernetes-executor.
-				templatePodSpec.Containers[i].Name = sparkContainerName
-				// SparkApplication already set the command and args, so we don't need to set it in the primary pod again.
-				templatePodSpec.Containers[i].Command = nil
-				templatePodSpec.Containers[i].Args = nil
-				break
+			flytek8s.ApplyPlatformSchedulingConstraints(taskCtx.TaskExecutionMetadata().IsInterruptible(), templatePodSpec)
+			// They ran on Flyte's pod spec, but have not seen what the custom one adds or overrides.
+			if err := flytek8s.ApplyPodSpecMutators(templatePodSpec, sparkContainerName); err != nil {
+				return nil, err
 			}
 		}
 
@@ -246,6 +244,71 @@ func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 		spec.ServiceAccount = &sa
 	}
 	return &spec, nil
+}
+
+// overlayCustomPodSpec merges the user's driver/executor pod spec onto basePodSpec, whose task
+// container is already named sparkContainerName. The custom container that is merged onto the task
+// container is the one named sparkContainerName, or else primaryContainerName: the task container's
+// original name is generated, so users can't match it. Custom containers and init containers that
+// match nothing in basePodSpec are appended, where MergeOverlayPodSpecOntoBase drops them.
+func overlayCustomPodSpec(basePodSpec, customPodSpec *v1.PodSpec, primaryContainerName, sparkContainerName string) (*v1.PodSpec, error) {
+	overlay := customPodSpec.DeepCopy()
+	sparkContainer := findContainer(overlay.Containers, sparkContainerName)
+	if sparkContainer == nil {
+		if sparkContainer = findContainer(overlay.Containers, primaryContainerName); sparkContainer != nil {
+			sparkContainer.Name = sparkContainerName
+		}
+	}
+
+	merged, err := flytek8s.MergeOverlayPodSpecOntoBase(basePodSpec, overlay)
+	if err != nil {
+		return nil, err
+	}
+	if sparkContainer != nil {
+		if mergedContainer := findContainer(merged.Containers, sparkContainerName); mergedContainer != nil {
+			reconcileResources(&mergedContainer.Resources, sparkContainer.Resources)
+		}
+	}
+	merged.Containers = appendUnmatchedContainers(merged.Containers, overlay.Containers)
+	merged.InitContainers = appendUnmatchedContainers(merged.InitContainers, overlay.InitContainers)
+	return merged, nil
+}
+
+// reconcileResources keeps merged valid when custom sets only the request or only the limit of a
+// resource and the inherited counterpart conflicts with it: Kubernetes rejects a request above its
+// limit. The value the user set wins.
+func reconcileResources(merged *v1.ResourceRequirements, custom v1.ResourceRequirements) {
+	for name, request := range merged.Requests {
+		limit, ok := merged.Limits[name]
+		if !ok || request.Cmp(limit) <= 0 {
+			continue
+		}
+		_, customRequest := custom.Requests[name]
+		_, customLimit := custom.Limits[name]
+		if customRequest && !customLimit {
+			merged.Limits[name] = request
+		} else if customLimit && !customRequest {
+			merged.Requests[name] = limit
+		}
+	}
+}
+
+func findContainer(containers []v1.Container, name string) *v1.Container {
+	for i := range containers {
+		if containers[i].Name == name {
+			return &containers[i]
+		}
+	}
+	return nil
+}
+
+func appendUnmatchedContainers(containers, custom []v1.Container) []v1.Container {
+	for _, c := range custom {
+		if findContainer(containers, c.Name) == nil {
+			containers = append(containers, c)
+		}
+	}
+	return containers
 }
 
 // priorityClassName prefers a priority class set in the user's driver/executor pod spec: the
@@ -290,7 +353,7 @@ func createDriverSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCont
 	if err != nil {
 		return nil, err
 	}
-	sparkPodSpec, err := createSparkPodSpec(ctx, nonInterruptibleTaskCtx, podSpec, objectMeta, customPodSpec, driverPod.GetMetadata(), primaryContainer, defaultDriverPrimaryContainerName)
+	sparkPodSpec, err := createSparkPodSpec(ctx, nonInterruptibleTaskCtx, podSpec, objectMeta, customPodSpec, driverPod, primaryContainer, defaultDriverPrimaryContainerName)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +407,7 @@ func createExecutorSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 	if err != nil {
 		return nil, err
 	}
-	sparkPodSpec, err := createSparkPodSpec(ctx, taskCtx, podSpec, objectMeta, customPodSpec, executorPod.GetMetadata(), primaryContainer, defaultExecutorPrimaryContainerName)
+	sparkPodSpec, err := createSparkPodSpec(ctx, taskCtx, podSpec, objectMeta, customPodSpec, executorPod, primaryContainer, defaultExecutorPrimaryContainerName)
 	if err != nil {
 		return nil, err
 	}
@@ -746,47 +809,4 @@ func intPtr(val int32) *int32 {
 		return nil
 	}
 	return &val
-}
-
-// applyPodSpecMutators applies the registered PodSpecMutators to a user's pod
-// spec used verbatim as the driver or executor template: it did not go through
-// ApplyFlytePodConfiguration, so they have not run on it as on every other pod
-// spec a plugin builds. They run with the env the operator gives the spark
-// container (SparkPodSpec.Env, which takes precedence over the template's) on
-// that container, so they see what the pod will run with; that env is not left
-// in the template. A custom spec with no container named after the spark
-// container is mutated without that env, and whatever the mutators add only
-// for it does not reach the container the operator generates.
-func applyPodSpecMutators(spec *v1.PodSpec, sparkContainerName string, sparkEnv []v1.EnvVar) error {
-	var own []string
-	for i := range spec.Containers {
-		c := &spec.Containers[i]
-		if c.Name != sparkContainerName {
-			continue
-		}
-		for _, e := range c.Env {
-			own = append(own, e.Name)
-		}
-		for _, e := range sparkEnv {
-			if !slices.Contains(own, e.Name) {
-				c.Env = append(c.Env, e)
-			}
-		}
-	}
-	if err := flytek8s.ApplyPodSpecMutators(spec, sparkContainerName); err != nil {
-		return err
-	}
-	for i := range spec.Containers {
-		c := &spec.Containers[i]
-		if c.Name != sparkContainerName {
-			continue
-		}
-		c.Env = slices.DeleteFunc(c.Env, func(e v1.EnvVar) bool {
-			return !slices.Contains(own, e.Name) && slices.ContainsFunc(sparkEnv, func(s v1.EnvVar) bool { return s == e })
-		})
-		if len(c.Env) == 0 {
-			c.Env = nil
-		}
-	}
-	return nil
 }

@@ -5193,6 +5193,25 @@ func TestGetTerminationTargetDisruptionTiming(t *testing.T) {
 // A volume or mount that both specs define is kept once, from the spec merged
 // on top; appending both would give the pod duplicate volume names and mount
 // paths, which the API server rejects.
+func TestMergeOverlayPodSpecOntoBase_ZeroValuedPointers(t *testing.T) {
+	yes, no := true, false
+	base := &v1.PodSpec{
+		EnableServiceLinks: &yes,
+		SecurityContext:    &v1.PodSecurityContext{RunAsNonRoot: &yes},
+		Containers:         []v1.Container{{Name: "main", SecurityContext: &v1.SecurityContext{Privileged: &yes, ReadOnlyRootFilesystem: &yes}}},
+	}
+	merged, err := MergeOverlayPodSpecOntoBase(base, &v1.PodSpec{
+		EnableServiceLinks: &no,
+		Containers:         []v1.Container{{Name: "main", SecurityContext: &v1.SecurityContext{Privileged: &no}}},
+	})
+	assert.NoError(t, err)
+	assert.False(t, *merged.EnableServiceLinks)
+	assert.False(t, *merged.Containers[0].SecurityContext.Privileged)
+	assert.True(t, *merged.Containers[0].SecurityContext.ReadOnlyRootFilesystem, "unset in the overlay")
+	assert.True(t, *merged.SecurityContext.RunAsNonRoot, "unset in the overlay")
+	assert.True(t, *base.EnableServiceLinks, "the base is not modified")
+}
+
 func TestMergePodSpecs_KeepOneVolumePerNameAndMountPerPath(t *testing.T) {
 	tokenVolume := func(audience string) v1.Volume {
 		return v1.Volume{Name: "token", VolumeSource: v1.VolumeSource{Projected: &v1.ProjectedVolumeSource{

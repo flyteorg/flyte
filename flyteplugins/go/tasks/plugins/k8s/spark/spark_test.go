@@ -1196,10 +1196,9 @@ const mutatorProbeEnv = "SPARK_TEST_MUTATOR_PROBE"
 
 var registerProbeMutator sync.Once
 
-// A registered PodSpecMutator reaches a custom driver or executor pod spec used
-// as the template, seeing the env the operator gives the spark container, which
-// is not left in the template; a container not named after the spark container
-// gets the volume but no mount.
+// A registered PodSpecMutator reaches a driver or executor template that has a custom pod spec
+// overlaid on it, whatever the custom container is called, including the containers only the
+// custom pod spec has.
 func TestBuildResourceCustomPodSpecMutators(t *testing.T) {
 	registerProbeMutator.Do(func() {
 		flytek8s.RegisterPodSpecMutator(func(spec *corev1.PodSpec, _ string) error {
@@ -1210,7 +1209,9 @@ func TestBuildResourceCustomPodSpecMutators(t *testing.T) {
 							spec.Volumes = append(spec.Volumes, corev1.Volume{Name: "probe"})
 						}
 						for j := range spec.Containers {
-							spec.Containers[j].VolumeMounts = append(spec.Containers[j].VolumeMounts, corev1.VolumeMount{Name: "probe", MountPath: "/probe"})
+							if !slices.ContainsFunc(spec.Containers[j].VolumeMounts, func(m corev1.VolumeMount) bool { return m.Name == "probe" }) {
+								spec.Containers[j].VolumeMounts = append(spec.Containers[j].VolumeMounts, corev1.VolumeMount{Name: "probe", MountPath: "/probe"})
+							}
 						}
 						return nil
 					}
@@ -1226,7 +1227,7 @@ func TestBuildResourceCustomPodSpecMutators(t *testing.T) {
 	custom := func(containerName string) *structpb.Struct {
 		pb, err := utils.MarshalObjToStruct(&corev1.PodSpec{Containers: []corev1.Container{{
 			Name: containerName, Env: []corev1.EnvVar{{Name: "USER", Value: "keep"}},
-		}}})
+		}, {Name: "sidecar", Image: "sidecar-image"}}})
 		require.NoError(t, err)
 		return pb
 	}
@@ -1249,18 +1250,14 @@ func TestBuildResourceCustomPodSpecMutators(t *testing.T) {
 	require.NoError(t, err)
 	app := res.(*sj.SparkApplication)
 
-	driver := app.Spec.Driver.Template.Spec
-	assert.Contains(t, driver.Volumes, corev1.Volume{Name: "probe"})
-	require.Len(t, driver.Containers, 1)
-	assert.Contains(t, driver.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "probe", MountPath: "/probe"})
-	assert.Equal(t, []corev1.EnvVar{{Name: "USER", Value: "keep"}}, driver.Containers[0].Env, "the operator's env is not left in the template")
-
-	// The executor's container is not named after the spark container: the
-	// mutator never sees the operator's env there, so the template is the
-	// user's spec unchanged, and its pods get neither.
-	executor := app.Spec.Executor.Template.Spec
-	assert.NotContains(t, executor.Volumes, corev1.Volume{Name: "probe"})
-	assert.Empty(t, executor.Containers[0].VolumeMounts)
+	for _, spec := range []corev1.PodSpec{app.Spec.Driver.Template.Spec, app.Spec.Executor.Template.Spec} {
+		assert.Contains(t, spec.Volumes, corev1.Volume{Name: "probe"})
+		require.Len(t, spec.Containers, 2)
+		assert.Contains(t, spec.Containers[0].Env, corev1.EnvVar{Name: "USER", Value: "keep"})
+		for _, c := range spec.Containers {
+			assert.Equal(t, []corev1.VolumeMount{{Name: "probe", MountPath: "/probe"}}, c.VolumeMounts, c.Name)
+		}
+	}
 }
 
 func TestGetTaskPhaseWithNamespaceInLogContext(t *testing.T) {
@@ -1490,10 +1487,10 @@ func TestGetCompletionTime_WrongResourceType(t *testing.T) {
 
 // TestBuildResourceSparkExecutorAffinityDilution probes whether the non-interruptible
 // node-selector requirement (interruptible=false) survives on a Spark executor whose
-// custom executorPod carries its own node-affinity term. The custom pod spec is handed
-// to the operator as the pod template rather than merged into the pod spec Flyte builds,
-// so it can no longer dilute the platform requirements on the explicit SparkPodSpec
-// fields — the operator treats those as overrides of the template.
+// custom executorPod carries its own node-affinity term. The custom pod spec is only overlaid
+// on the pod template, so it can't dilute the platform requirements on the explicit
+// SparkPodSpec fields, which the operator treats as overrides of the template. The template
+// carries them on every term too.
 func TestBuildResourceSparkExecutorAffinityDilution(t *testing.T) {
 	sparkResourceHandler := sparkResourceHandler{}
 	defaultConfig := defaultPluginConfig()
@@ -1536,32 +1533,28 @@ func TestBuildResourceSparkExecutorAffinityDilution(t *testing.T) {
 
 	require.NotNil(t, sparkApp.Spec.Executor.Affinity)
 	require.NotNil(t, sparkApp.Spec.Executor.Affinity.NodeAffinity)
-	terms := sparkApp.Spec.Executor.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
-	require.NotEmpty(t, terms)
-	for i, term := range terms {
-		found := false
-		for _, e := range term.MatchExpressions {
-			if reflect.DeepEqual(e, *defaultConfig.NonInterruptibleNodeSelectorRequirement) {
-				found = true
-				break
-			}
-		}
-		assert.Truef(t, found, "executor node selector term %d is missing the non-interruptible requirement", i)
-	}
-
-	// The custom term rides on the template instead, where the explicit fields above win.
 	require.NotNil(t, sparkApp.Spec.Executor.Template)
-	assert.Equal(t, executorPodSpec.Affinity, sparkApp.Spec.Executor.Template.Spec.Affinity)
+	templateAffinity := sparkApp.Spec.Executor.Template.Spec.Affinity
+	require.NotNil(t, templateAffinity)
+	for name, affinity := range map[string]*corev1.Affinity{"explicit": sparkApp.Spec.Executor.Affinity, "template": templateAffinity} {
+		terms := affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+		require.NotEmpty(t, terms)
+		for i, term := range terms {
+			assert.Containsf(t, term.MatchExpressions, *defaultConfig.NonInterruptibleNodeSelectorRequirement,
+				"%s executor node selector term %d is missing the non-interruptible requirement", name, i)
+		}
+	}
+	assert.True(t, slices.ContainsFunc(templateAffinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms,
+		func(term corev1.NodeSelectorTerm) bool {
+			return slices.ContainsFunc(term.MatchExpressions, func(e corev1.NodeSelectorRequirement) bool { return e.Key == "zone" })
+		}), "the custom term is kept on the template")
 }
 
-// TestBuildResourceCustomPodSpecPassthrough covers the driver/executor pod specs reaching
-// the operator verbatim as the pod template. They used to be merged onto the pod spec Flyte
-// builds, which matches containers by name — and the container Flyte generates is named
-// after the task execution ID, so a container the user named anything else (the operator's
-// own `spark-kubernetes-{driver,executor}`, or `primary`) was silently dropped. Worse, a
-// `primary_container_name` that named such a container failed the task outright with
-// "invalid TaskSpecification, container [...] not defined".
-func TestBuildResourceCustomPodSpecPassthrough(t *testing.T) {
+// TestBuildResourceCustomPodSpecContainerName covers which custom container is merged onto the
+// task container. The name Flyte generates for it comes from the task execution ID, so users
+// name theirs after the operator's `spark-kubernetes-{driver,executor}`, or anything else that
+// `primary_container_name` points to. Neither may be dropped or fail the task.
+func TestBuildResourceCustomPodSpecContainerName(t *testing.T) {
 	require.NoError(t, setSparkConfig(&Config{EnablePodTemplate: true}))
 	require.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
 	setPodTemplateSupportedForTest(true)
@@ -1605,9 +1598,16 @@ func TestBuildResourceCustomPodSpecPassthrough(t *testing.T) {
 	require.True(t, ok)
 
 	require.NotNil(t, sparkApp.Spec.Driver.Template)
-	assert.Equal(t, driverPodSpec.Containers, sparkApp.Spec.Driver.Template.Spec.Containers)
 	require.NotNil(t, sparkApp.Spec.Executor.Template)
-	assert.Equal(t, executorPodSpec.Containers, sparkApp.Spec.Executor.Template.Spec.Containers)
+	for name, template := range map[string]*corev1.PodTemplateSpec{
+		defaultDriverPrimaryContainerName:   sparkApp.Spec.Driver.Template,
+		defaultExecutorPrimaryContainerName: sparkApp.Spec.Executor.Template,
+	} {
+		require.Len(t, template.Spec.Containers, 1)
+		assert.Equal(t, name, template.Spec.Containers[0].Name)
+		assert.Equal(t, testImage, template.Spec.Containers[0].Image)
+		assert.Equal(t, "9Gi", template.Spec.Containers[0].Resources.Requests.StorageEphemeral().String())
+	}
 
 	// The explicit fields still come from the pod spec Flyte builds, not from the template.
 	assert.Equal(t, testImage, *sparkApp.Spec.Driver.Image)
@@ -1802,10 +1802,9 @@ func TestBuildResourcePodTemplateRenamesTaskContainer(t *testing.T) {
 		sparkApp.Spec.SparkConf[sparkOpCommon.SparkKubernetesExecutorPodTemplateContainerName])
 }
 
-// TestBuildResourcePodTemplateCustomPodSpec pins the other half of the contract: a
-// user-supplied driver/executor pod spec is expected to name its container the way the operator
-// and Spark do, so it is passed through verbatim -- the rename and entrypoint strip apply only
-// to Flyte's own pod spec.
+// TestBuildResourcePodTemplateCustomPodSpec pins the other half of the contract: the entrypoint
+// strip applies only to Flyte's own command and args, so the ones a user sets on the task
+// container of a driver/executor pod spec are kept.
 func TestBuildResourcePodTemplateCustomPodSpec(t *testing.T) {
 	assert.NoError(t, setSparkConfig(&Config{EnablePodTemplate: true}))
 	assert.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
@@ -1858,7 +1857,7 @@ func TestBuildResourcePodTemplateCustomPodSpec(t *testing.T) {
 		require.Len(t, tc.template.Spec.Containers, 1, "%s template was rewritten", tc.role)
 		assert.Equal(t, tc.expected.Containers[0].Name, tc.template.Spec.Containers[0].Name)
 		assert.Equal(t, tc.expected.Containers[0].Command, tc.template.Spec.Containers[0].Command,
-			"%s custom pod spec must be passed through verbatim", tc.role)
+			"%s template must keep the user's command", tc.role)
 		assert.Equal(t, tc.expected.Containers[0].Args, tc.template.Spec.Containers[0].Args)
 	}
 
@@ -1867,6 +1866,152 @@ func TestBuildResourcePodTemplateCustomPodSpec(t *testing.T) {
 		sparkApp.Spec.SparkConf[sparkOpCommon.SparkKubernetesDriverPodTemplateContainerName])
 	assert.Equal(t, defaultExecutorPrimaryContainerName,
 		sparkApp.Spec.SparkConf[sparkOpCommon.SparkKubernetesExecutorPodTemplateContainerName])
+}
+
+// buildSparkAppWithExecutorPod builds the SparkApplication of a task whose executors have the
+// given custom pod spec, with "primary" as the primary container name.
+func buildSparkAppWithExecutorPod(t *testing.T, executorPodSpec *corev1.PodSpec) *sj.SparkApplication {
+	podSpecPb, err := utils.MarshalObjToStruct(executorPodSpec)
+	require.NoError(t, err)
+	sparkJob := dummySparkCustomObj(dummySparkConf)
+	sparkJob.ExecutorPod = &core.K8SPod{PodSpec: podSpecPb, PrimaryContainerName: "primary"}
+	sparkJobJSON, err := utils.MarshalToString(sparkJob)
+	require.NoError(t, err)
+	structObj := structpb.Struct{}
+	require.NoError(t, stdlibUtils.UnmarshalStringToPb(sparkJobJSON, &structObj))
+	res, err := sparkResourceHandler{}.BuildResource(context.TODO(), dummySparkTaskContext(&core.TaskTemplate{
+		Id:     &core.Identifier{Name: "spark-executor-pod"},
+		Type:   "container",
+		Target: &core.TaskTemplate_Container{Container: &core.Container{Image: testImage, Args: testArgs, Env: dummyEnvVars}},
+		Custom: &structObj,
+	}, false))
+	require.NoError(t, err)
+	return res.(*sj.SparkApplication)
+}
+
+// TestBuildResourceCustomPodSpecOverlaysPodTemplate checks that a custom executor pod spec adds
+// to what the platform's default pod template sets up, instead of replacing it.
+func TestBuildResourceCustomPodSpecOverlaysPodTemplate(t *testing.T) {
+	require.NoError(t, setSparkConfig(&Config{EnablePodTemplate: true}))
+	k8sConfig := defaultPluginConfig()
+	k8sConfig.DefaultPodTemplateName = "spark-overlay"
+	require.NoError(t, config.SetK8sPluginConfig(k8sConfig))
+	setPodTemplateSupportedForTest(true)
+
+	enabled, disabled := true, false
+	shm := corev1.Volume{Name: "shm", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory}}}
+	shmMount := corev1.VolumeMount{Name: "shm", MountPath: "/dev/shm"}
+	envFrom := []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "platform-env"}}}}
+	pullSecrets := []corev1.LocalObjectReference{{Name: "platform-registry"}}
+	podTemplate := &corev1.PodTemplate{
+		ObjectMeta: v1.ObjectMeta{Name: "spark-overlay", Namespace: "test-namespace"},
+		Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			Volumes:            []corev1.Volume{shm},
+			ImagePullSecrets:   pullSecrets,
+			EnableServiceLinks: &enabled,
+			Containers: []corev1.Container{{
+				Name:         "primary",
+				VolumeMounts: []corev1.VolumeMount{shmMount},
+				EnvFrom:      envFrom,
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("1Gi")},
+					Limits:   corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("2Gi")},
+				},
+			}},
+		}},
+	}
+	flytek8s.DefaultPodTemplateStore.Store(podTemplate)
+	t.Cleanup(func() { flytek8s.DefaultPodTemplateStore.Delete(podTemplate) })
+
+	scratch := corev1.Volume{Name: "scratch"}
+	scratchMount := corev1.VolumeMount{Name: "scratch", MountPath: "/scratch"}
+	sidecar := corev1.Container{Name: "sidecar", Image: "sidecar-image", Args: []string{"run"}}
+	initContainer := corev1.Container{Name: "setup", Image: "setup-image"}
+	sparkApp := buildSparkAppWithExecutorPod(t, &corev1.PodSpec{
+		Volumes:            []corev1.Volume{scratch},
+		EnableServiceLinks: &disabled,
+		InitContainers:     []corev1.Container{initContainer},
+		Containers: []corev1.Container{sidecar, {
+			Name:         "primary",
+			VolumeMounts: []corev1.VolumeMount{scratchMount},
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse("9Gi")},
+			},
+		}},
+	})
+
+	spec := sparkApp.Spec.Executor.Template.Spec
+	assert.Equal(t, []corev1.Volume{shm, scratch}, spec.Volumes)
+	assert.Equal(t, pullSecrets, spec.ImagePullSecrets)
+	assert.Equal(t, &disabled, spec.EnableServiceLinks)
+	assert.Equal(t, []corev1.Container{initContainer}, spec.InitContainers)
+
+	require.Len(t, spec.Containers, 2)
+	assert.Equal(t, sidecar, spec.Containers[1])
+	primary := spec.Containers[0]
+	assert.Equal(t, defaultExecutorPrimaryContainerName, primary.Name)
+	assert.Equal(t, []corev1.VolumeMount{shmMount, scratchMount}, primary.VolumeMounts)
+	assert.Equal(t, envFrom, primary.EnvFrom)
+	assert.Nil(t, primary.Args, "the task args must not come back with the overlay")
+	assert.Equal(t, "9Gi", primary.Resources.Requests.StorageEphemeral().String())
+	assert.Equal(t, "9Gi", primary.Resources.Limits.StorageEphemeral().String(), "the inherited 2Gi limit would make the pod invalid")
+}
+
+// TestBuildResourceCustomPodSpecSparkContainer checks that the template has exactly one container
+// for Spark to adopt when the custom containers don't line up with primary_container_name.
+func TestBuildResourceCustomPodSpecSparkContainer(t *testing.T) {
+	require.NoError(t, setSparkConfig(&Config{EnablePodTemplate: true}))
+	require.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
+	setPodTemplateSupportedForTest(true)
+
+	for name, tc := range map[string]struct {
+		custom   []corev1.Container
+		expected []string
+	}{
+		"sidecar only": {
+			custom:   []corev1.Container{{Name: "sidecar", Image: "sidecar-image"}},
+			expected: []string{defaultExecutorPrimaryContainerName, "sidecar"},
+		},
+		"spark container and primary": {
+			custom:   []corev1.Container{{Name: "primary", Image: "other-image"}, {Name: defaultExecutorPrimaryContainerName}},
+			expected: []string{defaultExecutorPrimaryContainerName, "primary"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sparkApp := buildSparkAppWithExecutorPod(t, &corev1.PodSpec{Containers: tc.custom})
+			var names []string
+			for _, c := range sparkApp.Spec.Executor.Template.Spec.Containers {
+				names = append(names, c.Name)
+			}
+			assert.Equal(t, tc.expected, names)
+			assert.Equal(t, testImage, sparkApp.Spec.Executor.Template.Spec.Containers[0].Image)
+		})
+	}
+}
+
+func TestReconcileResources(t *testing.T) {
+	storage := func(size string) corev1.ResourceList {
+		if size == "" {
+			return nil
+		}
+		return corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse(size)}
+	}
+	for name, tc := range map[string]struct {
+		mergedRequest, mergedLimit, customRequest, customLimit string
+		request, limit                                         string
+	}{
+		"custom request raises inherited limit":  {"9Gi", "2Gi", "9Gi", "", "9Gi", "9Gi"},
+		"custom limit lowers inherited request":  {"4Gi", "2Gi", "", "2Gi", "2Gi", "2Gi"},
+		"compatible values are kept":             {"1Gi", "2Gi", "1Gi", "", "1Gi", "2Gi"},
+		"a conflict set by the user is not ours": {"9Gi", "2Gi", "9Gi", "2Gi", "9Gi", "2Gi"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			merged := corev1.ResourceRequirements{Requests: storage(tc.mergedRequest), Limits: storage(tc.mergedLimit)}
+			reconcileResources(&merged, corev1.ResourceRequirements{Requests: storage(tc.customRequest), Limits: storage(tc.customLimit)})
+			assert.Equal(t, tc.request, merged.Requests.StorageEphemeral().String())
+			assert.Equal(t, tc.limit, merged.Limits.StorageEphemeral().String())
+		})
+	}
 }
 
 func TestBuildResourceSparkPodTemplateMetadataOnCR(t *testing.T) {
