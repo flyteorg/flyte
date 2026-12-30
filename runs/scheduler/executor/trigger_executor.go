@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"strconv"
 	"time"
 
 	"connectrpc.com/connect"
@@ -42,6 +43,19 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 	}
 
 	runName := runName(t, scheduledAt)
+
+	if limit := concurrencyLimit(t); limit > 0 {
+		active, err := e.countActiveRuns(ctx, t, limit)
+		if err != nil {
+			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)
+		}
+		// SKIP (the only behavior today, and what UNSPECIFIED means): drop this firing.
+		if active >= limit {
+			logger.Infof(ctx, "scheduler: skipping run %s for trigger %s/%s/%s at %s: %d runs active, concurrency limit is %d",
+				runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339), active, limit)
+			return nil
+		}
+	}
 
 	createReq := &workflow.CreateRunRequest{
 		Id: &workflow.CreateRunRequest_RunId{
@@ -92,17 +106,63 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 	return nil
 }
 
-// kickoffTimeInputArg extracts the KickoffTimeInputArg from the trigger's AutomationSpec.
-// Returns "" if not set or the spec cannot be parsed.
-func kickoffTimeInputArg(t *models.Trigger) string {
+// activeRunPhases are the phases of a run that has not finished yet.
+var activeRunPhases = []string{
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_UNSPECIFIED)),
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_QUEUED)),
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_WAITING_FOR_RESOURCES)),
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_INITIALIZING)),
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_RUNNING)),
+	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_PAUSED)),
+}
+
+// countActiveRuns returns the number of unfinished runs of the trigger, counting at most limit.
+func (e *TriggerExecutor) countActiveRuns(ctx context.Context, t *models.Trigger, limit uint32) (uint32, error) {
+	resp, err := e.runs.ListRuns(ctx, connect.NewRequest(&workflow.ListRunsRequest{
+		Request: &common.ListRequest{
+			Limit: limit,
+			Filters: []*common.Filter{{
+				Function: common.Filter_VALUE_IN,
+				Field:    "phase",
+				Values:   activeRunPhases,
+			}},
+		},
+		ScopeBy: &workflow.ListRunsRequest_TriggerName{
+			TriggerName: &common.TriggerName{
+				Project:  t.Project,
+				Domain:   t.Domain,
+				Name:     t.Name,
+				TaskName: t.TaskName,
+			},
+		},
+	}))
+	if err != nil {
+		return 0, err
+	}
+	return uint32(len(resp.Msg.GetRuns())), nil
+}
+
+// parseAutomationSpec returns the trigger's AutomationSpec, or nil if it is not set or cannot be parsed.
+func parseAutomationSpec(t *models.Trigger) *taskpb.TriggerAutomationSpec {
 	if len(t.AutomationSpec) == 0 {
-		return ""
+		return nil
 	}
 	spec := &taskpb.TriggerAutomationSpec{}
 	if err := proto.Unmarshal(t.AutomationSpec, spec); err != nil {
-		return ""
+		return nil
 	}
-	return spec.GetSchedule().GetKickoffTimeInputArg()
+	return spec
+}
+
+// concurrencyLimit returns the maximum number of active runs of the trigger, or 0 for no limit.
+func concurrencyLimit(t *models.Trigger) uint32 {
+	return parseAutomationSpec(t).GetConcurrencyPolicy().GetMax()
+}
+
+// kickoffTimeInputArg extracts the KickoffTimeInputArg from the trigger's AutomationSpec.
+// Returns "" if not set or the spec cannot be parsed.
+func kickoffTimeInputArg(t *models.Trigger) string {
+	return parseAutomationSpec(t).GetSchedule().GetKickoffTimeInputArg()
 }
 
 // runName returns a deterministic run name for a scheduled trigger execution.

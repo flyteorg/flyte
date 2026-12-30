@@ -113,6 +113,27 @@ message TriggerAutomationSpec {
 
     // In future will be extended with other automation types: webhook, etc.
   }
+
+  // Optional limit on how many runs of this trigger may be active (not yet in a terminal phase)
+  // when the automation fires. Unset means no limit.
+  ConcurrencyPolicy concurrency_policy = 4;
+}
+
+// Limits the number of active runs a trigger's automation may start.
+message ConcurrencyPolicy {
+  // Maximum number of runs of the trigger that may be active at the same time. 0 means no limit.
+  uint32 max = 1;
+
+  // What the automation does when it fires while `max` runs of the trigger are active.
+  ConcurrencyLimitBehavior behavior = 2;
+}
+
+enum ConcurrencyLimitBehavior {
+  // Treated as CONCURRENCY_LIMIT_BEHAVIOR_SKIP.
+  CONCURRENCY_LIMIT_BEHAVIOR_UNSPECIFIED = 0;
+
+  // Skip this firing: no run is created for the scheduled time.
+  CONCURRENCY_LIMIT_BEHAVIOR_SKIP = 1;
 }
 
 // Named literal value.

@@ -21,7 +21,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file flyteidl2/task/common.proto.
  */
 export const file_flyteidl2_task_common: GenFile = /*@__PURE__*/
-  fileDesc("ChtmbHl0ZWlkbDIvdGFzay9jb21tb24ucHJvdG8SDmZseXRlaWRsMi50YXNrIkwKDk5hbWVkUGFyYW1ldGVyEgwKBG5hbWUYASABKAkSLAoJcGFyYW1ldGVyGAIgASgLMhkuZmx5dGVpZGwyLmNvcmUuUGFyYW1ldGVyIooBCglGaXhlZFJhdGUSFgoFdmFsdWUYASABKA1CB7pIBCoCIAASNQoEdW5pdBgCIAEoDjIdLmZseXRlaWRsMi50YXNrLkZpeGVkUmF0ZVVuaXRCCLpIBYIBAiAAEi4KCnN0YXJ0X3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjUKBENyb24SGwoKZXhwcmVzc2lvbhgBIAEoCUIHukgEcgIQARIQCgh0aW1lem9uZRgCIAEoCSKvAQoIU2NoZWR1bGUSKQoEcmF0ZRgBIAEoCzIZLmZseXRlaWRsMi50YXNrLkZpeGVkUmF0ZUgAEh0KD2Nyb25fZXhwcmVzc2lvbhgCIAEoCUICGAFIABIkCgRjcm9uGAQgASgLMhQuZmx5dGVpZGwyLnRhc2suQ3JvbkgAEh4KFmtpY2tvZmZfdGltZV9pbnB1dF9hcmcYAyABKAlCEwoKZXhwcmVzc2lvbhIFukgCCAEigAMKD0FydGlmYWN0VHJpZ2dlchIeCg1hcnRpZmFjdF9uYW1lGAEgASgJQge6SARyAhABEg8KB3ZlcnNpb24YAiABKAkSEQoJaW5wdXRfYXJnGAMgASgJEkMKCnBhcnRpdGlvbnMYBCADKAsyLy5mbHl0ZWlkbDIudGFzay5BcnRpZmFjdFRyaWdnZXIuUGFydGl0aW9uc0VudHJ5ElUKFHBhcnRpdGlvbl9pbnB1dF9hcmdzGAUgAygLMjcuZmx5dGVpZGwyLnRhc2suQXJ0aWZhY3RUcmlnZ2VyLlBhcnRpdGlvbklucHV0QXJnc0VudHJ5Eg8KB3Byb2plY3QYBiABKAkSDgoGZG9tYWluGAcgASgJGjEKD1BhcnRpdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjkKF1BhcnRpdGlvbklucHV0QXJnc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiywEKFVRyaWdnZXJBdXRvbWF0aW9uU3BlYxJBCgR0eXBlGAEgASgOMikuZmx5dGVpZGwyLnRhc2suVHJpZ2dlckF1dG9tYXRpb25TcGVjVHlwZUIIukgFggECIAASLAoIc2NoZWR1bGUYAiABKAsyGC5mbHl0ZWlkbDIudGFzay5TY2hlZHVsZUgAEjMKCGFydGlmYWN0GAMgASgLMh8uZmx5dGVpZGwyLnRhc2suQXJ0aWZhY3RUcmlnZ2VySABCDAoKYXV0b21hdGlvbiJECgxOYW1lZExpdGVyYWwSDAoEbmFtZRgBIAEoCRImCgV2YWx1ZRgCIAEoCzIXLmZseXRlaWRsMi5jb3JlLkxpdGVyYWwiOgoQT3V0cHV0UmVmZXJlbmNlcxISCgpvdXRwdXRfdXJpGAEgASgJEhIKCnJlcG9ydF91cmkYAiABKAkiZwoGSW5wdXRzEi4KCGxpdGVyYWxzGAEgAygLMhwuZmx5dGVpZGwyLnRhc2suTmFtZWRMaXRlcmFsEi0KB2NvbnRleHQYAiADKAsyHC5mbHl0ZWlkbDIuY29yZS5LZXlWYWx1ZVBhaXIiywIKE0FjdGlvbk92ZXJyaWRlc0RhdGESRgoKaW5wdXRfdXJpcxgBIAMoCzIyLmZseXRlaWRsMi50YXNrLkFjdGlvbk92ZXJyaWRlc0RhdGEuSW5wdXRVcmlzRW50cnkSSgoMY29kZV9idW5kbGVzGAIgAygLMjQuZmx5dGVpZGwyLnRhc2suQWN0aW9uT3ZlcnJpZGVzRGF0YS5Db2RlQnVuZGxlc0VudHJ5EhgKEGFuY2VzdG9yX2FjdGlvbnMYAyADKAkaMAoOSW5wdXRVcmlzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARpUChBDb2RlQnVuZGxlc0VudHJ5EgsKA2tleRgBIAEoCRIvCgV2YWx1ZRgCIAEoCzIgLmZseXRlaWRsMi50YXNrLkFjdGlvbkNvZGVCdW5kbGU6AjgBIjkKEEFjdGlvbkNvZGVCdW5kbGUSFAoDdGd6GAEgASgJQge6SARyAhABEg8KB3ZlcnNpb24YAiABKAki2AIKEFByb2R1Y2VkQXJ0aWZhY3QSFwoGb3V0cHV0GAEgASgJQge6SARyAhABEhUKBG5hbWUYAiABKAlCB7pIBHICEAESDwoHdmVyc2lvbhgDIAEoCRIqCgRpbmZvGAQgASgLMhwuZmx5dGVpZGwyLmNvcmUuQXJ0aWZhY3RJbmZvEikKBHR5cGUYBSABKAsyGy5mbHl0ZWlkbDIuY29yZS5MaXRlcmFsVHlwZRJFChBwYXJlbnRfYXJ0aWZhY3RzGAYgAygLMiEuZmx5dGVpZGwyLmNvcmUuQXJ0aWZhY3RWZXJzaW9uSWRCCLpIBZIBAhAgEi4KCnBhcnRpdGlvbnMYByABKAsyGi5mbHl0ZWlkbDIuY29yZS5QYXJ0aXRpb25zEjUKDnRpbWVfcGFydGl0aW9uGAggASgLMh0uZmx5dGVpZGwyLmNvcmUuVGltZVBhcnRpdGlvbiJ3CgdPdXRwdXRzEi4KCGxpdGVyYWxzGAEgAygLMhwuZmx5dGVpZGwyLnRhc2suTmFtZWRMaXRlcmFsEjwKEnByb2R1Y2VkX2FydGlmYWN0cxgDIAMoCzIgLmZseXRlaWRsMi50YXNrLlByb2R1Y2VkQXJ0aWZhY3QqfwoNRml4ZWRSYXRlVW5pdBIfChtGSVhFRF9SQVRFX1VOSVRfVU5TUEVDSUZJRUQQABIaChZGSVhFRF9SQVRFX1VOSVRfTUlOVVRFEAESGAoURklYRURfUkFURV9VTklUX0hPVVIQAhIXChNGSVhFRF9SQVRFX1VOSVRfREFZEAMqZgoZVHJpZ2dlckF1dG9tYXRpb25TcGVjVHlwZRIUChBUWVBFX1VOU1BFQ0lGSUVEEAASDQoJVFlQRV9OT05FEAESEQoNVFlQRV9TQ0hFRFVMRRACEhEKDVRZUEVfQVJUSUZBQ1QQA0KwAQoSY29tLmZseXRlaWRsMi50YXNrQgtDb21tb25Qcm90b0gCUAFaMmdpdGh1Yi5jb20vZmx5dGVvcmcvZmx5dGUvdjIvZ2VuL2dvL2ZseXRlaWRsMi90YXNrogIDRlRYqgIORmx5dGVpZGwyLlRhc2vKAg5GbHl0ZWlkbDJcVGFza+ICGkZseXRlaWRsMlxUYXNrXEdQQk1ldGFkYXRh6gIPRmx5dGVpZGwyOjpUYXNrYgZwcm90bzM", [file_buf_validate_validate, file_flyteidl2_core_artifact_id, file_flyteidl2_core_interface, file_flyteidl2_core_literals, file_flyteidl2_core_types, file_google_protobuf_timestamp]);
+  fileDesc("ChtmbHl0ZWlkbDIvdGFzay9jb21tb24ucHJvdG8SDmZseXRlaWRsMi50YXNrIkwKDk5hbWVkUGFyYW1ldGVyEgwKBG5hbWUYASABKAkSLAoJcGFyYW1ldGVyGAIgASgLMhkuZmx5dGVpZGwyLmNvcmUuUGFyYW1ldGVyIooBCglGaXhlZFJhdGUSFgoFdmFsdWUYASABKA1CB7pIBCoCIAASNQoEdW5pdBgCIAEoDjIdLmZseXRlaWRsMi50YXNrLkZpeGVkUmF0ZVVuaXRCCLpIBYIBAiAAEi4KCnN0YXJ0X3RpbWUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIjUKBENyb24SGwoKZXhwcmVzc2lvbhgBIAEoCUIHukgEcgIQARIQCgh0aW1lem9uZRgCIAEoCSKvAQoIU2NoZWR1bGUSKQoEcmF0ZRgBIAEoCzIZLmZseXRlaWRsMi50YXNrLkZpeGVkUmF0ZUgAEh0KD2Nyb25fZXhwcmVzc2lvbhgCIAEoCUICGAFIABIkCgRjcm9uGAQgASgLMhQuZmx5dGVpZGwyLnRhc2suQ3JvbkgAEh4KFmtpY2tvZmZfdGltZV9pbnB1dF9hcmcYAyABKAlCEwoKZXhwcmVzc2lvbhIFukgCCAEigAMKD0FydGlmYWN0VHJpZ2dlchIeCg1hcnRpZmFjdF9uYW1lGAEgASgJQge6SARyAhABEg8KB3ZlcnNpb24YAiABKAkSEQoJaW5wdXRfYXJnGAMgASgJEkMKCnBhcnRpdGlvbnMYBCADKAsyLy5mbHl0ZWlkbDIudGFzay5BcnRpZmFjdFRyaWdnZXIuUGFydGl0aW9uc0VudHJ5ElUKFHBhcnRpdGlvbl9pbnB1dF9hcmdzGAUgAygLMjcuZmx5dGVpZGwyLnRhc2suQXJ0aWZhY3RUcmlnZ2VyLlBhcnRpdGlvbklucHV0QXJnc0VudHJ5Eg8KB3Byb2plY3QYBiABKAkSDgoGZG9tYWluGAcgASgJGjEKD1BhcnRpdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjkKF1BhcnRpdGlvbklucHV0QXJnc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiigIKFVRyaWdnZXJBdXRvbWF0aW9uU3BlYxJBCgR0eXBlGAEgASgOMikuZmx5dGVpZGwyLnRhc2suVHJpZ2dlckF1dG9tYXRpb25TcGVjVHlwZUIIukgFggECIAASLAoIc2NoZWR1bGUYAiABKAsyGC5mbHl0ZWlkbDIudGFzay5TY2hlZHVsZUgAEjMKCGFydGlmYWN0GAMgASgLMh8uZmx5dGVpZGwyLnRhc2suQXJ0aWZhY3RUcmlnZ2VySAASPQoSY29uY3VycmVuY3lfcG9saWN5GAQgASgLMiEuZmx5dGVpZGwyLnRhc2suQ29uY3VycmVuY3lQb2xpY3lCDAoKYXV0b21hdGlvbiJcChFDb25jdXJyZW5jeVBvbGljeRILCgNtYXgYASABKA0SOgoIYmVoYXZpb3IYAiABKA4yKC5mbHl0ZWlkbDIudGFzay5Db25jdXJyZW5jeUxpbWl0QmVoYXZpb3IiRAoMTmFtZWRMaXRlcmFsEgwKBG5hbWUYASABKAkSJgoFdmFsdWUYAiABKAsyFy5mbHl0ZWlkbDIuY29yZS5MaXRlcmFsIjoKEE91dHB1dFJlZmVyZW5jZXMSEgoKb3V0cHV0X3VyaRgBIAEoCRISCgpyZXBvcnRfdXJpGAIgASgJImcKBklucHV0cxIuCghsaXRlcmFscxgBIAMoCzIcLmZseXRlaWRsMi50YXNrLk5hbWVkTGl0ZXJhbBItCgdjb250ZXh0GAIgAygLMhwuZmx5dGVpZGwyLmNvcmUuS2V5VmFsdWVQYWlyIssCChNBY3Rpb25PdmVycmlkZXNEYXRhEkYKCmlucHV0X3VyaXMYASADKAsyMi5mbHl0ZWlkbDIudGFzay5BY3Rpb25PdmVycmlkZXNEYXRhLklucHV0VXJpc0VudHJ5EkoKDGNvZGVfYnVuZGxlcxgCIAMoCzI0LmZseXRlaWRsMi50YXNrLkFjdGlvbk92ZXJyaWRlc0RhdGEuQ29kZUJ1bmRsZXNFbnRyeRIYChBhbmNlc3Rvcl9hY3Rpb25zGAMgAygJGjAKDklucHV0VXJpc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaVAoQQ29kZUJ1bmRsZXNFbnRyeRILCgNrZXkYASABKAkSLwoFdmFsdWUYAiABKAsyIC5mbHl0ZWlkbDIudGFzay5BY3Rpb25Db2RlQnVuZGxlOgI4ASI5ChBBY3Rpb25Db2RlQnVuZGxlEhQKA3RnehgBIAEoCUIHukgEcgIQARIPCgd2ZXJzaW9uGAIgASgJItgCChBQcm9kdWNlZEFydGlmYWN0EhcKBm91dHB1dBgBIAEoCUIHukgEcgIQARIVCgRuYW1lGAIgASgJQge6SARyAhABEg8KB3ZlcnNpb24YAyABKAkSKgoEaW5mbxgEIAEoCzIcLmZseXRlaWRsMi5jb3JlLkFydGlmYWN0SW5mbxIpCgR0eXBlGAUgASgLMhsuZmx5dGVpZGwyLmNvcmUuTGl0ZXJhbFR5cGUSRQoQcGFyZW50X2FydGlmYWN0cxgGIAMoCzIhLmZseXRlaWRsMi5jb3JlLkFydGlmYWN0VmVyc2lvbklkQgi6SAWSAQIQIBIuCgpwYXJ0aXRpb25zGAcgASgLMhouZmx5dGVpZGwyLmNvcmUuUGFydGl0aW9ucxI1Cg50aW1lX3BhcnRpdGlvbhgIIAEoCzIdLmZseXRlaWRsMi5jb3JlLlRpbWVQYXJ0aXRpb24idwoHT3V0cHV0cxIuCghsaXRlcmFscxgBIAMoCzIcLmZseXRlaWRsMi50YXNrLk5hbWVkTGl0ZXJhbBI8ChJwcm9kdWNlZF9hcnRpZmFjdHMYAyADKAsyIC5mbHl0ZWlkbDIudGFzay5Qcm9kdWNlZEFydGlmYWN0Kn8KDUZpeGVkUmF0ZVVuaXQSHwobRklYRURfUkFURV9VTklUX1VOU1BFQ0lGSUVEEAASGgoWRklYRURfUkFURV9VTklUX01JTlVURRABEhgKFEZJWEVEX1JBVEVfVU5JVF9IT1VSEAISFwoTRklYRURfUkFURV9VTklUX0RBWRADKmYKGVRyaWdnZXJBdXRvbWF0aW9uU3BlY1R5cGUSFAoQVFlQRV9VTlNQRUNJRklFRBAAEg0KCVRZUEVfTk9ORRABEhEKDVRZUEVfU0NIRURVTEUQAhIRCg1UWVBFX0FSVElGQUNUEAMqawoYQ29uY3VycmVuY3lMaW1pdEJlaGF2aW9yEioKJkNPTkNVUlJFTkNZX0xJTUlUX0JFSEFWSU9SX1VOU1BFQ0lGSUVEEAASIwofQ09OQ1VSUkVOQ1lfTElNSVRfQkVIQVZJT1JfU0tJUBABQrABChJjb20uZmx5dGVpZGwyLnRhc2tCC0NvbW1vblByb3RvSAJQAVoyZ2l0aHViLmNvbS9mbHl0ZW9yZy9mbHl0ZS92Mi9nZW4vZ28vZmx5dGVpZGwyL3Rhc2uiAgNGVFiqAg5GbHl0ZWlkbDIuVGFza8oCDkZseXRlaWRsMlxUYXNr4gIaRmx5dGVpZGwyXFRhc2tcR1BCTWV0YWRhdGHqAg9GbHl0ZWlkbDI6OlRhc2tiBnByb3RvMw", [file_buf_validate_validate, file_flyteidl2_core_artifact_id, file_flyteidl2_core_interface, file_flyteidl2_core_literals, file_flyteidl2_core_types, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message flyteidl2.task.NamedParameter
@@ -249,6 +249,14 @@ export type TriggerAutomationSpec = Message<"flyteidl2.task.TriggerAutomationSpe
     value: ArtifactTrigger;
     case: "artifact";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * Optional limit on how many runs of this trigger may be active (not yet in a terminal phase)
+   * when the automation fires. Unset means no limit.
+   *
+   * @generated from field: flyteidl2.task.ConcurrencyPolicy concurrency_policy = 4;
+   */
+  concurrencyPolicy?: ConcurrencyPolicy;
 };
 
 /**
@@ -257,6 +265,34 @@ export type TriggerAutomationSpec = Message<"flyteidl2.task.TriggerAutomationSpe
  */
 export const TriggerAutomationSpecSchema: GenMessage<TriggerAutomationSpec> = /*@__PURE__*/
   messageDesc(file_flyteidl2_task_common, 5);
+
+/**
+ * Limits the number of active runs a trigger's automation may start.
+ *
+ * @generated from message flyteidl2.task.ConcurrencyPolicy
+ */
+export type ConcurrencyPolicy = Message<"flyteidl2.task.ConcurrencyPolicy"> & {
+  /**
+   * Maximum number of runs of the trigger that may be active at the same time. 0 means no limit.
+   *
+   * @generated from field: uint32 max = 1;
+   */
+  max: number;
+
+  /**
+   * What the automation does when it fires while `max` runs of the trigger are active.
+   *
+   * @generated from field: flyteidl2.task.ConcurrencyLimitBehavior behavior = 2;
+   */
+  behavior: ConcurrencyLimitBehavior;
+};
+
+/**
+ * Describes the message flyteidl2.task.ConcurrencyPolicy.
+ * Use `create(ConcurrencyPolicySchema)` to create a new message.
+ */
+export const ConcurrencyPolicySchema: GenMessage<ConcurrencyPolicy> = /*@__PURE__*/
+  messageDesc(file_flyteidl2_task_common, 6);
 
 /**
  * Named literal value.
@@ -284,7 +320,7 @@ export type NamedLiteral = Message<"flyteidl2.task.NamedLiteral"> & {
  * Use `create(NamedLiteralSchema)` to create a new message.
  */
 export const NamedLiteralSchema: GenMessage<NamedLiteral> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 6);
+  messageDesc(file_flyteidl2_task_common, 7);
 
 /**
  * Output references.
@@ -312,7 +348,7 @@ export type OutputReferences = Message<"flyteidl2.task.OutputReferences"> & {
  * Use `create(OutputReferencesSchema)` to create a new message.
  */
 export const OutputReferencesSchema: GenMessage<OutputReferences> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 7);
+  messageDesc(file_flyteidl2_task_common, 8);
 
 /**
  * Input payload for an action.
@@ -345,7 +381,7 @@ export type Inputs = Message<"flyteidl2.task.Inputs"> & {
  * Use `create(InputsSchema)` to create a new message.
  */
 export const InputsSchema: GenMessage<Inputs> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 8);
+  messageDesc(file_flyteidl2_task_common, 9);
 
 /**
  * ActionOverridesData is the file a fork's client writes to the data plane to
@@ -396,7 +432,7 @@ export type ActionOverridesData = Message<"flyteidl2.task.ActionOverridesData"> 
  * Use `create(ActionOverridesDataSchema)` to create a new message.
  */
 export const ActionOverridesDataSchema: GenMessage<ActionOverridesData> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 9);
+  messageDesc(file_flyteidl2_task_common, 10);
 
 /**
  * ActionCodeBundle is a code bundle archive (.tar.gz) in the data plane that one
@@ -426,7 +462,7 @@ export type ActionCodeBundle = Message<"flyteidl2.task.ActionCodeBundle"> & {
  * Use `create(ActionCodeBundleSchema)` to create a new message.
  */
 export const ActionCodeBundleSchema: GenMessage<ActionCodeBundle> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 10);
+  messageDesc(file_flyteidl2_task_common, 11);
 
 /**
  * Declares that a named output of the producing action is a new artifact
@@ -511,7 +547,7 @@ export type ProducedArtifact = Message<"flyteidl2.task.ProducedArtifact"> & {
  * Use `create(ProducedArtifactSchema)` to create a new message.
  */
 export const ProducedArtifactSchema: GenMessage<ProducedArtifact> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 11);
+  messageDesc(file_flyteidl2_task_common, 12);
 
 /**
  * Output payload for an action.
@@ -542,7 +578,7 @@ export type Outputs = Message<"flyteidl2.task.Outputs"> & {
  * Use `create(OutputsSchema)` to create a new message.
  */
 export const OutputsSchema: GenMessage<Outputs> = /*@__PURE__*/
-  messageDesc(file_flyteidl2_task_common, 12);
+  messageDesc(file_flyteidl2_task_common, 13);
 
 /**
  * Represents a frequency at which to run a schedule.
@@ -607,4 +643,29 @@ export enum TriggerAutomationSpecType {
  */
 export const TriggerAutomationSpecTypeSchema: GenEnum<TriggerAutomationSpecType> = /*@__PURE__*/
   enumDesc(file_flyteidl2_task_common, 1);
+
+/**
+ * @generated from enum flyteidl2.task.ConcurrencyLimitBehavior
+ */
+export enum ConcurrencyLimitBehavior {
+  /**
+   * Treated as CONCURRENCY_LIMIT_BEHAVIOR_SKIP.
+   *
+   * @generated from enum value: CONCURRENCY_LIMIT_BEHAVIOR_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Skip this firing: no run is created for the scheduled time.
+   *
+   * @generated from enum value: CONCURRENCY_LIMIT_BEHAVIOR_SKIP = 1;
+   */
+  SKIP = 1,
+}
+
+/**
+ * Describes the enum flyteidl2.task.ConcurrencyLimitBehavior.
+ */
+export const ConcurrencyLimitBehaviorSchema: GenEnum<ConcurrencyLimitBehavior> = /*@__PURE__*/
+  enumDesc(file_flyteidl2_task_common, 2);
 
