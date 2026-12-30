@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -25,6 +27,10 @@ import (
 type TriggerExecutor struct {
 	runs    workflowconnect.RunServiceHandler
 	limiter *rate.Limiter
+
+	// triggerLocks serializes firings of the same trigger, so a live tick and a catch-up firing
+	// cannot both count a free concurrency slot before either has created its run.
+	triggerLocks sync.Map // trigger key -> *sync.Mutex
 }
 
 // NewTriggerExecutor rate-limits scheduled calls to the in-process run service.
@@ -33,6 +39,13 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 		runs:    runs,
 		limiter: rate.NewLimiter(rate.Limit(qps), burst),
 	}
+}
+
+func (e *TriggerExecutor) lockTrigger(t *models.Trigger) func() {
+	key := strings.Join([]string{t.Project, t.Domain, t.TaskName, t.Name}, "/")
+	mu, _ := e.triggerLocks.LoadOrStore(key, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
 }
 
 // Execute fires a single CreateRun for the trigger at the given scheduled time.
@@ -45,18 +58,39 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 	runName := runName(t, scheduledAt)
 
 	if limit := concurrencyLimit(t); limit > 0 {
-		active, err := e.countActiveRuns(ctx, t, limit)
+		defer e.lockTrigger(t)()
+
+		active, err := e.listActiveRuns(ctx, t, limit)
 		if err != nil {
 			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)
 		}
-		// SKIP (the only behavior today, and what UNSPECIFIED means): drop this firing.
-		if active >= limit {
+		// A retry of a firing whose run already exists goes on to CreateRun, which reports
+		// AlreadyExists and enqueues the run again if it was left QUEUED; it adds no run.
+		if !containsRun(active, runName) && uint32(len(active)) >= limit {
+			// SKIP (the only behavior today, and what UNSPECIFIED means): drop this firing.
 			logger.Infof(ctx, "scheduler: skipping run %s for trigger %s/%s/%s at %s: %d runs active, concurrency limit is %d",
-				runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339), active, limit)
+				runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339), len(active), limit)
+			e.resumeQueuedRuns(ctx, t, scheduledAt, active)
 			return nil
 		}
 	}
 
+	_, err := e.runs.CreateRun(ctx, connect.NewRequest(buildCreateRunRequest(t, runName, scheduledAt)))
+	if err != nil {
+		// AlreadyExists means the run was already fired — treat as success.
+		if connect.CodeOf(err) == connect.CodeAlreadyExists {
+			logger.Infof(ctx, "scheduler: run %s already exists, skipping", runName)
+			return nil
+		}
+		return err
+	}
+
+	logger.Infof(ctx, "scheduler: fired run %s for trigger %s/%s/%s at %s",
+		runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339))
+	return nil
+}
+
+func buildCreateRunRequest(t *models.Trigger, runName string, scheduledAt time.Time) *workflow.CreateRunRequest {
 	createReq := &workflow.CreateRunRequest{
 		Id: &workflow.CreateRunRequest_RunId{
 			RunId: &common.RunIdentifier{
@@ -88,22 +122,38 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 			Inputs: appendKickoffTimeInput(nil, argName, scheduledAt),
 		}
 	}
+	return createReq
+}
 
-	req := connect.NewRequest(createReq)
-
-	_, err := e.runs.CreateRun(ctx, req)
-	if err != nil {
-		// AlreadyExists means the run was already fired — treat as success.
-		if connect.CodeOf(err) == connect.CodeAlreadyExists {
-			logger.Infof(ctx, "scheduler: run %s already exists, skipping", runName)
-			return nil
+// resumeQueuedRuns asks the run service to resume the QUEUED runs holding the trigger's
+// concurrency slots. A CreateRun interrupted after it stored a run but before it enqueued it
+// leaves the run QUEUED for good, which would otherwise block every later firing. CreateRun on
+// an existing QUEUED run enqueues it from its own stored spec (this request's inputs are not
+// used) and is a no-op if it is already enqueued.
+func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigger, scheduledAt time.Time, active []*workflow.Run) {
+	for _, run := range active {
+		if run.GetAction().GetStatus().GetPhase() != common.ActionPhase_ACTION_PHASE_QUEUED {
+			continue
 		}
-		return err
+		name := run.GetAction().GetId().GetRun().GetName()
+		if name == "" {
+			continue
+		}
+		_, err := e.runs.CreateRun(ctx, connect.NewRequest(buildCreateRunRequest(t, name, scheduledAt)))
+		if err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {
+			logger.Warnf(ctx, "scheduler: failed to resume queued run %s of trigger %s/%s/%s: %v",
+				name, t.Project, t.Domain, t.Name, err)
+		}
 	}
+}
 
-	logger.Infof(ctx, "scheduler: fired run %s for trigger %s/%s/%s at %s",
-		runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339))
-	return nil
+func containsRun(runs []*workflow.Run, name string) bool {
+	for _, run := range runs {
+		if run.GetAction().GetId().GetRun().GetName() == name {
+			return true
+		}
+	}
+	return false
 }
 
 // activeRunPhases are the phases of a run that has not finished yet.
@@ -116,30 +166,44 @@ var activeRunPhases = []string{
 	strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_PAUSED)),
 }
 
-// countActiveRuns returns the number of unfinished runs of the trigger, counting at most limit.
-func (e *TriggerExecutor) countActiveRuns(ctx context.Context, t *models.Trigger, limit uint32) (uint32, error) {
-	resp, err := e.runs.ListRuns(ctx, connect.NewRequest(&workflow.ListRunsRequest{
-		Request: &common.ListRequest{
-			Limit: limit,
-			Filters: []*common.Filter{{
-				Function: common.Filter_VALUE_IN,
-				Field:    "phase",
-				Values:   activeRunPhases,
-			}},
-		},
-		ScopeBy: &workflow.ListRunsRequest_TriggerName{
-			TriggerName: &common.TriggerName{
-				Project:  t.Project,
-				Domain:   t.Domain,
-				Name:     t.Name,
-				TaskName: t.TaskName,
+// listRunsMaxPageSize is the largest page ListRuns accepts (runs/repository/impl/requests.go).
+const listRunsMaxPageSize = 200
+
+// listActiveRuns returns the unfinished runs of the trigger, reading at most limit of them. It pages
+// through ListRuns so a limit above the maximum page size still works.
+func (e *TriggerExecutor) listActiveRuns(ctx context.Context, t *models.Trigger, limit uint32) ([]*workflow.Run, error) {
+	var active []*workflow.Run
+	token := ""
+	for uint32(len(active)) < limit {
+		resp, err := e.runs.ListRuns(ctx, connect.NewRequest(&workflow.ListRunsRequest{
+			Request: &common.ListRequest{
+				Limit: min(limit-uint32(len(active)), listRunsMaxPageSize),
+				Token: token,
+				Filters: []*common.Filter{{
+					Function: common.Filter_VALUE_IN,
+					Field:    "phase",
+					Values:   activeRunPhases,
+				}},
 			},
-		},
-	}))
-	if err != nil {
-		return 0, err
+			ScopeBy: &workflow.ListRunsRequest_TriggerName{
+				TriggerName: &common.TriggerName{
+					Project:  t.Project,
+					Domain:   t.Domain,
+					Name:     t.Name,
+					TaskName: t.TaskName,
+				},
+			},
+		}))
+		if err != nil {
+			return nil, err
+		}
+		active = append(active, resp.Msg.GetRuns()...)
+		token = resp.Msg.GetToken()
+		if token == "" || len(resp.Msg.GetRuns()) == 0 {
+			break
+		}
 	}
-	return uint32(len(resp.Msg.GetRuns())), nil
+	return active, nil
 }
 
 // parseAutomationSpec returns the trigger's AutomationSpec, or nil if it is not set or cannot be parsed.
