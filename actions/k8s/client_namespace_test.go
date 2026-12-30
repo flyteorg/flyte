@@ -495,11 +495,12 @@ func TestEnqueue_MirrorsSecretsIntoMappedNamespace(t *testing.T) {
 	assert.Equal(t, corev1.SecretTypeOpaque, mirrored.Type)
 	assert.Equal(t, "flyte", mirrored.Annotations[mirroredSecretAnnotation])
 
-	// A later process (knownNamespaces is empty again) refreshes a copy whose source changed.
+	// A later process (both caches are empty again) refreshes a copy whose source changed.
 	src := getCopilotSecret(t, c, "flyte")
 	src.Data["copilot-storage-config.yaml"] = []byte("v2")
 	require.NoError(t, c.k8sClient.Update(ctx, src))
 	c.knownNamespaces.Clear()
+	c.mirroredNamespaces.Clear()
 	runID2 := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: "run2"}
 	require.NoError(t, c.Enqueue(ctx, newTask(runID2, runID2.Name, nil), nil))
 	assert.Equal(t, []byte("v2"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
@@ -536,6 +537,39 @@ func TestEnqueue_MirrorFailureIsRetried(t *testing.T) {
 	runID2 := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: "run2"}
 	require.NoError(t, c.Enqueue(ctx, newTask(runID2, runID2.Name, nil), nil))
 	assert.Equal(t, []byte("v1"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// Children run in their parent's namespace, so a child enqueued after the root's copy
+// failed retries it, before a raw container child would mount the missing Secret.
+func TestEnqueue_ChildRetriesFailedMirror(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true)
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	require.NoError(t, c.k8sClient.Create(ctx, copilotSecretObj("flyte", "v1")))
+	parent := runID.Name
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, "a1", &parent), nil))
+	assert.Equal(t, []byte("v1"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// After a restart, a child of a run started before it refreshes a copy whose source changed.
+func TestEnqueue_ChildRefreshesMirrorAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true, copilotSecretObj("flyte", "v1"))
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	src := getCopilotSecret(t, c, "flyte")
+	src.Data["copilot-storage-config.yaml"] = []byte("v2")
+	require.NoError(t, c.k8sClient.Update(ctx, src))
+	c.knownNamespaces.Clear()
+	c.mirroredNamespaces.Clear()
+	parent := runID.Name
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, "a1", &parent), nil))
+	assert.Equal(t, []byte("v2"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
 }
 
 // Runs in the default namespace already have the Secret, so nothing is copied.

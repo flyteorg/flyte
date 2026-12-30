@@ -74,9 +74,11 @@ type ActionsClient struct {
 	namespaceTemplate         string
 	requireExistingNamespaces bool
 	// mirroredSecrets are Secrets in namespace that task pods mount from their own
-	// namespace, such as co-pilot's storage configuration. ensureNamespace copies them
-	// into every mapped namespace.
+	// namespace, such as co-pilot's storage configuration. ensureMirroredSecrets copies
+	// them into every mapped namespace an action is placed in.
 	mirroredSecrets []string
+	// mirroredNamespaces caches mapped namespaces whose Secrets were copied by this process.
+	mirroredNamespaces sync.Map
 	// knownNamespaces caches namespaces seen to exist, saving an API call per enqueue.
 	knownNamespaces sync.Map
 	bufferSize      int
@@ -1164,6 +1166,7 @@ func (c *ActionsClient) placeRootAction(ctx context.Context, taskAction *executo
 // take minutes to go away.
 func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) error {
 	if _, ok := c.knownNamespaces.Load(namespace); ok {
+		c.ensureMirroredSecrets(ctx, namespace)
 		return nil
 	}
 	ns := &corev1.Namespace{}
@@ -1183,16 +1186,27 @@ func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) e
 			return fmt.Errorf("failed to ensure namespace %s: %w", namespace, err)
 		}
 	}
-	if namespace != c.namespace {
-		if err := c.mirrorSecrets(ctx, namespace); err != nil {
-			// Only tasks that mount these Secrets need them, so the action still runs. The
-			// namespace is not remembered, so the next action placed there retries.
-			logger.Warnf(ctx, "Failed to copy Secrets into namespace %s: %v", namespace, err)
-			return nil
-		}
-	}
 	c.knownNamespaces.Store(namespace, struct{}{})
+	c.ensureMirroredSecrets(ctx, namespace)
 	return nil
+}
+
+// ensureMirroredSecrets copies mirroredSecrets into a mapped namespace once per process.
+// Only tasks that mount these Secrets need them, so a failed copy is logged rather than
+// failing the action, and the namespace is not remembered so the next action placed there,
+// root or child, retries.
+func (c *ActionsClient) ensureMirroredSecrets(ctx context.Context, namespace string) {
+	if namespace == c.namespace || len(c.mirroredSecrets) == 0 {
+		return
+	}
+	if _, ok := c.mirroredNamespaces.Load(namespace); ok {
+		return
+	}
+	if err := c.mirrorSecrets(ctx, namespace); err != nil {
+		logger.Warnf(ctx, "Failed to copy Secrets into namespace %s: %v", namespace, err)
+		return
+	}
+	c.mirroredNamespaces.Store(namespace, struct{}{})
 }
 
 // mirroredSecretAnnotation marks a Secret copied into a mapped namespace with the namespace
@@ -1272,6 +1286,7 @@ func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *execut
 		namespaceMissing = nsErr != nil
 	}
 	c.knownNamespaces.Delete(taskAction.Namespace)
+	c.mirroredNamespaces.Delete(taskAction.Namespace)
 	if isRoot && !c.requireExistingNamespaces && namespaceMissing {
 		if err := c.ensureNamespace(ctx, taskAction.Namespace); err != nil {
 			return err
@@ -1470,6 +1485,9 @@ func (c *ActionsClient) applyRunContext(
 	}
 	// child actions inherit run context from parent
 	inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
+	// Children run in their parent's namespace, so a copy that failed when the root was
+	// placed, or one from before a restart, is retried or refreshed here.
+	c.ensureMirroredSecrets(ctx, taskAction.Namespace)
 	return nil
 }
 
