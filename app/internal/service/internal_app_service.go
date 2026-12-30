@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 
 	appk8s "github.com/flyteorg/flyte/v2/app/internal/k8s"
@@ -14,18 +15,25 @@ import (
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app/appconnect"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings/settingsconnect"
 )
 
 // InternalAppService is the data plane implementation of the AppService.
-// It has direct K8s access via AppK8sClientInterface.
+// It has direct K8s access via AppK8sClientInterface, and resolves settings when it
+// deploys an app.
 type InternalAppService struct {
 	appconnect.UnimplementedAppServiceHandler
-	k8s appk8s.AppK8sClientInterface
+	k8s            appk8s.AppK8sClientInterface
+	settingsClient settingsconnect.SettingsServiceClient
 }
 
 // NewInternalAppService creates a new InternalAppService.
-func NewInternalAppService(k8s appk8s.AppK8sClientInterface) *InternalAppService {
-	return &InternalAppService{k8s: k8s}
+func NewInternalAppService(
+	k8s appk8s.AppK8sClientInterface,
+	settingsClient settingsconnect.SettingsServiceClient,
+) *InternalAppService {
+	return &InternalAppService{k8s: k8s, settingsClient: settingsClient}
 }
 
 // Ensure InternalAppService satisfies the generated handler interface.
@@ -47,7 +55,11 @@ func (s *InternalAppService) Create(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("app spec must include a container or pod payload"))
 	}
 
-	if err := s.k8s.Deploy(ctx, app); err != nil {
+	resolvedSpec, err := s.resolveSpec(ctx, app)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.k8s.Deploy(ctx, app, resolvedSpec); err != nil {
 		logger.Errorf(ctx, "Failed to deploy app %s: %v", app.GetMetadata().GetId().GetName(), err)
 		return nil, connect.NewError(deployErrorCode(err), err)
 	}
@@ -113,7 +125,11 @@ func (s *InternalAppService) Update(
 		}
 	default:
 		// UNSPECIFIED, STARTED, ACTIVE — deploy/redeploy the spec.
-		if err := s.k8s.Deploy(ctx, app); err != nil {
+		resolvedSpec, err := s.resolveSpec(ctx, app)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.k8s.Deploy(ctx, app, resolvedSpec); err != nil {
 			logger.Errorf(ctx, "Failed to update app %s: %v", appID.GetName(), err)
 			return nil, connect.NewError(deployErrorCode(err), err)
 		}
@@ -229,6 +245,29 @@ func (s *InternalAppService) Watch(
 			}
 		}
 	}
+}
+
+// resolveSpec returns a copy of the app's spec with the fields the request left unset
+// filled from the settings for its org, domain and project. The app itself is not
+// changed: clients send a stored spec back to restart an app, and a filled value in it
+// would look like the user's own and hide later settings changes. A failed lookup fails
+// the request, matching CreateRun, so an app never deploys without the settings an admin
+// configured.
+func (s *InternalAppService) resolveSpec(ctx context.Context, app *flyteapp.App) (*flyteapp.Spec, error) {
+	if app.GetSpec() == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("app spec is required"))
+	}
+	id := app.GetMetadata().GetId()
+	resp, err := s.settingsClient.GetSettings(ctx, connect.NewRequest(&settings.GetSettingsRequest{
+		Key: &settings.SettingsKey{Org: id.GetOrg(), Domain: id.GetDomain(), Project: id.GetProject()},
+	}))
+	if err != nil {
+		logger.Errorf(ctx, "Failed to resolve settings for app %s: %v", id.GetName(), err)
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to resolve settings: %w", err))
+	}
+	spec := proto.Clone(app.GetSpec()).(*flyteapp.Spec)
+	applyAppSettings(spec, resp.Msg.GetSettingsRecord().GetSettings())
+	return spec, nil
 }
 
 // deployErrorCode classifies a Deploy failure. An app asking for an accelerator this backend
