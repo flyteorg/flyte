@@ -135,3 +135,31 @@ func TestIsError_ErrorFileTooLarge(t *testing.T) {
 	assert.False(t, isErr)
 	assert.ErrorContains(t, err, "error file @[s3://bucket/error.pb] is too large [11] bytes, max allowed [10] bytes")
 }
+
+func TestZeroMaxPayloadSizeDisablesSizeCheck(t *testing.T) {
+	ctx := context.TODO()
+
+	opath := &pluginsIOMock.OutputFilePaths{}
+	opath.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
+	opath.EXPECT().GetOutputPath().Return("s3://bucket/outputs.pb")
+
+	store := &storageMocks.ComposedProtobufStore{}
+	store.EXPECT().Head(ctx, mock.Anything).Return(MemoryMetadata{
+		exists: true,
+		size:   11,
+	}, nil)
+
+	r := RemoteFileOutputReader{
+		OutPath:        opath,
+		store:          store,
+		maxPayloadSize: 0,
+	}
+
+	isErr, err := r.IsError(ctx)
+	assert.NoError(t, err)
+	assert.True(t, isErr)
+
+	exists, err := r.Exists(ctx)
+	assert.NoError(t, err)
+	assert.True(t, exists)
+}

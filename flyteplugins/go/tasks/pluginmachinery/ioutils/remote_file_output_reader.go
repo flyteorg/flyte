@@ -19,13 +19,18 @@ type RemoteFileOutputReader struct {
 
 var _ io.OutputReader = RemoteFileOutputReader{}
 
+// A zero limit disables the check, matching storage.limits.maxDownloadMBs.
+func (r RemoteFileOutputReader) exceedsMaxPayloadSize(size int64) bool {
+	return r.maxPayloadSize > 0 && size > r.maxPayloadSize
+}
+
 func (r RemoteFileOutputReader) IsError(ctx context.Context) (bool, error) {
 	metadata, err := r.store.Head(ctx, r.OutPath.GetErrorPath())
 	if err != nil {
 		return false, errors.Wrapf(err, "failed to read error file @[%s]", r.OutPath.GetErrorPath())
 	}
 	if metadata.Exists() {
-		if metadata.Size() > r.maxPayloadSize {
+		if r.exceedsMaxPayloadSize(metadata.Size()) {
 			return false, errors.Errorf("error file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetErrorPath(), metadata.Size(), r.maxPayloadSize)
 		}
 		return true, nil
@@ -88,7 +93,7 @@ func (r RemoteFileOutputReader) Exists(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if md.Exists() {
-		if md.Size() > r.maxPayloadSize {
+		if r.exceedsMaxPayloadSize(md.Size()) {
 			return false, errors.Errorf("output file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetOutputPath(), md.Size(), r.maxPayloadSize)
 		}
 		return true, nil
