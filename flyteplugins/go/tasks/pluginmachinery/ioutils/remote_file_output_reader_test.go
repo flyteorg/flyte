@@ -162,4 +162,9 @@ func TestZeroMaxPayloadSizeDisablesSizeCheck(t *testing.T) {
 	exists, err := r.Exists(ctx)
 	assert.NoError(t, err)
 	assert.True(t, exists)
+
+	// Like the storage readers, only zero disables the check; a negative limit still rejects.
+	r.maxPayloadSize = -1
+	_, err = r.Exists(ctx)
+	assert.ErrorContains(t, err, "is too large")
 }

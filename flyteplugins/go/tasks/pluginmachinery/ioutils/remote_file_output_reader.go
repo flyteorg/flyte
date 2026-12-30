@@ -21,7 +21,7 @@ var _ io.OutputReader = RemoteFileOutputReader{}
 
 // A zero limit disables the check, matching storage.limits.maxDownloadMBs.
 func (r RemoteFileOutputReader) exceedsMaxPayloadSize(size int64) bool {
-	return r.maxPayloadSize > 0 && size > r.maxPayloadSize
+	return r.maxPayloadSize != 0 && size > r.maxPayloadSize
 }
 
 func (r RemoteFileOutputReader) IsError(ctx context.Context) (bool, error) {
