@@ -503,6 +503,7 @@ func (r *TaskActionReconciler) backoffRequeue(
 	timeouts taskTimeouts,
 	remaining time.Duration,
 ) ctrl.Result {
+	remaining = r.backoffWait(taskAction, remaining)
 	if actionEnd, ok := actionDeadline(taskAction, timeouts.deadline); ok {
 		if untilDeadline := actionEnd.Sub(r.now()); untilDeadline < remaining {
 			remaining = untilDeadline
@@ -522,7 +523,7 @@ func (r *TaskActionReconciler) timeoutAwareRequeue(
 	requeueAfter := r.requeueDuration()
 	// Nothing happens while a retry waits out its backoff, so come back when it ends.
 	if remaining := r.backoffRemaining(taskAction); remaining > 0 {
-		requeueAfter = remaining
+		requeueAfter = r.backoffWait(taskAction, remaining)
 	}
 	deadline, ok := effectiveDeadline(taskAction, timeouts)
 	// A queued attempt is also due when its queue budget ends.
@@ -1267,11 +1268,12 @@ func (r *TaskActionReconciler) reconcileTask(
 	// unless the action deadline passes first: then it is timed out below instead.
 	actionEnd, hasActionDeadline := actionDeadline(taskAction, timeouts.deadline)
 	actionDeadlinePassed := hasActionDeadline && !r.now().Before(actionEnd)
-	if remaining := r.backoffRemaining(taskAction); remaining > 0 && !actionDeadlinePassed {
-		return r.backoffRequeue(taskAction, timeouts, remaining), nil
-	}
+	backoffRemaining := r.backoffRemaining(taskAction)
+	waitingOutBackoff := backoffRemaining > 0 && !actionDeadlinePassed
 	retryLaunchableAt := taskAction.Status.NextAttemptAt
-	taskAction.Status.NextAttemptAt = nil
+	if !waitingOutBackoff {
+		taskAction.Status.NextAttemptAt = nil
+	}
 
 	// Build PluginStateManager from persisted state
 	stateMgr := plugin.NewPluginStateManager(
@@ -1291,6 +1293,15 @@ func (r *TaskActionReconciler) reconcileTask(
 	if err != nil {
 		logger.Error(err, "failed to build task execution context")
 		return r.timeoutAwareRequeue(taskAction, timeouts), nil
+	}
+
+	if waitingOutBackoff {
+		// The retry keeps the previous attempt's serializable cache reservation across
+		// its backoff, so renew it here; backoffRequeue returns within the heartbeat.
+		if err := r.maintainCacheReservation(ctx, taskAction, tCtx); err != nil {
+			logger.Error(err, "failed to renew cache reservation during retry backoff, will retry")
+		}
+		return r.backoffRequeue(taskAction, timeouts, backoffRemaining), nil
 	}
 
 	r.ensureAttemptQueuedAt(taskAction, retryLaunchableAt)

@@ -222,6 +222,31 @@ func (r *TaskActionReconciler) releaseCacheReservation(ctx context.Context, cach
 	return r.Catalog.ReleaseReservation(ctx, cacheCfg.key, cacheCfg.ownerID)
 }
 
+// backoffWait is how long a retry waiting out remaining of its backoff sleeps before the
+// next reconcile. A retry keeps its serializable cache reservation between attempts, and
+// only a reconcile renews it, so it wakes within the heartbeat rather than let the lease
+// lapse and another action take the key.
+func (r *TaskActionReconciler) backoffWait(taskAction *flyteorgv1.TaskAction, remaining time.Duration) time.Duration {
+	if heartbeat := r.cacheReservationHeartbeat(); remaining > heartbeat && r.holdsCacheReservation(taskAction) {
+		return heartbeat
+	}
+	return remaining
+}
+
+// holdsCacheReservation reports whether taskAction's task serializes cache population, and
+// so holds a cache reservation while it runs and between its attempts.
+func (r *TaskActionReconciler) holdsCacheReservation(taskAction *flyteorgv1.TaskAction) bool {
+	if r.Catalog == nil || taskAction.Spec.OverwriteCache || len(taskAction.Spec.TaskTemplate) == 0 {
+		return false
+	}
+	taskTemplate := &corepb.TaskTemplate{}
+	if err := proto.Unmarshal(taskAction.Spec.TaskTemplate, taskTemplate); err != nil {
+		return false
+	}
+	metadata := taskTemplate.GetMetadata()
+	return metadata.GetDiscoverable() && metadata.GetCacheSerializable()
+}
+
 func (r *TaskActionReconciler) maintainCacheReservation(
 	ctx context.Context,
 	taskAction *flyteorgv1.TaskAction,
