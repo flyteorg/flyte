@@ -17,6 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -106,6 +107,15 @@ func TestEnqueueTask_CreateError(t *testing.T) {
 			check: func(t *testing.T, err error) {
 				assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 				assert.True(t, apierrors.IsAlreadyExists(err), "expected wrapped AlreadyExists error, got %v", err)
+			},
+		},
+		{
+			name: "invalid object maps to CodeInvalidArgument",
+			createErr: apierrors.NewInvalid(schema.GroupKind{Group: "flyte.org", Kind: "TaskAction"}, "run1-a1",
+				field.ErrorList{field.Invalid(field.NewPath("metadata", "labels"), "bad value", "a valid label must be ...")}),
+			check: func(t *testing.T, err error) {
+				assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				assert.True(t, apierrors.IsInvalid(err), "expected wrapped Invalid error, got %v", err)
 			},
 		},
 		{
