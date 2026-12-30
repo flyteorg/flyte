@@ -1340,24 +1340,72 @@ func MergeBasePodSpecOntoTemplate(templatePodSpec *v1.PodSpec, basePodSpec *v1.P
 	return mergedPodSpec, nil
 }
 
-// scalarPointerOverride makes mergo override a pointer to a scalar with any non-nil source. By default mergo
-// treats a pointer to a zero value as unset and keeps the destination's value.
-type scalarPointerOverride struct{}
+// overlayTransformer adjusts how mergo merges an overlay onto a base where its defaults give the wrong result.
+type overlayTransformer struct{}
 
-func (scalarPointerOverride) Transformer(typ reflect.Type) func(dst, src reflect.Value) error {
-	if typ.Kind() != reflect.Ptr {
+func (overlayTransformer) Transformer(typ reflect.Type) func(dst, src reflect.Value) error {
+	replace := func(dst, src reflect.Value) error {
+		if !src.IsZero() && dst.CanSet() {
+			dst.Set(src)
+		}
 		return nil
 	}
-	switch typ.Elem().Kind() {
-	case reflect.Bool, reflect.Int32, reflect.Int64, reflect.String:
-		return func(dst, src reflect.Value) error {
-			if !src.IsNil() && dst.CanSet() {
-				dst.Set(src)
-			}
-			return nil
+
+	// Only one member of these may be set, or its type decides which other fields may be. Merging the base's
+	// choice with a different one from the overlay gives a pod Kubernetes rejects.
+	switch typ {
+	case reflect.TypeOf(v1.ProbeHandler{}), reflect.TypeOf(v1.LifecycleHandler{}),
+		reflect.TypeOf(v1.SeccompProfile{}), reflect.TypeOf(v1.AppArmorProfile{}):
+		return replace
+	}
+
+	// mergo treats a pointer to a zero value as unset and keeps the base's value.
+	if typ.Kind() == reflect.Ptr {
+		switch typ.Elem().Kind() {
+		case reflect.Bool, reflect.Int32, reflect.Int64, reflect.String:
+			return replace
 		}
 	}
 	return nil
+}
+
+func mergeOverlay(dst, overlay interface{}) error {
+	return mergo.Merge(dst, overlay, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(overlayTransformer{}))
+}
+
+// mergeOverlayContainer merges overlay onto container. A command or args set in the overlay replace the ones in
+// container instead of being appended to them.
+func mergeOverlayContainer(container *v1.Container, overlay v1.Container) error {
+	if len(overlay.Command) > 0 {
+		container.Command = nil
+	}
+	if len(overlay.Args) > 0 {
+		container.Args = nil
+	}
+	if err := mergeOverlay(container, overlay); err != nil {
+		return err
+	}
+	reconcileOverlayResources(&container.Resources, overlay.Resources)
+	return nil
+}
+
+// reconcileOverlayResources keeps merged valid when overlay sets only the request or only the limit of a resource
+// and the inherited counterpart conflicts with it: Kubernetes rejects a request above its limit. The value set in
+// the overlay wins.
+func reconcileOverlayResources(merged *v1.ResourceRequirements, overlay v1.ResourceRequirements) {
+	for name, request := range merged.Requests {
+		limit, ok := merged.Limits[name]
+		if !ok || request.Cmp(limit) <= 0 {
+			continue
+		}
+		_, overlayRequest := overlay.Requests[name]
+		_, overlayLimit := overlay.Limits[name]
+		if overlayRequest && !overlayLimit {
+			merged.Limits[name] = request
+		} else if overlayLimit && !overlayRequest {
+			merged.Requests[name] = limit
+		}
+	}
 }
 
 // MergeOverlayPodSpecOntoBase merges a customized pod spec onto a base pod spec. At a container level it will
@@ -1369,7 +1417,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 	}
 
 	mergedPodSpec := basePodSpec.DeepCopy()
-	if err := mergo.Merge(mergedPodSpec, overlayPodSpec, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(scalarPointerOverride{})); err != nil {
+	if err := mergeOverlay(mergedPodSpec, overlayPodSpec); err != nil {
 		return nil, err
 	}
 
@@ -1381,8 +1429,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 
 		for _, overlayContainer := range overlayPodSpec.Containers {
 			if mergedContainer.Name == overlayContainer.Name {
-				err := mergo.Merge(mergedContainer, overlayContainer, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(scalarPointerOverride{}))
-				if err != nil {
+				if err := mergeOverlayContainer(mergedContainer, overlayContainer); err != nil {
 					return nil, err
 				}
 			}
@@ -1400,8 +1447,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 
 		for _, overlayInitContainer := range overlayPodSpec.InitContainers {
 			if mergedInitContainer.Name == overlayInitContainer.Name {
-				err := mergo.Merge(mergedInitContainer, overlayInitContainer, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(scalarPointerOverride{}))
-				if err != nil {
+				if err := mergeOverlayContainer(mergedInitContainer, overlayInitContainer); err != nil {
 					return nil, err
 				}
 			}

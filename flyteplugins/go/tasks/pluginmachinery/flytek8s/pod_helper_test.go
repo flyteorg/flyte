@@ -13,9 +13,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	pluginsCoreMock "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
@@ -5210,6 +5212,80 @@ func TestMergeOverlayPodSpecOntoBase_ZeroValuedPointers(t *testing.T) {
 	assert.True(t, *merged.Containers[0].SecurityContext.ReadOnlyRootFilesystem, "unset in the overlay")
 	assert.True(t, *merged.SecurityContext.RunAsNonRoot, "unset in the overlay")
 	assert.True(t, *base.EnableServiceLinks, "the base is not modified")
+}
+
+// A container the overlay and the base both have must stay valid, and run what the overlay says, for every
+// container and init container.
+func TestMergeOverlayPodSpecOntoBase_ConflictingContainerFields(t *testing.T) {
+	storage := func(size string) v1.ResourceList {
+		return v1.ResourceList{v1.ResourceEphemeralStorage: resource.MustParse(size)}
+	}
+	httpGet := v1.ProbeHandler{HTTPGet: &v1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(80)}}
+	exec := v1.ProbeHandler{Exec: &v1.ExecAction{Command: []string{"check"}}}
+	localhostProfile := "platform.json"
+	base := v1.Container{
+		Name:           "shared",
+		Command:        []string{"platform"},
+		Args:           []string{"--platform"},
+		Resources:      v1.ResourceRequirements{Requests: storage("1Gi"), Limits: storage("2Gi")},
+		ReadinessProbe: &v1.Probe{ProbeHandler: httpGet, PeriodSeconds: 7},
+		LivenessProbe:  &v1.Probe{ProbeHandler: httpGet},
+		Lifecycle:      &v1.Lifecycle{PreStop: &v1.LifecycleHandler{HTTPGet: httpGet.HTTPGet}},
+		SecurityContext: &v1.SecurityContext{SeccompProfile: &v1.SeccompProfile{
+			Type: v1.SeccompProfileTypeLocalhost, LocalhostProfile: &localhostProfile,
+		}},
+	}
+	overlay := v1.Container{
+		Name:            "shared",
+		Command:         []string{"custom"},
+		Args:            []string{"--custom"},
+		Resources:       v1.ResourceRequirements{Requests: storage("9Gi")},
+		ReadinessProbe:  &v1.Probe{ProbeHandler: exec},
+		Lifecycle:       &v1.Lifecycle{PreStop: &v1.LifecycleHandler{Exec: exec.Exec}},
+		SecurityContext: &v1.SecurityContext{SeccompProfile: &v1.SeccompProfile{Type: v1.SeccompProfileTypeRuntimeDefault}},
+	}
+
+	merged, err := MergeOverlayPodSpecOntoBase(
+		&v1.PodSpec{Containers: []v1.Container{{Name: "main"}, base}, InitContainers: []v1.Container{base}},
+		&v1.PodSpec{Containers: []v1.Container{overlay}, InitContainers: []v1.Container{overlay}},
+	)
+	require.NoError(t, err)
+	require.Len(t, merged.Containers, 2)
+	require.Len(t, merged.InitContainers, 1)
+	for _, c := range []v1.Container{merged.Containers[1], merged.InitContainers[0]} {
+		assert.Equal(t, overlay.Command, c.Command)
+		assert.Equal(t, overlay.Args, c.Args)
+		assert.Equal(t, "9Gi", c.Resources.Limits.StorageEphemeral().String())
+		assert.Equal(t, &v1.Probe{ProbeHandler: exec, PeriodSeconds: 7}, c.ReadinessProbe)
+		assert.Equal(t, base.LivenessProbe, c.LivenessProbe, "unset in the overlay")
+		assert.Equal(t, overlay.Lifecycle, c.Lifecycle)
+		assert.Equal(t, overlay.SecurityContext, c.SecurityContext)
+	}
+}
+
+func TestReconcileOverlayResources(t *testing.T) {
+	storage := func(size string) v1.ResourceList {
+		if size == "" {
+			return nil
+		}
+		return v1.ResourceList{v1.ResourceEphemeralStorage: resource.MustParse(size)}
+	}
+	for name, tc := range map[string]struct {
+		mergedRequest, mergedLimit, customRequest, customLimit string
+		request, limit                                         string
+	}{
+		"custom request raises inherited limit":  {"9Gi", "2Gi", "9Gi", "", "9Gi", "9Gi"},
+		"custom limit lowers inherited request":  {"4Gi", "2Gi", "", "2Gi", "2Gi", "2Gi"},
+		"compatible values are kept":             {"1Gi", "2Gi", "1Gi", "", "1Gi", "2Gi"},
+		"a conflict set by the user is not ours": {"9Gi", "2Gi", "9Gi", "2Gi", "9Gi", "2Gi"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			merged := v1.ResourceRequirements{Requests: storage(tc.mergedRequest), Limits: storage(tc.mergedLimit)}
+			reconcileOverlayResources(&merged, v1.ResourceRequirements{Requests: storage(tc.customRequest), Limits: storage(tc.customLimit)})
+			assert.Equal(t, tc.request, merged.Requests.StorageEphemeral().String())
+			assert.Equal(t, tc.limit, merged.Limits.StorageEphemeral().String())
+		})
+	}
 }
 
 func TestMergePodSpecs_KeepOneVolumePerNameAndMountPerPath(t *testing.T) {

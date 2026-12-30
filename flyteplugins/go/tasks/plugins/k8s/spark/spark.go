@@ -253,10 +253,9 @@ func createSparkPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCo
 // match nothing in basePodSpec are appended, where MergeOverlayPodSpecOntoBase drops them.
 func overlayCustomPodSpec(basePodSpec, customPodSpec *v1.PodSpec, primaryContainerName, sparkContainerName string) (*v1.PodSpec, error) {
 	overlay := customPodSpec.DeepCopy()
-	sparkContainer := findContainer(overlay.Containers, sparkContainerName)
-	if sparkContainer == nil {
-		if sparkContainer = findContainer(overlay.Containers, primaryContainerName); sparkContainer != nil {
-			sparkContainer.Name = sparkContainerName
+	if findContainer(overlay.Containers, sparkContainerName) == nil {
+		if primary := findContainer(overlay.Containers, primaryContainerName); primary != nil {
+			primary.Name = sparkContainerName
 		}
 	}
 
@@ -264,33 +263,9 @@ func overlayCustomPodSpec(basePodSpec, customPodSpec *v1.PodSpec, primaryContain
 	if err != nil {
 		return nil, err
 	}
-	if sparkContainer != nil {
-		if mergedContainer := findContainer(merged.Containers, sparkContainerName); mergedContainer != nil {
-			reconcileResources(&mergedContainer.Resources, sparkContainer.Resources)
-		}
-	}
 	merged.Containers = appendUnmatchedContainers(merged.Containers, overlay.Containers)
 	merged.InitContainers = appendUnmatchedContainers(merged.InitContainers, overlay.InitContainers)
 	return merged, nil
-}
-
-// reconcileResources keeps merged valid when custom sets only the request or only the limit of a
-// resource and the inherited counterpart conflicts with it: Kubernetes rejects a request above its
-// limit. The value the user set wins.
-func reconcileResources(merged *v1.ResourceRequirements, custom v1.ResourceRequirements) {
-	for name, request := range merged.Requests {
-		limit, ok := merged.Limits[name]
-		if !ok || request.Cmp(limit) <= 0 {
-			continue
-		}
-		_, customRequest := custom.Requests[name]
-		_, customLimit := custom.Limits[name]
-		if customRequest && !customLimit {
-			merged.Limits[name] = request
-		} else if customLimit && !customRequest {
-			merged.Requests[name] = limit
-		}
-	}
 }
 
 func findContainer(containers []v1.Container, name string) *v1.Container {

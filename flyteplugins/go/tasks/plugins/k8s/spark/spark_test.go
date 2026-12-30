@@ -1989,31 +1989,6 @@ func TestBuildResourceCustomPodSpecSparkContainer(t *testing.T) {
 	}
 }
 
-func TestReconcileResources(t *testing.T) {
-	storage := func(size string) corev1.ResourceList {
-		if size == "" {
-			return nil
-		}
-		return corev1.ResourceList{corev1.ResourceEphemeralStorage: resource.MustParse(size)}
-	}
-	for name, tc := range map[string]struct {
-		mergedRequest, mergedLimit, customRequest, customLimit string
-		request, limit                                         string
-	}{
-		"custom request raises inherited limit":  {"9Gi", "2Gi", "9Gi", "", "9Gi", "9Gi"},
-		"custom limit lowers inherited request":  {"4Gi", "2Gi", "", "2Gi", "2Gi", "2Gi"},
-		"compatible values are kept":             {"1Gi", "2Gi", "1Gi", "", "1Gi", "2Gi"},
-		"a conflict set by the user is not ours": {"9Gi", "2Gi", "9Gi", "2Gi", "9Gi", "2Gi"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			merged := corev1.ResourceRequirements{Requests: storage(tc.mergedRequest), Limits: storage(tc.mergedLimit)}
-			reconcileResources(&merged, corev1.ResourceRequirements{Requests: storage(tc.customRequest), Limits: storage(tc.customLimit)})
-			assert.Equal(t, tc.request, merged.Requests.StorageEphemeral().String())
-			assert.Equal(t, tc.limit, merged.Limits.StorageEphemeral().String())
-		})
-	}
-}
-
 func TestBuildResourceSparkPodTemplateMetadataOnCR(t *testing.T) {
 	assert.NoError(t, config.SetK8sPluginConfig(defaultPluginConfig()))
 
