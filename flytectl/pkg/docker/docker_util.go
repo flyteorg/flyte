@@ -60,10 +60,14 @@ var (
 	ExtraHosts         = []string{"host.docker.internal:host-gateway"}
 )
 
-// GetDockerClient will returns the docker client
+// GetDockerClient returns a client for the daemon of the active Docker context
 func GetDockerClient() (Docker, error) {
 	if Client == nil {
-		cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		opts, err := dockerClientOpts()
+		if err != nil {
+			return nil, err
+		}
+		cli, err := client.NewClientWithOpts(opts...)
 		if err != nil {
 			fmt.Printf("%v Please Check your docker client %v \n", emoji.GrimacingFace, emoji.Whale)
 			return nil, err
