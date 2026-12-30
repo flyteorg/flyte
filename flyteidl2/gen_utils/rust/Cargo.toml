@@ -2,6 +2,11 @@
 name = "flyteidl2"
 version = "0.1.0"
 edition = "2021"
+# Lowest Rust toolchain the crate must build with (the CI image in gen.Dockerfile).
+# Resolver 3 then prefers dependency versions that support it, so a new
+# release that needs a newer compiler is not picked up by `cargo update`.
+rust-version = "1.85"
+resolver = "3"
 description = "Rust bindings and utilities for FlyteIDL protobufs."
 license = "Apache-2.0"
 
