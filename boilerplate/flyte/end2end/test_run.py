@@ -15,6 +15,28 @@ from flytekit.remote.executions import FlyteWorkflowExecution
 WAIT_TIME = 10
 MAX_ATTEMPTS = 200
 
+# The flytesnacks manifest of released versions (v0.3.341 and earlier) passes CSV files
+# from people.sc.fsu.edu as inputs, and that site no longer serves them. flytesnacks
+# keeps copies of the same files in its repository.
+MOVED_INPUT_URLS = {
+    "https://people.sc.fsu.edu/~jburkardt/data/csv/": (
+        "https://raw.githubusercontent.com/flyteorg/flytesnacks/"
+        "2ab1024356589054fc91dceaa36964465307e576/examples/data_types_and_io/test_data/"
+    ),
+}
+
+def replace_moved_urls(value):
+    if isinstance(value, str):
+        for old, new in MOVED_INPUT_URLS.items():
+            if value.startswith(old):
+                return new + value[len(old):]
+        return value
+    if isinstance(value, list):
+        return [replace_moved_urls(item) for item in value]
+    if isinstance(value, dict):
+        return {key: replace_moved_urls(item) for key, item in value.items()}
+    return value
+
 def execute_workflow(
     remote: FlyteRemote,
     version,
@@ -24,6 +46,7 @@ def execute_workflow(
 ):
     print(f"Fetching workflow={workflow_name} and version={version}")
     wf = remote.fetch_workflow(name=workflow_name, version=version)
+    inputs = replace_moved_urls(inputs)
     return remote.execute(wf, inputs=inputs, wait=False, cluster_pool=cluster_pool_name)
 
 def executions_finished(
