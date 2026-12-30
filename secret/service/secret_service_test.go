@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
 	k8sRuntime "k8s.io/apimachinery/pkg/runtime"
 	k8sFake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -231,6 +232,107 @@ func TestK8sSecretWrittenByServiceIsReadableByWebhookFetcher(t *testing.T) {
 			assert.Equal(t, expectedID, foundID, "secret created at %s scope was not found at the expected lookup scope", tc.scope)
 		})
 	}
+}
+
+// getWebhookImagePullSecret reads the Secret the pod webhook looks up in its reference namespace
+// (findAndAddImagePullSecret) for an org-scoped secret requested by a task pod.
+func getWebhookImagePullSecret(ctx context.Context, k client.Client, name string) (*corev1.Secret, error) {
+	ref := &corev1.Secret{}
+	err := k.Get(ctx, client.ObjectKey{
+		Name:      flytesecret.ToImagePullK8sName(flytesecret.SecretNameComponents{Org: defaultOrganization, Name: name}),
+		Namespace: secretNamespace(),
+	}, ref)
+	return ref, err
+}
+
+func TestSecretService_ImagePullSecretLifecycle(t *testing.T) {
+	ctx := context.Background()
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	dockerConfig := []byte(`{"auths":{"ghcr.io":{"auth":"dXNlcjpwYXNz"}}}`)
+
+	_, err := s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id: id,
+		SecretSpec: &secretpb.SecretSpec{
+			Type:  secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET,
+			Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: dockerConfig},
+		},
+	}))
+	require.NoError(t, err)
+
+	ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err, "the webhook has no image pull secret to attach to task pods")
+	assert.Equal(t, corev1.SecretTypeDockerConfigJson, ref.Type)
+	assert.Equal(t, dockerConfig, ref.Data[corev1.DockerConfigJsonKey])
+	for key, value := range flytesecret.ImagePullLabels {
+		assert.Equal(t, value, ref.Labels[key])
+	}
+
+	got, err := s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	require.NoError(t, err)
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET, got.Msg.GetSecret().GetSecretMetadata().GetType())
+
+	list, err := s.ListSecrets(ctx, connect.NewRequest(&secretpb.ListSecretsRequest{}))
+	require.NoError(t, err)
+	require.Len(t, list.Msg.GetSecrets(), 1, "the image pull reference secret must not be listed as a separate secret")
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET, list.Msg.GetSecrets()[0].GetSecretMetadata().GetType())
+
+	// flyte-sdk's Secret.update always sends SECRET_TYPE_GENERIC; the stored type decides.
+	rotated := []byte(`{"auths":{"ghcr.io":{"auth":"dXNlcjpuZXc="}}}`)
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: rotated}},
+	}))
+	require.NoError(t, err)
+	ref, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, rotated, ref.Data[corev1.DockerConfigJsonKey])
+
+	_, err = s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+	require.NoError(t, err)
+	_, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	assert.True(t, k8sErrors.IsNotFound(err), "deleting the secret must remove its image pull secret, got %v", err)
+}
+
+func TestSecretService_GenericSecretHasNoImagePullSecret(t *testing.T) {
+	ctx := context.Background()
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "token"}
+
+	_, err := s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_StringValue{StringValue: "{}"}},
+	}))
+	require.NoError(t, err)
+
+	_, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	assert.True(t, k8sErrors.IsNotFound(err), "a generic secret must not be attached as an image pull secret, got %v", err)
+
+	got, err := s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	require.NoError(t, err)
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_GENERIC, got.Msg.GetSecret().GetSecretMetadata().GetType())
+}
+
+func TestSecretService_ImagePullSecretRejectsInvalidDockerConfig(t *testing.T) {
+	ctx := context.Background()
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+
+	_, err := s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id: id,
+		SecretSpec: &secretpb.SecretSpec{
+			Type:  secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET,
+			Value: &secretpb.SecretSpec_StringValue{StringValue: "not json"},
+		},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	_, err = s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "a rejected image pull secret must not be stored")
 }
 
 // Every write path must invalidate the webhook's secret cache, otherwise a task admitted after

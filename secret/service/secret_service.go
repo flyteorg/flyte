@@ -34,6 +34,11 @@ const (
 	projectLabelKey         = "app.flyte.org/project"
 	domainLabelKey          = "app.flyte.org/domain"
 
+	// secretTypeLabelKey records SECRET_TYPE_IMAGE_PULL_SECRET on the managed Secret so Get/List
+	// can report the type and Update/Delete know to maintain the companion image pull Secret.
+	secretTypeLabelKey       = "app.flyte.org/secret-type"
+	imagePullSecretTypeLabel = "image-pull"
+
 	// cacheInvalidationTimeout bounds the best-effort call to the webhook's invalidation
 	// endpoint so a wedged webhook can't stall secret writes.
 	cacheInvalidationTimeout = 5 * time.Second
@@ -245,6 +250,13 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
+	var imagePullSecret *corev1.Secret
+	if req.Msg.GetSecretSpec().GetType() == secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET {
+		if imagePullSecret, err = buildImagePullK8sSecret(secretNamespace(), req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+	}
+
 	if err := s.k8sClient.Create(ctx, k8sSecret); err != nil {
 		if k8sErrors.IsAlreadyExists(err) {
 			return nil, connect.NewError(connect.CodeAlreadyExists, err)
@@ -253,9 +265,111 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
+	if imagePullSecret != nil {
+		if err := s.upsertImagePullSecret(ctx, imagePullSecret); err != nil {
+			logger.Errorf(ctx, "failed to write image pull secret %v: %v", imagePullSecret.GetName(), err)
+			// Roll back so the secret is not left half-created and a retry does not hit AlreadyExists.
+			if delErr := s.k8sClient.Delete(ctx, k8sSecret); delErr != nil && !k8sErrors.IsNotFound(delErr) {
+				logger.Errorf(ctx, "failed to roll back secret %v: %v", encodedName, delErr)
+			}
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+
 	s.invalidateWebhookSecretCache(ctx, req.Msg.GetId())
 
 	return connect.NewResponse(&secretpb.CreateSecretResponse{}), nil
+}
+
+// imagePullSecretComponents names the image pull Secret the way the pod webhook derives it from
+// task pod labels, so the webhook finds it in its reference namespace and attaches it to the pod.
+func imagePullSecretComponents(id *secretpb.SecretIdentifier) flytesecret.SecretNameComponents {
+	return flytesecret.SecretNameComponents{
+		Org:     defaultOrganization,
+		Domain:  id.GetDomain(),
+		Project: id.GetProject(),
+		Name:    id.GetName(),
+	}
+}
+
+func specValueBytes(spec *secretpb.SecretSpec) ([]byte, error) {
+	switch v := spec.GetValue().(type) {
+	case *secretpb.SecretSpec_StringValue:
+		return []byte(v.StringValue), nil
+	case *secretpb.SecretSpec_BinaryValue:
+		return v.BinaryValue, nil
+	default:
+		return nil, fmt.Errorf("string or binary value expected, got %T", v)
+	}
+}
+
+// buildImagePullK8sSecret builds the kubernetes.io/dockerconfigjson Secret the pod webhook mirrors
+// into task namespaces and adds to pod.spec.imagePullSecrets.
+func buildImagePullK8sSecret(namespace string, id *secretpb.SecretIdentifier, spec *secretpb.SecretSpec) (*corev1.Secret, error) {
+	value, err := specValueBytes(spec)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(value) {
+		return nil, fmt.Errorf("image pull secret %q must be a dockerconfigjson document", id.GetName())
+	}
+	components := imagePullSecretComponents(id)
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      flytesecret.ToImagePullK8sName(components),
+			Namespace: namespace,
+			Labels:    flytesecret.ToImagePullK8sLabels(components),
+		},
+		Type: corev1.SecretTypeDockerConfigJson,
+		Data: map[string][]byte{corev1.DockerConfigJsonKey: value},
+	}, nil
+}
+
+// upsertImagePullSecret creates desired, or overwrites a Secret left behind under the same name.
+func (s *SecretService) upsertImagePullSecret(ctx context.Context, desired *corev1.Secret) error {
+	existing := &corev1.Secret{}
+	err := s.k8sClient.Get(ctx, client.ObjectKeyFromObject(desired), existing)
+	if k8sErrors.IsNotFound(err) {
+		return s.k8sClient.Create(ctx, desired)
+	}
+	if err != nil {
+		return err
+	}
+	if existing.Type != desired.Type {
+		// Secret type is immutable, so replace the Secret instead of updating it.
+		if err := s.k8sClient.Delete(ctx, existing); err != nil && !k8sErrors.IsNotFound(err) {
+			return err
+		}
+		return s.k8sClient.Create(ctx, desired)
+	}
+	existing.Labels = desired.Labels
+	existing.Data = desired.Data
+	existing.StringData = nil
+	return s.k8sClient.Update(ctx, existing)
+}
+
+func (s *SecretService) deleteImagePullSecret(ctx context.Context, id *secretpb.SecretIdentifier) error {
+	imagePullSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      flytesecret.ToImagePullK8sName(imagePullSecretComponents(id)),
+			Namespace: secretNamespace(),
+		},
+	}
+	if err := s.k8sClient.Delete(ctx, imagePullSecret); err != nil && !k8sErrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func isImagePullK8sSecret(k8sSecret *corev1.Secret) bool {
+	return k8sSecret.GetLabels()[secretTypeLabelKey] == imagePullSecretTypeLabel
+}
+
+func secretTypeOf(k8sSecret *corev1.Secret) secretpb.SecretType {
+	if isImagePullK8sSecret(k8sSecret) {
+		return secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET
+	}
+	return secretpb.SecretType_SECRET_TYPE_GENERIC
 }
 
 func (s *SecretService) UpdateSecret(ctx context.Context, req *connect.Request[secretpb.UpdateSecretRequest]) (*connect.Response[secretpb.UpdateSecretResponse], error) {
@@ -281,6 +395,13 @@ func (s *SecretService) UpdateSecret(ctx context.Context, req *connect.Request[s
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 
+	var imagePullSecret *corev1.Secret
+	if isImagePullK8sSecret(existing) {
+		if imagePullSecret, err = buildImagePullK8sSecret(secretNamespace(), req.Msg.GetId(), req.Msg.GetSecretSpec()); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+	}
+
 	switch v := req.Msg.GetSecretSpec().GetValue().(type) {
 	case *secretpb.SecretSpec_StringValue:
 		existing.StringData = map[string]string{encodedName: v.StringValue}
@@ -298,6 +419,13 @@ func (s *SecretService) UpdateSecret(ctx context.Context, req *connect.Request[s
 		}
 		logger.Errorf(ctx, "failed to update secret %v: %v", encodedName, err)
 		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	if imagePullSecret != nil {
+		if err := s.upsertImagePullSecret(ctx, imagePullSecret); err != nil {
+			logger.Errorf(ctx, "failed to write image pull secret %v: %v", imagePullSecret.GetName(), err)
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
 	}
 
 	s.invalidateWebhookSecretCache(ctx, req.Msg.GetId())
@@ -333,6 +461,7 @@ func (s *SecretService) GetSecret(ctx context.Context, req *connect.Request[secr
 			SecretMetadata: &secretpb.SecretMetadata{
 				CreatedTime:  timestamppb.New(k8sSecret.GetCreationTimestamp().Time),
 				SecretStatus: fullyPresentStatus(),
+				Type:         secretTypeOf(k8sSecret),
 			},
 		},
 	}), nil
@@ -366,6 +495,10 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 
 	if err := s.k8sClient.Delete(ctx, k8sSecret); err != nil {
 		if k8sErrors.IsNotFound(err) {
+			// Still drop a companion image pull Secret left behind by an earlier partial delete.
+			if err := s.deleteImagePullSecret(ctx, req.Msg.GetId()); err != nil {
+				logger.Warnf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
+			}
 			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("secret %v not found", req.Msg.GetId().GetName()))
 		}
 		logger.Errorf(ctx, "failed to delete secret %v: %v", encodedName, err)
@@ -373,6 +506,11 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 	}
 
 	logger.Debugf(ctx, "deleted k8s secret %v", k8sSecretName)
+
+	if err := s.deleteImagePullSecret(ctx, req.Msg.GetId()); err != nil {
+		logger.Errorf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
 
 	return connect.NewResponse(&secretpb.DeleteSecretResponse{}), nil
 }
@@ -432,6 +570,7 @@ func (s *SecretService) ListSecrets(ctx context.Context, req *connect.Request[se
 			SecretMetadata: &secretpb.SecretMetadata{
 				CreatedTime:  timestamppb.New(k8sSecret.GetCreationTimestamp().Time),
 				SecretStatus: fullyPresentStatus(),
+				Type:         secretTypeOf(&k8sSecret),
 			},
 		})
 	}
@@ -470,6 +609,9 @@ func buildK8sSecret(encodedName, k8sSecretName, namespace string, id *secretpb.S
 	}
 	if id.GetProject() != "" {
 		labels[projectLabelKey] = id.GetProject()
+	}
+	if spec.GetType() == secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET {
+		labels[secretTypeLabelKey] = imagePullSecretTypeLabel
 	}
 	k8sSecret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
