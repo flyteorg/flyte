@@ -213,6 +213,11 @@ message DefaultSettings {
   // Resource defaults for every action in this run. Resolved by the server at creation from the org, project and
   // domain task_resource settings; a caller-supplied value is currently overwritten.
   TaskResourceDefaults task_resource_defaults = 2;
+
+  // Environment variables for every action in this run, with the lowest priority: a task's own env and RunSpec.envs
+  // both win on the same key. Resolved by the server at creation from the org, project and domain
+  // environment_variables settings; a caller-supplied value is currently overwritten.
+  Envs envs = 3;
 }
 
 // Resolved task_resource settings for a run: what a task pod gets when its template is silent, and the ceiling

@@ -2248,7 +2248,8 @@ func TestCreateRun_RejectsNULLabel(t *testing.T) {
 }
 
 // TestCreateRun_AppliesSettingsMaps verifies settings labels, annotations and env vars
-// reach the enqueued run spec, with the request's own entry winning on a shared key.
+// reach the enqueued run spec. Settings env vars stay apart from the request's, so the
+// request's override a task's own env and the settings' do not.
 func TestCreateRun_AppliesSettingsMaps(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{}
 	taskRepo := &repoMocks.TaskRepo{}
@@ -2307,8 +2308,9 @@ func TestCreateRun_AppliesSettingsMaps(t *testing.T) {
 
 	assert.Equal(t, map[string]string{"team": "ml"}, got.GetLabels().GetValues())
 	assert.Equal(t, map[string]string{"owner": "alice"}, got.GetAnnotations().GetValues())
-	assert.True(t, proto.Equal(envs("LOG_LEVEL", "debug", "REGION", "us-east-1"), got.GetEnvs()),
-		"envs: got %v", got.GetEnvs())
+	assert.True(t, proto.Equal(envs("LOG_LEVEL", "debug"), got.GetEnvs()), "envs: got %v", got.GetEnvs())
+	defaults := got.GetDefaultSettings().GetEnvs()
+	assert.True(t, proto.Equal(envs("LOG_LEVEL", "info", "REGION", "us-east-1"), defaults), "default envs: got %v", defaults)
 }
 
 // TestCreateRun_RejectsNULLabelFromSettings verifies settings labels go through the same

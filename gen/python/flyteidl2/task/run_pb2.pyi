@@ -136,12 +136,14 @@ class RunSpec(_message.Message):
     def __init__(self, labels: _Optional[_Union[Labels, _Mapping]] = ..., annotations: _Optional[_Union[Annotations, _Mapping]] = ..., envs: _Optional[_Union[Envs, _Mapping]] = ..., interruptible: _Optional[_Union[_wrappers_pb2.BoolValue, _Mapping]] = ..., overwrite_cache: bool = ..., queue: _Optional[str] = ..., raw_data_storage: _Optional[_Union[RawDataStorage, _Mapping]] = ..., security_context: _Optional[_Union[_security_pb2.SecurityContext, _Mapping]] = ..., cache_config: _Optional[_Union[CacheConfig, _Mapping]] = ..., notification_rule_name: _Optional[str] = ..., notification_rules: _Optional[_Union[InlineRuleList, _Mapping]] = ..., run_start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., max_action_concurrency: _Optional[int] = ..., run_base_dir: _Optional[str] = ..., related_to: _Optional[_Union[_identifier_pb2.RunIdentifier, _Mapping]] = ..., cluster_pool: _Optional[str] = ..., task_spec_source: _Optional[_Union[TaskSpecSource, str]] = ..., relation: _Optional[_Union[_run_pb2.Relation, _Mapping]] = ..., recover: _Optional[_Union[Recover, _Mapping]] = ..., default_settings: _Optional[_Union[DefaultSettings, _Mapping]] = ..., k8s_metadata: _Optional[_Union[_kubernetes_pb2.K8sMetadata, _Mapping]] = ...) -> None: ...
 
 class DefaultSettings(_message.Message):
-    __slots__ = ["pod_template_name", "task_resource_defaults"]
+    __slots__ = ["pod_template_name", "task_resource_defaults", "envs"]
     POD_TEMPLATE_NAME_FIELD_NUMBER: _ClassVar[int]
     TASK_RESOURCE_DEFAULTS_FIELD_NUMBER: _ClassVar[int]
+    ENVS_FIELD_NUMBER: _ClassVar[int]
     pod_template_name: str
     task_resource_defaults: TaskResourceDefaults
-    def __init__(self, pod_template_name: _Optional[str] = ..., task_resource_defaults: _Optional[_Union[TaskResourceDefaults, _Mapping]] = ...) -> None: ...
+    envs: Envs
+    def __init__(self, pod_template_name: _Optional[str] = ..., task_resource_defaults: _Optional[_Union[TaskResourceDefaults, _Mapping]] = ..., envs: _Optional[_Union[Envs, _Mapping]] = ...) -> None: ...
 
 class TaskResourceDefaults(_message.Message):
     __slots__ = ["requests", "max", "default_accelerator"]

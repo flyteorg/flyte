@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	rpccode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -1414,6 +1417,7 @@ func recoveryContextFromRunSpec(runSpec *task.RunSpec) (*executorv1.RecoveryCont
 func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
+		taskAction.Spec.DefaultEnvVars = nil
 		taskAction.Spec.Interruptible = nil
 		taskAction.Spec.PodTemplateName = ""
 		taskAction.Spec.ServiceAccount = ""
@@ -1437,6 +1441,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.RunStartTime = ts.AsTime().UTC().Format(time.RFC3339)
 	}
 	taskAction.Spec.EnvVars = keyValuePairsToMap(runSpec.GetEnvs().GetValues())
+	taskAction.Spec.DefaultEnvVars = keyValuePairsToMap(runDefaultSettings.GetEnvs().GetValues())
 	taskAction.Spec.PodTemplateName = runDefaultSettings.GetPodTemplateName()
 	taskAction.Spec.ServiceAccount = runSpec.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
 	taskAction.Spec.RawDataPrefix = runSpec.GetRawDataStorage().GetRawDataPrefix()
@@ -1478,6 +1483,7 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	}
 	taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
 	taskAction.Spec.EnvVars = cloneStringMap(parentTaskAction.Spec.EnvVars)
+	taskAction.Spec.DefaultEnvVars = cloneStringMap(parentTaskAction.Spec.DefaultEnvVars)
 	taskAction.Spec.PodTemplateName = parentTaskAction.Spec.PodTemplateName
 	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix
@@ -1575,6 +1581,7 @@ func embedTaskTemplate(action *actions.Action, taskAction *executorv1.TaskAction
 	tmpl = substituteRunStartTime(tmpl, taskAction.Spec.RunStartTime)
 	tmpl = applyPodTemplateName(tmpl, taskAction.Spec.PodTemplateName)
 	tmpl = applyServiceAccount(tmpl, taskAction.Spec.ServiceAccount)
+	tmpl = applyDefaultEnvVars(tmpl, taskAction.Spec.DefaultEnvVars)
 
 	data, err := proto.Marshal(tmpl)
 	if err != nil {
@@ -1645,6 +1652,61 @@ func applyServiceAccount(tmpl *core.TaskTemplate, name string) *core.TaskTemplat
 	}
 	cloned.SecurityContext.RunAs.K8SServiceAccount = name
 	return cloned
+}
+
+// applyDefaultEnvVars returns a TaskTemplate whose containers carry each default env var they do
+// not set themselves, so the task's own env always wins. Pod tasks take them on every container
+// and init container, as they do the run's env vars. It returns the input unchanged when there
+// are no defaults. The template is cloned before mutation so the caller's proto - which may be
+// persisted separately as the registered task spec - is not affected.
+func applyDefaultEnvVars(tmpl *core.TaskTemplate, defaults map[string]string) *core.TaskTemplate {
+	if len(defaults) == 0 || (tmpl.GetContainer() == nil && tmpl.GetK8SPod().GetPodSpec() == nil) {
+		return tmpl
+	}
+
+	cloned := proto.Clone(tmpl).(*core.TaskTemplate)
+	if container := cloned.GetContainer(); container != nil {
+		own := keyValuePairsToMap(container.GetEnv())
+		var env []*core.KeyValuePair
+		for _, key := range slices.Sorted(maps.Keys(defaults)) {
+			if _, ok := own[key]; !ok {
+				env = append(env, &core.KeyValuePair{Key: key, Value: defaults[key]})
+			}
+		}
+		// Defaults go first so the task's own values can reference them with $(NAME).
+		container.Env = append(env, container.Env...)
+	}
+
+	podSpec := cloned.GetK8SPod().GetPodSpec().GetFields()
+	for _, field := range []string{"initContainers", "containers"} {
+		for _, container := range podSpec[field].GetListValue().GetValues() {
+			if fields := container.GetStructValue().GetFields(); fields != nil {
+				fields["env"] = structpb.NewListValue(withDefaultPodEnv(fields["env"].GetListValue(), defaults))
+			}
+		}
+	}
+	return cloned
+}
+
+// withDefaultPodEnv prepends the defaults that env, a JSON list of Kubernetes EnvVars, does not name.
+func withDefaultPodEnv(env *structpb.ListValue, defaults map[string]string) *structpb.ListValue {
+	own := make(map[string]struct{}, len(env.GetValues()))
+	for _, entry := range env.GetValues() {
+		own[entry.GetStructValue().GetFields()["name"].GetStringValue()] = struct{}{}
+	}
+
+	out := &structpb.ListValue{}
+	for _, key := range slices.Sorted(maps.Keys(defaults)) {
+		if _, ok := own[key]; ok {
+			continue
+		}
+		out.Values = append(out.Values, structpb.NewStructValue(&structpb.Struct{Fields: map[string]*structpb.Value{
+			"name":  structpb.NewStringValue(key),
+			"value": structpb.NewStringValue(defaults[key]),
+		}}))
+	}
+	out.Values = append(out.Values, env.GetValues()...)
+	return out
 }
 
 // extractShortNameFromTemplate extracts a human-readable function name from a serialized TaskTemplate.

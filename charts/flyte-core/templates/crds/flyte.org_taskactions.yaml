@@ -94,6 +94,13 @@ spec:
                   actionType == "condition". Carries type/prompt/description/timeout/webhook.
                 format: byte
                 type: string
+              defaultEnvVars:
+                additionalProperties:
+                  type: string
+                description: |-
+                  DefaultEnvVars are run-scoped environment variables projected from RunSpec.DefaultSettings.
+                  Stamped onto the containers of tasks that do not set the same key themselves.
+                type: object
               domain:
                 description: Domain this action belongs to
                 maxLength: 63

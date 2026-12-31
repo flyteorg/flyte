@@ -195,6 +195,11 @@ type TaskActionSpec struct {
 	// +optional
 	EnvVars map[string]string `json:"envVars,omitempty"`
 
+	// DefaultEnvVars are run-scoped environment variables projected from RunSpec.DefaultSettings.
+	// Stamped onto the containers of tasks that do not set the same key themselves.
+	// +optional
+	DefaultEnvVars map[string]string `json:"defaultEnvVars,omitempty"`
+
 	// Interruptible is the run-scoped interruptibility override projected from RunSpec.
 	// +optional
 	Interruptible *bool `json:"interruptible,omitempty"`

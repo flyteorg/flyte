@@ -1,7 +1,6 @@
 package service
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -221,14 +220,16 @@ func TestApplyRunSettings_Maps(t *testing.T) {
 		spec     *task.RunSpec
 		resolved *settings.Settings
 		wantMap  map[string]string // expected labels and annotations
-		wantEnvs []*core.KeyValuePair
+		wantEnvs *task.Envs        // the request's own env vars, never touched by settings
+		// env vars from settings, carried separately so a task's own env can win over them
+		wantDefaultEnvs *task.Envs
 	}{
 		{
-			name:     "settings only",
-			spec:     &task.RunSpec{},
-			resolved: mapSettings(stateValue, map[string]string{"b": "s-b", "a": "s-a"}),
-			wantMap:  map[string]string{"a": "s-a", "b": "s-b"},
-			wantEnvs: envs("a", "s-a", "b", "s-b").Values,
+			name:            "settings only",
+			spec:            &task.RunSpec{},
+			resolved:        mapSettings(stateValue, map[string]string{"b": "s-b", "a": "s-a"}),
+			wantMap:         map[string]string{"a": "s-a", "b": "s-b"},
+			wantDefaultEnvs: envs("a", "s-a", "b", "s-b"),
 		},
 		{
 			name: "request only",
@@ -239,18 +240,28 @@ func TestApplyRunSettings_Maps(t *testing.T) {
 			},
 			resolved: &settings.Settings{},
 			wantMap:  map[string]string{"a": "r-a"},
-			wantEnvs: envs("a", "r-a").Values,
+			wantEnvs: envs("a", "r-a"),
 		},
 		{
-			name: "the request wins on a conflicting key and keeps its env order",
+			name: "the request wins on a conflicting label or annotation and keeps its envs",
 			spec: &task.RunSpec{
 				Labels:      &task.Labels{Values: map[string]string{"b": "r-b"}},
 				Annotations: &task.Annotations{Values: map[string]string{"b": "r-b"}},
 				Envs:        envs("z", "r-z", "b", "r-b"),
 			},
-			resolved: mapSettings(stateValue, map[string]string{"c": "s-c", "b": "s-b", "a": "s-a"}),
-			wantMap:  map[string]string{"a": "s-a", "b": "r-b", "c": "s-c"},
-			wantEnvs: envs("z", "r-z", "b", "r-b", "a", "s-a", "c", "s-c").Values,
+			resolved:        mapSettings(stateValue, map[string]string{"c": "s-c", "b": "s-b", "a": "s-a"}),
+			wantMap:         map[string]string{"a": "s-a", "b": "r-b", "c": "s-c"},
+			wantEnvs:        envs("z", "r-z", "b", "r-b"),
+			wantDefaultEnvs: envs("a", "s-a", "b", "s-b", "c", "s-c"),
+		},
+		{
+			name: "caller-supplied default envs are overwritten and other defaults kept",
+			spec: &task.RunSpec{DefaultSettings: &task.DefaultSettings{
+				PodTemplateName: "user-template",
+				Envs:            envs("stale", "x"),
+			}},
+			resolved:        &settings.Settings{EnvironmentVariables: mapSetting(stateValue, map[string]string{"a": "s-a"})},
+			wantDefaultEnvs: envs("a", "s-a"),
 		},
 		{
 			name:     "maps in UNSET contribute nothing",
@@ -269,9 +280,9 @@ func TestApplyRunSettings_Maps(t *testing.T) {
 			applyRunSettings(tt.spec, tt.resolved)
 			assert.Equal(t, tt.wantMap, tt.spec.GetLabels().GetValues())
 			assert.Equal(t, tt.wantMap, tt.spec.GetAnnotations().GetValues())
-			assert.True(t, slices.EqualFunc(tt.wantEnvs, tt.spec.GetEnvs().GetValues(), func(a, b *core.KeyValuePair) bool {
-				return proto.Equal(a, b)
-			}), "envs: got %v", tt.spec.GetEnvs().GetValues())
+			assert.True(t, proto.Equal(tt.wantEnvs, tt.spec.GetEnvs()), "envs: got %v", tt.spec.GetEnvs())
+			gotDefaults := tt.spec.GetDefaultSettings().GetEnvs()
+			assert.True(t, proto.Equal(tt.wantDefaultEnvs, gotDefaults), "default envs: got %v", gotDefaults)
 		})
 	}
 }
