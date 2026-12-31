@@ -198,6 +198,8 @@ func TestExecuteSerializesFiringsOfTheSameTrigger(t *testing.T) {
 	var closeOnce sync.Once
 	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
 		RunAndReturn(func(context.Context, *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
+			// Read before the barrier opens, so without the lock both callers see the free slot.
+			seen := created.Load()
 			if inFlight.Add(1) == 2 {
 				closeOnce.Do(func() { close(bothListing) })
 			}
@@ -208,7 +210,7 @@ func TestExecuteSerializesFiringsOfTheSameTrigger(t *testing.T) {
 			case <-time.After(200 * time.Millisecond):
 			}
 			resp := &workflow.ListRunsResponse{}
-			for i := int32(0); i < created.Load(); i++ {
+			for i := int32(0); i < seen; i++ {
 				resp.Runs = append(resp.Runs, &workflow.Run{})
 			}
 			return connect.NewResponse(resp), nil
@@ -231,4 +233,63 @@ func TestExecuteSerializesFiringsOfTheSameTrigger(t *testing.T) {
 	}
 	wg.Wait()
 	require.Equal(t, int32(1), created.Load())
+}
+
+// Deploying a limit while a firing of the unlimited trigger is still creating its run: the first
+// limited firing must wait for that run to exist, or it would count a free slot and start another.
+func TestExecuteLimitWaitsForInFlightUnlimitedFiring(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	base := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	creating, finish := make(chan struct{}), make(chan struct{})
+	var created atomic.Int32
+	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
+		RunAndReturn(func(context.Context, *connect.Request[workflow.CreateRunRequest]) (*connect.Response[workflow.CreateRunResponse], error) {
+			close(creating)
+			<-finish
+			created.Add(1)
+			return connect.NewResponse(&workflow.CreateRunResponse{}), nil
+		}).Once()
+	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
+		RunAndReturn(func(context.Context, *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
+			resp := &workflow.ListRunsResponse{}
+			for i := int32(0); i < created.Load(); i++ {
+				resp.Runs = append(resp.Runs, &workflow.Run{})
+			}
+			return connect.NewResponse(resp), nil
+		}).Once()
+
+	exec := NewTriggerExecutor(runs, 100, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		assert.NoError(t, exec.Execute(t.Context(), triggerWithConcurrencyLimit(t, 0), base))
+	}()
+	<-creating
+	go func() {
+		defer wg.Done()
+		assert.NoError(t, exec.Execute(t.Context(), triggerWithConcurrencyLimit(t, 1), base.Add(time.Minute)))
+	}()
+	time.Sleep(100 * time.Millisecond)
+	close(finish)
+	wg.Wait()
+	require.Equal(t, int32(1), created.Load())
+}
+
+// Resuming many queued runs in one skipped firing stays within the configured rate.
+func TestExecuteResumesQueuedRunsWithinRateLimit(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	trigger := triggerWithConcurrencyLimit(t, 3)
+	expectListRuns(runs,
+		activeRun("r1", common.ActionPhase_ACTION_PHASE_QUEUED),
+		activeRun("r2", common.ActionPhase_ACTION_PHASE_QUEUED),
+		activeRun("r3", common.ActionPhase_ACTION_PHASE_QUEUED))
+	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))).Times(2)
+
+	// Two tokens and practically no refill: one for the firing, which covers the first resumed run,
+	// and one for the second. The third would exceed the rate, and Wait gives up at the deadline.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	require.NoError(t, NewTriggerExecutor(runs, 0.001, 2).Execute(ctx, trigger, time.Now()))
 }

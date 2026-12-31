@@ -29,8 +29,10 @@ type TriggerExecutor struct {
 	limiter *rate.Limiter
 
 	// triggerLocks serializes firings of the same trigger, so a live tick and a catch-up firing
-	// cannot both count a free concurrency slot before either has created its run.
-	triggerLocks sync.Map // trigger key -> *sync.Mutex
+	// cannot both count a free concurrency slot before either has created its run. Firings without
+	// a limit share the lock: they need not wait for each other, but one still in flight when a
+	// limit is deployed must finish before the first limited firing counts.
+	triggerLocks sync.Map // trigger key -> *sync.RWMutex
 }
 
 // NewTriggerExecutor rate-limits scheduled calls to the in-process run service.
@@ -41,11 +43,16 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 	}
 }
 
-func (e *TriggerExecutor) lockTrigger(t *models.Trigger) func() {
+func (e *TriggerExecutor) lockTrigger(t *models.Trigger, exclusive bool) (unlock func()) {
 	key := strings.Join([]string{t.Project, t.Domain, t.TaskName, t.Name}, "/")
-	mu, _ := e.triggerLocks.LoadOrStore(key, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	return mu.(*sync.Mutex).Unlock
+	v, _ := e.triggerLocks.LoadOrStore(key, &sync.RWMutex{})
+	mu := v.(*sync.RWMutex)
+	if exclusive {
+		mu.Lock()
+		return mu.Unlock
+	}
+	mu.RLock()
+	return mu.RUnlock
 }
 
 // Execute fires a single CreateRun for the trigger at the given scheduled time.
@@ -57,9 +64,9 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 
 	runName := runName(t, scheduledAt)
 
-	if limit := concurrencyLimit(t); limit > 0 {
-		defer e.lockTrigger(t)()
-
+	limit := concurrencyLimit(t)
+	defer e.lockTrigger(t, limit > 0)()
+	if limit > 0 {
 		active, err := e.listActiveRuns(ctx, t, limit)
 		if err != nil {
 			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)
@@ -129,8 +136,10 @@ func buildCreateRunRequest(t *models.Trigger, runName string, scheduledAt time.T
 // concurrency slots. A CreateRun interrupted after it stored a run but before it enqueued it
 // leaves the run QUEUED for good, which would otherwise block every later firing. CreateRun on
 // an existing QUEUED run enqueues it from its own stored spec (this request's inputs are not
-// used) and is a no-op if it is already enqueued.
+// used) and is a no-op if it is already enqueued. The skipped firing's rate-limit token covers the
+// first call; each further one takes its own.
 func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigger, scheduledAt time.Time, active []*workflow.Run) {
+	calls := 0
 	for _, run := range active {
 		if run.GetAction().GetStatus().GetPhase() != common.ActionPhase_ACTION_PHASE_QUEUED {
 			continue
@@ -138,6 +147,13 @@ func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigge
 		name := run.GetAction().GetId().GetRun().GetName()
 		if name == "" {
 			continue
+		}
+		if calls++; calls > 1 {
+			if err := e.limiter.Wait(ctx); err != nil {
+				logger.Warnf(ctx, "scheduler: stopped resuming queued runs of trigger %s/%s/%s: %v",
+					t.Project, t.Domain, t.Name, err)
+				return
+			}
 		}
 		_, err := e.runs.CreateRun(ctx, connect.NewRequest(buildCreateRunRequest(t, name, scheduledAt)))
 		if err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {

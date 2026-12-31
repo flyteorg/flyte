@@ -265,6 +265,11 @@ func (s *RunService) CreateRun(
 		taskSpec = request.GetTaskSpec()
 		taskID = taskIdFromTaskSpec(taskSpec)
 	case *workflow.CreateRunRequest_TriggerName:
+		// The trigger may since have moved to a task version that cannot be found. That must not
+		// keep an existing run, which has its own stored spec, from being resumed.
+		if err := s.rejectExistingRun(ctx, runId); err != nil {
+			return nil, err
+		}
 		tn := request.GetTriggerName()
 		triggerModel, triggerErr := s.repo.TriggerRepo().GetTrigger(ctx, transformers.ToTriggerKey(tn))
 		if triggerErr != nil {
@@ -372,18 +377,8 @@ func (s *RunService) CreateRun(
 	// or garbage-collected after it finished), executing the run a second time and
 	// replacing its outputs. Callers already expect AlreadyExists here (the SDK's
 	// RunAlreadyExistsError, and the trigger executor's skip-if-fired path).
-	if existing, err := s.repo.ActionRepo().GetRun(ctx, runId); err == nil {
-		// A run still QUEUED may have been persisted by a CreateRun that was interrupted
-		// before it enqueued. Enqueue it again from its own stored spec, so a retry can
-		// still start it without ever running this request's inputs.
-		if existing.Phase == int32(common.ActionPhase_ACTION_PHASE_QUEUED) {
-			s.resumeQueuedRun(ctx, existing)
-		}
-		return nil, connect.NewError(connect.CodeAlreadyExists,
-			fmt.Errorf("run %s/%s/%s already exists", runId.GetProject(), runId.GetDomain(), runId.GetName()))
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		logger.Errorf(ctx, "Failed to check for existing run: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
+	if err := s.rejectExistingRun(ctx, runId); err != nil {
+		return nil, err
 	}
 
 	// Compute storage URIs before DB insert so they're persisted in the ActionSpec.
@@ -487,6 +482,25 @@ func (s *RunService) CreateRun(
 	return connect.NewResponse(&workflow.CreateRunResponse{
 		Run: s.convertRunToProto(run),
 	}), nil
+}
+
+// rejectExistingRun returns an AlreadyExists error if the run exists. A run still QUEUED may have
+// been persisted by a CreateRun that was interrupted before it enqueued. It is enqueued again from
+// its own stored spec, so a retry can still start it without ever running this request's inputs.
+func (s *RunService) rejectExistingRun(ctx context.Context, runId *common.RunIdentifier) error {
+	existing, err := s.repo.ActionRepo().GetRun(ctx, runId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		logger.Errorf(ctx, "Failed to check for existing run: %v", err)
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if existing.Phase == int32(common.ActionPhase_ACTION_PHASE_QUEUED) {
+		s.resumeQueuedRun(ctx, existing)
+	}
+	return connect.NewError(connect.CodeAlreadyExists,
+		fmt.Errorf("run %s/%s/%s already exists", runId.GetProject(), runId.GetDomain(), runId.GetName()))
 }
 
 // failUnstartedAction fails an action whose enqueue was rejected. Nothing retries the

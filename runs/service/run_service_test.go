@@ -3467,6 +3467,49 @@ func TestCreateRun_QueuedRunIsResumedFromStoredSpec(t *testing.T) {
 	}
 }
 
+// The scheduler resumes a queued run by its trigger, which may since have been redeployed to a task
+// version that cannot be found. The run has its own stored spec, so it must still be resumed.
+func TestCreateRun_QueuedRunIsResumedWithoutResolvingItsTrigger(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued2"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId: &common.ActionIdentifier{Run: runID, Name: "a0"},
+		Spec:     &workflow.ActionSpec_Task{Task: &workflow.TaskAction{Id: &task.TaskIdentifier{Name: "original-task"}}},
+	})
+	require.NoError(t, err)
+
+	actionRepo := &repoMocks.ActionRepo{}
+	triggerRepo := &repoMocks.TriggerRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TriggerRepo").Return(triggerRepo).Maybe()
+	repo.On("TaskRepo").Return(taskRepo).Maybe()
+	triggerRepo.On("GetTrigger", mock.Anything, mock.Anything).Return(&models.Trigger{
+		Project: "myproj", Domain: "production", TaskName: "original-task", Name: "nightly", TaskVersion: "missing",
+	}, nil).Maybe()
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).Return(nil, interfaces.ErrTaskNotFound).Maybe()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
+	}, nil)
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	actionsClient.On("Enqueue", mock.Anything, mock.MatchedBy(func(r *connect.Request[actions.EnqueueRequest]) bool {
+		return r.Msg.GetAction().GetTask().GetId().GetName() == "original-task"
+	})).Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
+	svc := &RunService{
+		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+	}
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TriggerName{TriggerName: &common.TriggerName{
+			Project: "myproj", Domain: "production", TaskName: "original-task", Name: "nightly",
+		}},
+	}))
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+}
+
 // A failure to check whether the run exists is an internal error, not a create.
 func TestCreateRun_ExistenceCheckErrorIsInternal(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{}
