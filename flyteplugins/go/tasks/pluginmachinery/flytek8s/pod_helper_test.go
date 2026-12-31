@@ -4930,6 +4930,35 @@ func TestApplyPodSpecMutators(t *testing.T) {
 
 // A pod an external controller such as Kueue stopped says so on its TerminationTarget
 // condition, and that verdict outranks whatever the container exit codes would have said.
+// Next to a sidecar, the primary container's own exit decides, as it does alone in a pod.
+func TestDemystifyFailurePrimaryExitWithSidecar(t *testing.T) {
+	exited := func(name string, code int32, message string) v1.ContainerStatus {
+		return v1.ContainerStatus{Name: name, State: v1.ContainerState{
+			Terminated: &v1.ContainerStateTerminated{ExitCode: code, Reason: "Error", Message: message},
+		}}
+	}
+	for _, tt := range []struct {
+		name     string
+		reason   string
+		statuses []v1.ContainerStatus
+		wantCode string
+		wantKind core.ExecutionError_ErrorKind
+	}{
+		{"primary failed", "", []v1.ContainerStatus{exited("sidecar", 0, ""), exited("primary", 1, "")}, "Error", core.ExecutionError_USER},
+		{"node shutdown", "Shutdown", []v1.ContainerStatus{exited("sidecar", 0, ""), exited("primary", 1, "")}, "Shutdown", core.ExecutionError_SYSTEM},
+		{"exit code not observed", "", []v1.ContainerStatus{exited("primary", 2, terminationMessageReadFailure), exited("sidecar", 0, "")}, Interrupted, core.ExecutionError_SYSTEM},
+		{"only the sidecar failed", "", []v1.ContainerStatus{{Name: "primary"}, exited("sidecar", 1, "")}, Interrupted, core.ExecutionError_SYSTEM},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			phase, err := DemystifyFailure(context.TODO(), v1.PodStatus{Reason: tt.reason, ContainerStatuses: tt.statuses}, pluginsCore.TaskInfo{}, "primary")
+			assert.NoError(t, err)
+			assert.Equal(t, pluginsCore.PhaseRetryableFailure, phase.Phase())
+			assert.Equal(t, tt.wantCode, phase.Err().GetCode())
+			assert.Equal(t, tt.wantKind, phase.Err().GetKind())
+		})
+	}
+}
+
 func TestDemystifyFailureExternalTermination(t *testing.T) {
 	ctx := context.TODO()
 	const kueueMessage = "Preempted to accommodate a workload (UID: 1234, JobUID: 5678) due to prioritization in the ClusterQueue"

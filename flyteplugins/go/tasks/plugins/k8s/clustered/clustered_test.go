@@ -1180,8 +1180,10 @@ func TestGetTaskPhase_NonRecoverableTaskError(t *testing.T) {
 			errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhaseRetryableFailure},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		check := func(t *testing.T, sidecars ...corev1.ContainerStatus) {
 			rank0 := failedWorkerPod(rank0PodName(testJobName)+"-abc12", tt.podReason, "Error", time.Now())
+			rank0.Status.ContainerStatuses = append(rank0.Status.ContainerStatuses, sidecars...)
+			tt.jobSet.Annotations = map[string]string{primaryContainerAnnotation: "primary"}
 			reader := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(rank0).Build()
 			pCtx := dummyPluginCtxWithState(twoNodeSpecWithRestarts(0), reader,
 				plugink8s.PluginState{Phase: pluginsCore.PhaseRunning, PhaseVersion: 1}, nil)
@@ -1194,6 +1196,12 @@ func TestGetTaskPhase_NonRecoverableTaskError(t *testing.T) {
 				assert.Equal(t, "NonRecoverableError", phase.Err().GetCode())
 				assert.Equal(t, "bad config", phase.Err().GetMessage())
 			}
+		}
+		t.Run(tt.name, func(t *testing.T) { check(t) })
+		t.Run(tt.name+", with a sidecar", func(t *testing.T) {
+			check(t, corev1.ContainerStatus{Name: "sidecar", State: corev1.ContainerState{
+				Terminated: &corev1.ContainerStateTerminated{Reason: "Completed", FinishedAt: metav1.Now()},
+			}})
 		})
 	}
 }
