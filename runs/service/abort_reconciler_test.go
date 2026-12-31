@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	actionsconnectmocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions/actionsconnect/mocks"
@@ -261,4 +262,25 @@ func TestAbortReconciler_RequestedAgainDuringAttemptIsRetried(t *testing.T) {
 	defer cancel()
 	go func() { _ = reconciler.Run(ctx) }()
 	assert.Eventually(t, cleared.Load, 1500*time.Millisecond, 5*time.Millisecond)
+}
+
+// A request stored right after the clear comes with a push, which must not be dropped as a duplicate
+// of the attempt that is just finishing.
+func TestAbortReconciler_PushRightAfterClearIsKept(t *testing.T) {
+	actionRepo, actionsClient, reconciler := newTestReconciler(t)
+	actionID := abortTestActionID()
+	key := "proj/dev/rtest1/rtest1"
+	require.True(t, reconciler.queue.push(t.Context(), abortTask{actionID: actionID, key: key}))
+	task := <-reconciler.queue.ch
+
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
+	actionsClient.On("Abort", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(_ mock.Arguments) { reconciler.Push(t.Context(), actionID, "again") }).
+		Return(true, nil).Once()
+	reconciler.processTask(t.Context(), task)
+
+	assert.Len(t, reconciler.queue.ch, 1)
+	assert.Contains(t, reconciler.queue.keys, key)
 }

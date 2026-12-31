@@ -271,7 +271,9 @@ func (r *AbortReconciler) processTask(ctx context.Context, task abortTask) {
 // finishTask clears the abort request made at requestedAt and drops the task. If the abort was
 // requested again meanwhile, it tries again instead and returns false: the action may only have been
 // created after this attempt, and the push that came with the new request was dropped as a duplicate.
+// The key is released first, so a push for a request stored after the clear is not dropped.
 func (r *AbortReconciler) finishTask(ctx context.Context, task abortTask, requestedAt *time.Time) bool {
+	r.queue.remove(task.key)
 	cleared, err := r.repo.ActionRepo().ClearAbortRequest(ctx, task.actionID, requestedAt)
 	if err != nil {
 		logger.Errorf(ctx, "AbortReconciler: failed to clear abort request for %s: %v", task.key, err)
@@ -280,7 +282,6 @@ func (r *AbortReconciler) finishTask(ctx context.Context, task abortTask, reques
 		r.queue.scheduleRequeue(ctx, task, r.cfg.InitialDelay)
 		return false
 	}
-	r.queue.remove(task.key)
 	return true
 }
 

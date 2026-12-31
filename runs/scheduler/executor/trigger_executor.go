@@ -40,13 +40,18 @@ type triggerState struct {
 	// must finish before the first limited firing counts.
 	mu sync.RWMutex
 
-	// newest is the latest revision of the trigger that has fired.
+	// newest is the latest revision of the trigger that has fired, with its concurrency limit.
 	newestMu sync.Mutex
-	newest   *models.Trigger
+	newest   triggerLimit
 
 	// resumed holds when each queued run holding a slot was last resumed. Guarded by mu held
 	// exclusively.
 	resumed map[string]time.Time
+}
+
+type triggerLimit struct {
+	revision uint64
+	limit    uint32
 }
 
 // NewTriggerExecutor rate-limits scheduled calls to the in-process run service.
@@ -60,31 +65,32 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 // resumeInterval is how long a queued run is left alone after it was resumed.
 const resumeInterval = 10 * time.Minute
 
-// latest returns the newest revision seen of the trigger, which is t unless a later one has fired.
-func (s *triggerState) latest(t *models.Trigger) *models.Trigger {
+// latest returns the newest revision seen of the trigger, which is own unless a later one has fired.
+func (s *triggerState) latest(own triggerLimit) triggerLimit {
 	s.newestMu.Lock()
 	defer s.newestMu.Unlock()
-	if s.newest == nil || t.LatestRevision >= s.newest.LatestRevision {
-		s.newest = t
+	if own.revision >= s.newest.revision {
+		s.newest = own
 	}
 	return s.newest
 }
 
-// lock takes the lock a firing of t needs under its concurrency limit, and returns the revision to
-// fire. A firing can wait long enough for the trigger to be redeployed: once the new revision has
-// fired, its limit applies to the older firing as well.
-func (s *triggerState) lock(t *models.Trigger) (current *models.Trigger, unlock func()) {
+// lock takes the lock a firing of t needs, and returns the concurrency limit to apply. A firing can
+// wait long enough for the trigger to be redeployed: once the new revision has fired, its limit
+// applies to the older firing as well.
+func (s *triggerState) lock(t *models.Trigger) (limit uint32, unlock func()) {
+	current := triggerLimit{revision: t.LatestRevision, limit: concurrencyLimit(t)}
 	for {
-		t = s.latest(t)
-		if concurrencyLimit(t) > 0 {
+		current = s.latest(current)
+		if current.limit > 0 {
 			s.mu.Lock()
 			unlock = s.mu.Unlock
 		} else {
 			s.mu.RLock()
 			unlock = s.mu.RUnlock
 		}
-		if s.latest(t).LatestRevision == t.LatestRevision {
-			return t, unlock
+		if s.latest(current).revision == current.revision {
+			return current.limit, unlock
 		}
 		unlock()
 	}
@@ -128,9 +134,9 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 	runName := runName(t, scheduledAt)
 
 	state := e.triggerState(t)
-	t, unlock := state.lock(t)
+	limit, unlock := state.lock(t)
 	defer unlock()
-	if limit := concurrencyLimit(t); limit > 0 {
+	if limit > 0 {
 		active, err := e.listActiveRuns(ctx, t, limit)
 		if err != nil {
 			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)
