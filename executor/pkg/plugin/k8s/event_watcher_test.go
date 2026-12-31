@@ -12,6 +12,7 @@ import (
 	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	toolscache "k8s.io/client-go/tools/cache"
 )
 
 func testEvent(name string, regardingUID k8stypes.UID, createdAt time.Time) *eventsv1.Event {
@@ -344,4 +345,80 @@ func TestEventWatcherStaleDeleteKeepsReplacementBucket(t *testing.T) {
 	// The parked deleter must not have removed the fresh bucket.
 	require.Len(t, watcher.List(objectKey, time.Time{}, time.Time{}), 1)
 	assert.Equal(t, 1, cachedBuckets(watcher))
+}
+
+// fullEvent is an Event with every field the watcher reads set to a distinct value, and with
+// the bulky fields it does not read filled in.
+func fullEvent(createdAt time.Time) *eventsv1.Event {
+	event := testEvent("event-1", "pod-uid", createdAt)
+	event.UID = "event-uid"
+	event.ResourceVersion = "42"
+	event.Annotations = map[string]string{"flyte.org/labels": "{}"}
+	event.ManagedFields = []metav1.ManagedFieldsEntry{{Manager: "kubelet"}}
+	event.EventTime = metav1.NewMicroTime(createdAt.Add(-3 * time.Second))
+	event.Series = &eventsv1.EventSeries{Count: 3, LastObservedTime: metav1.NewMicroTime(createdAt.Add(time.Minute))}
+	event.ReportingInstance = "node-1"
+	event.Related = &corev1.ObjectReference{Kind: "Node", Name: "node-1"}
+	event.DeprecatedSource = corev1.EventSource{Component: "kubelet", Host: "node-2"}
+	event.DeprecatedFirstTimestamp = metav1.NewTime(createdAt.Add(-2 * time.Second))
+	event.DeprecatedLastTimestamp = metav1.NewTime(createdAt.Add(30 * time.Second))
+	return event
+}
+
+func TestTrimEventKeepsWhatTheWatcherReads(t *testing.T) {
+	tests := map[string]func(*eventsv1.Event){
+		"events API recorder": func(*eventsv1.Event) {},
+		"older recorder": func(e *eventsv1.Event) {
+			e.EventTime = metav1.MicroTime{}
+			e.Series = nil
+			e.ReportingInstance = ""
+		},
+		"creation time only": func(e *eventsv1.Event) {
+			e.EventTime = metav1.MicroTime{}
+			e.Series = nil
+			e.DeprecatedFirstTimestamp = metav1.Time{}
+			e.DeprecatedLastTimestamp = metav1.Time{}
+		},
+		"custom resource": func(e *eventsv1.Event) { e.Regarding.Kind = "RayJob" },
+	}
+	for name, mutate := range tests {
+		t.Run(name, func(t *testing.T) {
+			event := fullEvent(time.Now().Add(-time.Hour))
+			mutate(event)
+			trimmed, err := TrimEvent(event.DeepCopy())
+			require.NoError(t, err)
+
+			record := func(obj interface{}) eventInfo {
+				watcher := &controllerRuntimeEventWatcher{}
+				watcher.OnAdd(obj, false)
+				key := watchedObjectKey{Namespace: "ns", Name: "pod", Kind: event.Regarding.Kind}
+				events := watcher.List(key, time.Time{}, time.Time{})
+				require.Len(t, events, 1)
+				info := *events[0]
+				info.RecordedAt = time.Time{} // the watcher's own clock
+				return info
+			}
+			assert.Equal(t, record(event), record(trimmed))
+		})
+	}
+}
+
+func TestTrimEventDropsTheRest(t *testing.T) {
+	out, err := TrimEvent(fullEvent(time.Now()))
+	require.NoError(t, err)
+	trimmed := out.(*eventsv1.Event)
+
+	assert.Empty(t, trimmed.ManagedFields)
+	assert.Empty(t, trimmed.Annotations)
+	assert.Nil(t, trimmed.Related)
+	// The metadata the informer keys and versions the object by has to survive.
+	assert.Equal(t, k8stypes.UID("event-uid"), trimmed.UID)
+	assert.Equal(t, "42", trimmed.ResourceVersion)
+}
+
+func TestTrimEventPassesOtherObjectsThrough(t *testing.T) {
+	tombstone := toolscache.DeletedFinalStateUnknown{Key: "ns/event-1", Obj: testEvent("event-1", "pod-uid", time.Now())}
+	out, err := TrimEvent(tombstone)
+	require.NoError(t, err)
+	assert.Equal(t, tombstone, out)
 }

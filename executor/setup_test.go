@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
@@ -51,4 +52,20 @@ func TestNewCacheWithoutTimeoutKeepsCallerConfig(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, c)
 	assert.Equal(t, 30*time.Second, cfg.Timeout, "the manager's config must keep its timeout")
+}
+
+func TestManagerCacheTrimsEvents(t *testing.T) {
+	for obj, opts := range managerCacheOptions().ByObject {
+		if _, ok := obj.(*eventsv1.Event); !ok {
+			continue
+		}
+		require.NotNil(t, opts.Transform)
+		out, err := opts.Transform(&eventsv1.Event{
+			ObjectMeta: metav1.ObjectMeta{ManagedFields: []metav1.ManagedFieldsEntry{{Manager: "kubelet"}}},
+		})
+		require.NoError(t, err)
+		assert.Empty(t, out.(*eventsv1.Event).ManagedFields)
+		return
+	}
+	t.Fatal("the manager's cache has no entry for Events, so it holds every full Event in the cluster")
 }
