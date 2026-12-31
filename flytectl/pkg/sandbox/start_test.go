@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/ioutil"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,6 +30,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	testclient "k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/clientcmd"
 )
 
 var content = `
@@ -355,6 +357,26 @@ func TestStartFunc(t *testing.T) {
 		err = StartDemoCluster(context.Background(), []string{}, config)
 		assert.NotNil(t, err)
 	})
+}
+
+func TestUpdateLocalKubeContextUsesPublishedPort(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "sandbox-kubeconfig")
+	target := filepath.Join(dir, "config")
+	assert.NoError(t, os.WriteFile(source, []byte(content), 0600))
+	t.Setenv("KUBECONFIG", target)
+
+	previous := k8s.ContextMgr
+	k8s.ContextMgr = nil
+	defer func() { k8s.ContextMgr = previous }()
+
+	endpoint := sandboxCmdConfig.Config{Port: "6446"}.GetK8sEndpoint()
+	assert.NoError(t, UpdateLocalKubeContext(k8s.NewK8sContextManager(), sandboxDockerContext, sandboxContextName, source, endpoint))
+
+	cfg, err := clientcmd.LoadFromFile(target)
+	assert.NoError(t, err)
+	assert.Equal(t, sandboxContextName, cfg.CurrentContext)
+	assert.Equal(t, "https://127.0.0.1:6446", cfg.Clusters[sandboxContextName].Server)
 }
 
 func TestMonitorFlyteDeployment(t *testing.T) {

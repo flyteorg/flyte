@@ -35,7 +35,13 @@ Debugging common execution errors
 ``Error: Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-This error will show if you are not running Docker with the native Docker engine in a Linux machine. Most probably you are running Docker via Docker Desktop.
+This error shows when ``flytectl`` can't find your Docker daemon. ``flytectl`` connects to the same daemon as the ``docker`` CLI: it uses ``DOCKER_HOST`` if it's set, then ``DOCKER_CONTEXT``, then the context selected with ``docker context use``. Check that Docker is running and that the right context is active:
+
+.. prompt:: bash $
+
+ docker context ls
+
+Older versions of ``flytectl`` ignore Docker contexts. If you can't upgrade, link ``/var/run/docker.sock`` to the socket of your Docker installation:
 
 - If you are using Docker Desktop in MacOs, run:
 
