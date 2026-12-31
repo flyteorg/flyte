@@ -196,7 +196,7 @@ type TaskActionSpec struct {
 	EnvVars map[string]string `json:"envVars,omitempty"`
 
 	// DefaultEnvVars are run-scoped environment variables projected from RunSpec.DefaultSettings.
-	// Stamped onto the containers of tasks that do not set the same key themselves.
+	// The executor adds each one to the task's containers that do not set the same key themselves.
 	// +optional
 	DefaultEnvVars map[string]string `json:"defaultEnvVars,omitempty"`
 

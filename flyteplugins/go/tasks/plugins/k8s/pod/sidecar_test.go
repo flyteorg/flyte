@@ -26,6 +26,7 @@ import (
 	pluginsIOMock "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
 	k8smocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s/mocks"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
 
@@ -94,6 +95,7 @@ func dummySidecarTaskMetadata(resources *v1.ResourceRequirements, extendedResour
 	to.EXPECT().GetContainerImage().Return("")
 	to.EXPECT().GetPodTemplate().Return(nil)
 	taskMetadata.EXPECT().GetOverrides().Return(to)
+	taskMetadata.EXPECT().GetDefaultEnvironmentVariables().Return(nil)
 	taskMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	taskMetadata.EXPECT().GetConsoleURL().Return("")
 
@@ -562,6 +564,42 @@ func TestBuildSidecarReosurceMissingAnnotationsAndLabels(t *testing.T) {
 	assert.NoError(t, err)
 	assert.EqualValues(t, map[string]string{}, resp.GetLabels())
 	assert.EqualValues(t, map[string]string{"primary_container_name": "PrimaryContainer"}, resp.GetAnnotations())
+}
+
+// TestBuildSidecarResource_DefaultEnvVars covers the legacy task types too: they keep their pod spec in the
+// template's custom field.
+func TestBuildSidecarResource_DefaultEnvVars(t *testing.T) {
+	podSpec := v1.PodSpec{Containers: []v1.Container{
+		{Name: "primary", Env: []v1.EnvVar{{Name: "SHARED", Value: "task"}}},
+		{Name: "secondary"},
+	}}
+	podSpecStruct, err := utils.MarshalObjToStruct(podSpec) //nolint: staticcheck
+	assert.NoError(t, err)
+	primary := map[string]string{flytek8s.PrimaryContainerKey: "primary"}
+
+	templates := map[string]*core.TaskTemplate{
+		"version 0": getSidecarTaskTemplateForTest(sidecarJob{PrimaryContainerName: "primary", PodSpec: &podSpec}),
+		"version 1": {Type: SidecarTaskType, TaskTypeVersion: 1, Custom: podSpecStruct, Config: primary},
+		"version 2": {Type: SidecarTaskType, TaskTypeVersion: 2, Config: primary,
+			Target: &core.TaskTemplate_K8SPod{K8SPod: &core.K8SPod{PodSpec: podSpecStruct}}},
+	}
+	for name, tmpl := range templates {
+		t.Run(name, func(t *testing.T) {
+			taskCtx := getDummySidecarTaskContext(tmpl, sidecarResourceRequirements, nil)
+			meta := taskCtx.TaskExecutionMetadata().(*pluginsCoreMock.TaskExecutionMetadata)
+			meta.EXPECT().GetDefaultEnvironmentVariables().Unset()
+			meta.EXPECT().GetDefaultEnvironmentVariables().Return(map[string]string{"SHARED": "default", "OTHER": "default"})
+
+			res, err := DefaultPodPlugin.BuildResource(context.TODO(), taskCtx)
+			assert.NoError(t, err)
+
+			containers := res.(*v1.Pod).Spec.Containers
+			assert.Contains(t, containers[0].Env, v1.EnvVar{Name: "SHARED", Value: "task"})
+			assert.NotContains(t, containers[0].Env, v1.EnvVar{Name: "SHARED", Value: "default"})
+			assert.Contains(t, containers[0].Env, v1.EnvVar{Name: "OTHER", Value: "default"})
+			assert.Contains(t, containers[1].Env, v1.EnvVar{Name: "SHARED", Value: "default"})
+		})
+	}
 }
 
 func TestBuildSidecarResourceMissingPrimary(t *testing.T) {

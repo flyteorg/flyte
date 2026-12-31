@@ -79,8 +79,8 @@ func applyRunSettings(spec *task.RunSpec, resolved *settings.Settings) {
 		}
 		spec.Annotations.Values = addMissing(spec.Annotations.Values, annotations)
 	}
-	// Projected onto tasks at action creation, below each task's own env. Merging them into
-	// spec.Envs would make them override it, as the request's env vars do.
+	// The executor applies these below each task's own env. Merging them into spec.Envs would
+	// make them override it, as the request's env vars do.
 	if envs := mapSettingValues(resolved.GetEnvironmentVariables()); len(envs) > 0 {
 		if spec.DefaultSettings == nil {
 			spec.DefaultSettings = &task.DefaultSettings{}

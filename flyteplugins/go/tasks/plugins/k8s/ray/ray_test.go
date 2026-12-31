@@ -179,6 +179,7 @@ func dummyRayTaskContextWithLabels(taskTemplate *core.TaskTemplate, resources *c
 	taskExecutionMetadata.EXPECT().GetSecurityContext().Return(&core.SecurityContext{
 		RunAs: &core.Identity{K8SServiceAccount: serviceAccount},
 	})
+	taskExecutionMetadata.EXPECT().GetDefaultEnvironmentVariables().Return(nil)
 	taskExecutionMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	taskExecutionMetadata.EXPECT().GetConsoleURL().Return("")
 	taskCtx.EXPECT().TaskExecutionMetadata().Return(taskExecutionMetadata)

@@ -3,7 +3,9 @@ package flytek8s
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -156,13 +158,30 @@ func GetLiteralOffloadingEnvVars() []v1.EnvVar {
 	return envVars
 }
 
-func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.EnvFromSource, taskEnvironmentVariables map[string]string, id pluginsCore.TaskExecutionID, consoleURL string) ([]v1.EnvVar, []v1.EnvFromSource) {
+// DecorateEnvVars adds the system, execution and platform env vars to a container's own. In rising priority:
+// defaultEnvironmentVariables, the container's env, taskEnvironmentVariables, then what the system sets.
+func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.EnvFromSource, taskEnvironmentVariables, defaultEnvironmentVariables map[string]string, id pluginsCore.TaskExecutionID, consoleURL string) ([]v1.EnvVar, []v1.EnvFromSource) {
 	systemEnvVars := GetContextEnvVars(ctx)
 	systemEnvVars = append(systemEnvVars, GetExecutionEnvVars(id, consoleURL)...)
 	systemEnvVars = append(systemEnvVars, GetLiteralOffloadingEnvVars()...)
 	envVars = append(envVars, systemEnvVars...)
 
-	// Execution metadata env vars come from the run spec, which users and settings control, so
+	// Added after the env vars above so a default can reference them with $(NAME), which only
+	// resolves names defined earlier. A key set anywhere else is skipped, not just outranked:
+	// dedupeEnvVars would otherwise move the winning value up to the default's position.
+	setNames := make(map[string]struct{}, len(envVars))
+	for _, ev := range envVars {
+		setNames[ev.Name] = struct{}{}
+	}
+	for _, k := range slices.Sorted(maps.Keys(defaultEnvironmentVariables)) {
+		_, set := setNames[k]
+		_, overridden := taskEnvironmentVariables[k]
+		if !set && !overridden {
+			envVars = append(envVars, v1.EnvVar{Name: k, Value: defaultEnvironmentVariables[k]})
+		}
+	}
+
+	// Execution metadata env vars come from the run spec, which users control, so
 	// they cannot replace a value the system sets for this execution.
 	systemNames := make(map[string]struct{}, len(systemEnvVars))
 	for _, ev := range systemEnvVars {

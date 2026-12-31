@@ -17,10 +17,8 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -34,7 +32,6 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
-	stdlibutils "github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -902,67 +899,6 @@ func TestEmbedTaskTemplate_StampsServiceAccount(t *testing.T) {
 	assert.Nil(t, action.GetSpec().(*actions.Action_Task).Task.Spec.TaskTemplate.GetSecurityContext())
 }
 
-func TestApplyDefaultEnvVars(t *testing.T) {
-	defaults := map[string]string{"SHARED": "default", "B": "default-b", "A": "default-a"}
-
-	t.Run("container keeps its own values and takes the missing keys", func(t *testing.T) {
-		tmpl := &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{
-			Env: []*core.KeyValuePair{{Key: "SHARED", Value: "task"}, {Key: "OWN", Value: "x"}},
-		}}}
-		original := proto.Clone(tmpl)
-
-		got := applyDefaultEnvVars(tmpl, defaults)
-
-		want := &core.Container{Env: []*core.KeyValuePair{
-			{Key: "A", Value: "default-a"}, {Key: "B", Value: "default-b"},
-			{Key: "SHARED", Value: "task"}, {Key: "OWN", Value: "x"},
-		}}
-		assert.True(t, proto.Equal(want, got.GetContainer()), "got %v", got.GetContainer())
-		// The caller's proto must be left untouched (it is persisted separately as the task spec).
-		assert.True(t, proto.Equal(original, tmpl))
-	})
-
-	t.Run("each pod container is resolved on its own", func(t *testing.T) {
-		podSpec, err := structpb.NewStruct(map[string]any{
-			"initContainers": []any{map[string]any{"name": "init"}},
-			"containers": []any{
-				map[string]any{"name": "primary", "env": []any{
-					map[string]any{"name": "SHARED", "valueFrom": map[string]any{
-						"secretKeyRef": map[string]any{"name": "s", "key": "k"},
-					}},
-				}},
-				map[string]any{"name": "sidecar", "env": []any{
-					map[string]any{"name": "A", "value": ""},
-				}},
-			},
-		})
-		require.NoError(t, err)
-		tmpl := &core.TaskTemplate{Target: &core.TaskTemplate_K8SPod{K8SPod: &core.K8SPod{PodSpec: podSpec}}}
-		original := proto.Clone(tmpl)
-
-		var got corev1.PodSpec
-		require.NoError(t, stdlibutils.UnmarshalStructToObj(applyDefaultEnvVars(tmpl, defaults).GetK8SPod().GetPodSpec(), &got))
-
-		a, b := corev1.EnvVar{Name: "A", Value: "default-a"}, corev1.EnvVar{Name: "B", Value: "default-b"}
-		shared := corev1.EnvVar{Name: "SHARED", Value: "default"}
-		assert.Equal(t, []corev1.EnvVar{a, b, shared}, got.InitContainers[0].Env)
-		assert.Equal(t, []corev1.EnvVar{a, b, {Name: "SHARED", ValueFrom: &corev1.EnvVarSource{
-			SecretKeyRef: &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: "s"}, Key: "k",
-			},
-		}}}, got.Containers[0].Env)
-		assert.Equal(t, []corev1.EnvVar{b, shared, {Name: "A"}}, got.Containers[1].Env)
-		assert.True(t, proto.Equal(original, tmpl))
-	})
-
-	t.Run("no-op without defaults or containers", func(t *testing.T) {
-		withContainer := &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{}}}
-		assert.Same(t, withContainer, applyDefaultEnvVars(withContainer, nil))
-		custom := &core.TaskTemplate{Type: "custom"}
-		assert.Same(t, custom, applyDefaultEnvVars(custom, defaults))
-	})
-}
-
 // TestDefaultEnvVarsPrecedence follows env vars from the run spec to the container of a root
 // and a child action: settings defaults < task env < request env < system env.
 func TestDefaultEnvVarsPrecedence(t *testing.T) {
@@ -1003,7 +939,7 @@ func TestDefaultEnvVarsPrecedence(t *testing.T) {
 			require.NoError(t, err)
 
 			env, _ := flytek8s.DecorateEnvVars(context.Background(), flytek8s.ToK8sEnvVar(tmpl.GetContainer().GetEnv()),
-				nil, meta.GetEnvironmentVariables(), meta.GetTaskExecutionID(), "")
+				nil, meta.GetEnvironmentVariables(), meta.GetDefaultEnvironmentVariables(), meta.GetTaskExecutionID(), "")
 
 			got := map[string]string{}
 			for _, e := range env {

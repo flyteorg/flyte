@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/gob"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -192,7 +193,7 @@ func (p *Plugin) Create(ctx context.Context, taskCtx webapi.TaskExecutionContext
 		connection.Secrets[k] = secretVal
 	}
 
-	taskExecutionMetadata := buildTaskExecutionMetadata(taskCtx.TaskExecutionMetadata())
+	taskExecutionMetadata := buildTaskExecutionMetadata(taskCtx.TaskExecutionMetadata(), taskTemplate)
 
 	finalCtx, cancel := getFinalContext(ctx, "CreateTask", connector.ConnectorDeployment)
 	defer cancel()
@@ -460,7 +461,7 @@ func writeOutput(ctx context.Context, taskCtx webapi.StatusContext, outputs *fly
 	return taskCtx.OutputWriter().Put(ctx, opReader)
 }
 
-func buildTaskExecutionMetadata(taskExecutionMetadata core.TaskExecutionMetadata) connectorPb.TaskExecutionMetadata {
+func buildTaskExecutionMetadata(taskExecutionMetadata core.TaskExecutionMetadata, taskTemplate *flyteIdl.TaskTemplate) connectorPb.TaskExecutionMetadata {
 	taskExecutionID := taskExecutionMetadata.GetTaskExecutionID().GetID()
 
 	return connectorPb.TaskExecutionMetadata{
@@ -469,9 +470,28 @@ func buildTaskExecutionMetadata(taskExecutionMetadata core.TaskExecutionMetadata
 		Labels:               taskExecutionMetadata.GetLabels(),
 		Annotations:          taskExecutionMetadata.GetAnnotations(),
 		K8SServiceAccount:    taskExecutionMetadata.GetK8sServiceAccount(),
-		EnvironmentVariables: taskExecutionMetadata.GetEnvironmentVariables(),
+		EnvironmentVariables: connectorEnvironment(taskExecutionMetadata, taskTemplate),
 		Identity:             taskExecutionMetadata.GetSecurityContext().GetRunAs(),
 	}
+}
+
+// connectorEnvironment adds the default env vars to the run's env vars, leaving out each key the task sets
+// itself: a connector applies this map over the env in the task template.
+func connectorEnvironment(taskExecutionMetadata core.TaskExecutionMetadata, taskTemplate *flyteIdl.TaskTemplate) map[string]string {
+	env := maps.Clone(taskExecutionMetadata.GetDefaultEnvironmentVariables())
+	if len(env) == 0 {
+		return taskExecutionMetadata.GetEnvironmentVariables()
+	}
+	for _, kv := range taskTemplate.GetContainer().GetEnv() {
+		delete(env, kv.GetKey())
+	}
+	for _, container := range taskTemplate.GetK8SPod().GetPodSpec().GetFields()["containers"].GetListValue().GetValues() {
+		for _, ev := range container.GetStructValue().GetFields()["env"].GetListValue().GetValues() {
+			delete(env, ev.GetStructValue().GetFields()["name"].GetStringValue())
+		}
+	}
+	maps.Copy(env, taskExecutionMetadata.GetEnvironmentVariables())
+	return env
 }
 
 func newConnectorPlugin(connectorService *ConnectorService) webapi.PluginEntry {
