@@ -1148,6 +1148,42 @@ func TestGetTaskPhase_BudgetExhausted_EarliestFailureWins(t *testing.T) {
 	assert.Equal(t, "OOMKilled", phase.Err().GetCode())
 }
 
+// Rank 1 is killed because rank 0 failed. That its sidecar completed earlier must not make it look like
+// the cause, or the error file of rank 0 is ignored.
+func TestGetTaskPhase_CompletedSidecarIsNotTheFirstFailure(t *testing.T) {
+	start := time.Now()
+	rank0 := failedWorkerPod(rank0PodName(testJobName)+"-abc12", "", "Error", start.Add(time.Minute))
+	rank1 := failedWorkerPod(testJobName+"-workers-0-1-def34", "", "Error", start.Add(2*time.Minute))
+	rank1.Status.ContainerStatuses[0].State.Terminated.ExitCode = 137
+	rank1.Status.ContainerStatuses = append(rank1.Status.ContainerStatuses, corev1.ContainerStatus{
+		Name: "sidecar", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			Reason: "Completed", FinishedAt: metav1.NewTime(start),
+		}},
+	})
+	exhausted := makeJobSet("", "", false)
+	exhausted.Spec.FailurePolicy = &jobsetv1alpha2.FailurePolicy{}
+	exhausted.Status.ReplicatedJobsStatus = []jobsetv1alpha2.ReplicatedJobStatus{{Name: workersReplicatedJobName, Failed: 1}}
+
+	for name, jobSet := range map[string]*jobsetv1alpha2.JobSet{
+		"restarts used up": exhausted,
+		"failed JobSet":    makeJobSet(jobsetv1alpha2.JobSetFailed, metav1.ConditionTrue, false),
+	} {
+		t.Run(name, func(t *testing.T) {
+			jobSet.Annotations = map[string]string{primaryContainerAnnotation: "primary"}
+			reader := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(rank0.DeepCopy(), rank1.DeepCopy()).Build()
+			pCtx := dummyPluginCtxWithState(twoNodeSpecWithRestarts(0), reader,
+				plugink8s.PluginState{Phase: pluginsCore.PhaseRunning, PhaseVersion: 1}, nil)
+			writeErrorFile(t, pCtx, &core.ErrorDocument{Error: &core.ContainerError{
+				Code: "NonRecoverableError", Kind: core.ContainerError_NON_RECOVERABLE, Origin: core.ExecutionError_USER,
+			}})
+
+			phase, err := clusteredResourceHandler{}.GetTaskPhase(context.Background(), pCtx, jobSet)
+			require.NoError(t, err)
+			assert.Equal(t, pluginsCore.PhasePermanentFailure, phase.Phase())
+		})
+	}
+}
+
 // Rank 0 reports the task's exception in error.pb and then exits non-zero. The exit code alone looks
 // like any crash, so whether to retry must come from the file.
 func TestGetTaskPhase_NonRecoverableTaskError(t *testing.T) {
