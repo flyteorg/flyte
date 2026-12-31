@@ -283,6 +283,8 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 			if delErr := s.k8sClient.Delete(rollbackCtx, k8sSecret, created); delErr != nil && !k8sErrors.IsNotFound(delErr) {
 				logger.Errorf(ctx, "failed to roll back secret %v: %v", encodedName, delErr)
 			}
+			// A pod admitted in the meantime may have made the webhook cache the rolled-back value.
+			s.invalidateWebhookSecretCache(ctx, req.Msg.GetId())
 			return nil, connect.NewError(connect.CodeInternal, err)
 		}
 	}
@@ -320,7 +322,8 @@ func validateImagePullSpec(id *secretpb.SecretIdentifier, spec *secretpb.SecretS
 	if err != nil {
 		return err
 	}
-	if !json.Valid(value) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(value, &doc); err != nil || doc == nil {
 		return fmt.Errorf("image pull secret %q must be a dockerconfigjson document", id.GetName())
 	}
 	return nil
@@ -405,7 +408,9 @@ func (s *SecretService) upsertImagePullSecret(ctx context.Context, desired *core
 	}
 	if existing.Type != desired.Type {
 		// Secret type is immutable, so replace the Secret instead of updating it.
-		if err := s.k8sClient.Delete(ctx, existing); err != nil && !k8sErrors.IsNotFound(err) {
+		// Only the version read above: a concurrent call may already have replaced it.
+		observed := client.Preconditions{UID: &existing.UID, ResourceVersion: &existing.ResourceVersion}
+		if err := s.k8sClient.Delete(ctx, existing, observed); err != nil && !k8sErrors.IsNotFound(err) {
 			return err
 		}
 		return s.k8sClient.Create(ctx, desired)
