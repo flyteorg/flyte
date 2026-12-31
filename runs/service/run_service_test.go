@@ -2742,15 +2742,90 @@ func TestGetActionLogContext(t *testing.T) {
 		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
 	})
 
-	t.Run("event without log context returns NotFound", func(t *testing.T) {
+	// The event that ends an aborted or timed out attempt has no log context.
+	eventModel := func(phase common.ActionPhase, podName string) *models.ActionEvent {
+		event := &workflow.ActionEvent{Id: actionID, Attempt: 1, Phase: phase, Cluster: "end"}
+		if podName != "" {
+			event.LogContext = &core.LogContext{PrimaryPodName: podName}
+			event.Cluster = "cluster-of-" + podName
+		}
+		return &models.ActionEvent{Info: mustMarshalEvent(event)}
+	}
+	running, aborted, timedOut := common.ActionPhase_ACTION_PHASE_RUNNING, common.ActionPhase_ACTION_PHASE_ABORTED, common.ActionPhase_ACTION_PHASE_TIMED_OUT
+	fullPage := make([]*models.ActionEvent, logContextEventPageSize)
+	for i := range fullPage {
+		fullPage[i] = eventModel(running, "old-pod")
+	}
+	for _, test := range []struct {
+		name    string
+		latest  *models.ActionEvent
+		pages   [][]*models.ActionEvent
+		wantPod string
+	}{
+		{
+			name:    "aborted attempt returns its newest log context",
+			latest:  eventModel(aborted, ""),
+			pages:   [][]*models.ActionEvent{{eventModel(running, "old-pod"), eventModel(running, "new-pod"), eventModel(aborted, "")}},
+			wantPod: "new-pod",
+		},
+		{
+			name:    "timed out attempt returns its log context",
+			latest:  eventModel(timedOut, ""),
+			pages:   [][]*models.ActionEvent{{eventModel(running, "my-pod"), eventModel(timedOut, "")}},
+			wantPod: "my-pod",
+		},
+		{
+			name:    "log context on a later page",
+			latest:  eventModel(aborted, ""),
+			pages:   [][]*models.ActionEvent{fullPage, {eventModel(running, "new-pod"), eventModel(aborted, "")}},
+			wantPod: "new-pod",
+		},
+		{
+			name:    "log context on an earlier page",
+			latest:  eventModel(aborted, ""),
+			pages:   [][]*models.ActionEvent{fullPage, {eventModel(aborted, "")}},
+			wantPod: "old-pod",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			actionRepo, _, svc := newTestService(t)
+			actionRepo.On("GetLatestEventByAttempt", mock.Anything, matchActionID(actionID), uint32(1)).Return(test.latest, nil)
+			for i, page := range test.pages {
+				actionRepo.On("ListEventsSince", mock.Anything, matchActionID(actionID), uint32(1), time.Time{}, i*logContextEventPageSize, logContextEventPageSize).
+					Return(page, nil).Once()
+			}
+
+			resp, err := svc.GetActionLogContext(context.Background(), connect.NewRequest(&workflow.GetActionLogContextRequest{
+				ActionId: actionID,
+				Attempt:  1,
+			}))
+
+			require.NoError(t, err)
+			assert.Equal(t, test.wantPod, resp.Msg.GetLogContext().GetPrimaryPodName())
+			assert.Equal(t, "cluster-of-"+test.wantPod, resp.Msg.GetCluster())
+		})
+	}
+
+	t.Run("failure to list earlier events returns Internal", func(t *testing.T) {
 		actionRepo, _, svc := newTestService(t)
-		actionRepo.On("GetLatestEventByAttempt", mock.Anything, matchActionID(actionID), uint32(1)).Return(&models.ActionEvent{
-			Info: mustMarshalEvent(&workflow.ActionEvent{
-				Id:      actionID,
-				Attempt: 1,
-				Cluster: "c1",
-			}),
-		}, nil)
+		actionRepo.On("GetLatestEventByAttempt", mock.Anything, matchActionID(actionID), uint32(1)).Return(eventModel(aborted, ""), nil)
+		actionRepo.On("ListEventsSince", mock.Anything, matchActionID(actionID), uint32(1), time.Time{}, 0, logContextEventPageSize).
+			Return(nil, errors.New("db blew up"))
+
+		_, err := svc.GetActionLogContext(context.Background(), connect.NewRequest(&workflow.GetActionLogContextRequest{
+			ActionId: actionID,
+			Attempt:  1,
+		}))
+
+		assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	})
+
+	t.Run("no event with log context returns NotFound", func(t *testing.T) {
+		actionRepo, _, svc := newTestService(t)
+		event := eventModel(running, "")
+		actionRepo.On("GetLatestEventByAttempt", mock.Anything, matchActionID(actionID), uint32(1)).Return(event, nil)
+		actionRepo.On("ListEventsSince", mock.Anything, matchActionID(actionID), uint32(1), time.Time{}, 0, logContextEventPageSize).
+			Return([]*models.ActionEvent{event}, nil)
 
 		resp, err := svc.GetActionLogContext(context.Background(), connect.NewRequest(&workflow.GetActionLogContextRequest{
 			ActionId: actionID,

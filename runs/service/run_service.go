@@ -1874,8 +1874,12 @@ func (s *RunService) actionModelToDetails(action *models.Action, actionID *commo
 	}
 }
 
-// getLogContextAndClusterForAttempt fetches the latest event for the given attempt and returns
-// its LogContext along with the cluster name.
+// logContextEventPageSize is how many events latestEventWithLogContext reads at a time.
+const logContextEventPageSize = 500
+
+// getLogContextAndClusterForAttempt returns the newest LogContext recorded for the given attempt
+// along with the name of the cluster it is on. That is usually on the latest event, but the event
+// that ends an aborted or timed out attempt has none.
 func getLogContextAndClusterForAttempt(ctx context.Context, repo interfaces.Repository, actionID *common.ActionIdentifier, attempt uint32) (*core.LogContext, string, error) {
 	m, err := repo.ActionRepo().GetLatestEventByAttempt(ctx, actionID, attempt)
 	if err != nil {
@@ -1891,10 +1895,41 @@ func getLogContextAndClusterForAttempt(ctx context.Context, repo interfaces.Repo
 	}
 
 	if event.GetLogContext() == nil {
+		event, err = latestEventWithLogContext(ctx, repo, actionID, attempt)
+		if err != nil {
+			return nil, "", connect.NewError(connect.CodeInternal, fmt.Errorf("failed to find log context for action %v attempt %d: %w", actionID, attempt, err))
+		}
+	}
+	if event == nil {
 		return nil, "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no log context found for action %v attempt %d", actionID, attempt))
 	}
 
 	return event.GetLogContext(), event.GetCluster(), nil
+}
+
+// latestEventWithLogContext returns the attempt's newest event that has a LogContext, or nil if
+// none has one.
+func latestEventWithLogContext(ctx context.Context, repo interfaces.Repository, actionID *common.ActionIdentifier, attempt uint32) (*workflow.ActionEvent, error) {
+	var latest *workflow.ActionEvent
+	for offset := 0; ; offset += logContextEventPageSize {
+		// Oldest first.
+		page, err := repo.ActionRepo().ListEventsSince(ctx, actionID, attempt, time.Time{}, offset, logContextEventPageSize)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range page {
+			event, err := m.ToActionEvent()
+			if err != nil {
+				return nil, fmt.Errorf("failed to deserialize event: %w", err)
+			}
+			if event.GetLogContext() != nil {
+				latest = event
+			}
+		}
+		if len(page) < logContextEventPageSize {
+			return latest, nil
+		}
+	}
 }
 
 func setActionDetailsSpecFromActionSpec(details *workflow.ActionDetails, actionSpecBytes []byte) {
