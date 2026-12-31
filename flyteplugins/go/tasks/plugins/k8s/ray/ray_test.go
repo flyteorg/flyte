@@ -1322,6 +1322,72 @@ func TestBuildResourceRayContainerFirst(t *testing.T) {
 	}
 }
 
+// A service account set in a pod template wins over the task's own, as it does for other pod tasks.
+func TestBuildResourceRayServiceAccount(t *testing.T) {
+	groupPod := func(name string) *core.K8SPod {
+		return &core.K8SPod{PodSpec: transformStructToStructPB(t, &corev1.PodSpec{ServiceAccountName: name})}
+	}
+
+	for _, test := range []struct {
+		name           string
+		taskSA         string
+		podTemplateSA  string
+		headPod        *core.K8SPod
+		workerPod      *core.K8SPod
+		groupResources bool
+		wantHead       string
+		wantWorker     string
+	}{
+		{name: "plugin config", wantHead: "config-sa", wantWorker: "config-sa"},
+		{name: "task", taskSA: serviceAccount, wantHead: serviceAccount, wantWorker: serviceAccount},
+		{
+			name: "task pod template", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			wantHead: "template-sa", wantWorker: "template-sa",
+		},
+		{
+			name: "task pod template with group extended resources", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			groupResources: true, wantHead: "template-sa", wantWorker: "template-sa",
+		},
+		{
+			name: "group pod templates", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			headPod: groupPod("head-sa"), workerPod: groupPod("worker-sa"),
+			wantHead: "head-sa", wantWorker: "worker-sa",
+		},
+		{
+			name: "head pod template only", taskSA: serviceAccount, headPod: groupPod("head-sa"),
+			workerPod: groupPod(""), wantHead: "head-sa", wantWorker: serviceAccount,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setRaySecurityContextTestConfig(t, &Config{ServiceAccount: "config-sa"}, &config.K8sPluginConfig{})
+
+			input := dummyRayCustomObj()
+			head, worker := input.RayCluster.HeadGroupSpec, input.RayCluster.WorkerGroupSpec[0]
+			head.K8SPod, worker.K8SPod = test.headPod, test.workerPod
+			if test.groupResources {
+				head.ExtendedResources = &core.ExtendedResources{SharedMemory: &core.SharedMemory{MountName: "shm", MountPath: "/dev/shm", SizeLimit: "1Gi"}}
+				worker.ExtendedResources = &core.ExtendedResources{SharedMemory: &core.SharedMemory{MountName: "shm", MountPath: "/dev/shm", SizeLimit: "2Gi"}}
+			}
+			task := dummyRayTaskTemplate("ray-id", input)
+			task.Target = transformPodSpecToTaskTemplateTarget(&corev1.PodSpec{
+				ServiceAccountName: test.podTemplateSA,
+				Containers:         []corev1.Container{{Name: "main", Image: testImage, Args: testArgs}},
+			})
+			task.Config = map[string]string{flytek8s.PrimaryContainerKey: "main"}
+
+			taskCtx := dummyRayTaskContext(task, resourceRequirements, nil, "", test.taskSA)
+			rayResource, err := rayJobResourceHandler{}.BuildResource(context.TODO(), taskCtx)
+			require.NoError(t, err)
+			job, ok := rayResource.(*rayv1.RayJob)
+			require.True(t, ok)
+
+			cluster := job.Spec.RayClusterSpec
+			assert.Equal(t, test.wantHead, cluster.HeadGroupSpec.Template.Spec.ServiceAccountName)
+			assert.Equal(t, test.wantWorker, cluster.WorkerGroupSpecs[0].Template.Spec.ServiceAccountName)
+		})
+	}
+}
+
 func TestDefaultStartParameters(t *testing.T) {
 	rayJobResourceHandler := rayJobResourceHandler{}
 	rayJob := &plugins.RayJob{
