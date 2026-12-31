@@ -518,6 +518,16 @@ func logNoiseDisablingEnvVars() []v1.EnvVar {
 	}
 }
 
+// moveContainerFirst returns the containers with the named one at index 0 and the rest in their
+// original order. KubeRay always treats the first container of a head or worker pod as the Ray
+// container (utils.RayContainerIndex), but a task's primary container can be anywhere in its pod.
+func moveContainerFirst(containers []v1.Container, name string) []v1.Container {
+	first, rest := lo.FilterReject(containers, func(container v1.Container, _ int) bool {
+		return container.Name == name
+	})
+	return append(first, rest...)
+}
+
 func buildHeadPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta, taskCtx pluginsCore.TaskExecutionContext, spec *plugins.HeadGroupSpec, gpuAccelerator *core.GPUAccelerator) (v1.PodTemplateSpec, error) {
 	// Some configs are copy from  https://github.com/ray-project/kuberay/blob/b72e6bdcd9b8c77a9dc6b5da8560910f3a0c3ffd/apiserver/pkg/util/cluster.go#L97
 	// They should always be the same, so we could hard code here.
@@ -563,6 +573,7 @@ func buildHeadPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodSpe
 	if err != nil {
 		return v1.PodTemplateSpec{}, err
 	}
+	basePodSpec.Containers = moveContainerFirst(basePodSpec.Containers, RayHeadContainerName)
 
 	// Re-apply the accelerator node selectors and tolerations now that the group's
 	// custom pod spec is merged: when the GPU resource is requested only via the
@@ -738,6 +749,7 @@ func buildWorkerPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodS
 	if err != nil {
 		return v1.PodTemplateSpec{}, err
 	}
+	basePodSpec.Containers = moveContainerFirst(basePodSpec.Containers, RayWorkerContainerName)
 
 	// Re-apply the accelerator node selectors and tolerations now that the group's
 	// custom pod spec is merged: when the GPU resource is requested only via the

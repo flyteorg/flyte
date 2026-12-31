@@ -1246,6 +1246,82 @@ func TestBuildResourceRayCustomK8SPod(t *testing.T) {
 	}
 }
 
+// KubeRay runs Ray in the first container of each pod, wherever the task put its primary container.
+func TestBuildResourceRayContainerFirst(t *testing.T) {
+	const rayImage = "ray-image"
+	container := func(name string) corev1.Container {
+		if name == "main" {
+			return corev1.Container{Name: name, Image: rayImage, Args: testArgs}
+		}
+		return corev1.Container{Name: name, Image: name + "-image", Args: []string{name}}
+	}
+	// A group pod spec that is merged onto the task's by container name.
+	groupPod := func(containerName string) *core.K8SPod {
+		return &core.K8SPod{PodSpec: transformStructToStructPB(t, &corev1.PodSpec{
+			Containers: []corev1.Container{{Name: containerName, WorkingDir: "/group"}},
+		})}
+	}
+
+	for _, test := range []struct {
+		name       string
+		containers []string
+		groupPods  bool
+		wantRest   []string
+	}{
+		{name: "primary first", containers: []string{"main", "a", "b"}, wantRest: []string{"a", "b"}},
+		{name: "primary in the middle", containers: []string{"b", "main", "a"}, wantRest: []string{"b", "a"}},
+		{name: "primary last", containers: []string{"b", "a", "main"}, wantRest: []string{"b", "a"}},
+		{
+			name: "primary last with group pod specs", containers: []string{"b", "a", "main"}, groupPods: true,
+			wantRest: []string{"b", "a"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setRaySecurityContextTestConfig(t, &Config{}, &config.K8sPluginConfig{})
+
+			input := dummyRayCustomObj()
+			wantWorkingDir := ""
+			if test.groupPods {
+				input.RayCluster.HeadGroupSpec.K8SPod = groupPod(RayHeadContainerName)
+				input.RayCluster.WorkerGroupSpec[0].K8SPod = groupPod(RayWorkerContainerName)
+				wantWorkingDir = "/group"
+			}
+			pod := &corev1.PodSpec{}
+			for _, name := range test.containers {
+				pod.Containers = append(pod.Containers, container(name))
+			}
+			task := dummyRayTaskTemplate("ray-id", input)
+			task.Target = transformPodSpecToTaskTemplateTarget(pod)
+			task.Config = map[string]string{flytek8s.PrimaryContainerKey: "main"}
+
+			taskCtx := dummyRayTaskContext(task, resourceRequirements, nil, "", serviceAccount)
+			rayResource, err := rayJobResourceHandler{}.BuildResource(context.TODO(), taskCtx)
+			require.NoError(t, err)
+			job, ok := rayResource.(*rayv1.RayJob)
+			require.True(t, ok)
+
+			cluster := job.Spec.RayClusterSpec
+			for rayName, template := range map[string]corev1.PodTemplateSpec{
+				RayHeadContainerName:   cluster.HeadGroupSpec.Template,
+				RayWorkerContainerName: cluster.WorkerGroupSpecs[0].Template,
+			} {
+				containers := template.Spec.Containers
+				require.Len(t, containers, len(test.containers))
+				assert.Equal(t, rayName, containers[0].Name)
+				assert.Equal(t, rayImage, containers[0].Image)
+				assert.Equal(t, wantWorkingDir, containers[0].WorkingDir)
+				assert.Equal(t, rayName, template.Annotations[flytek8s.PrimaryContainerKey])
+				for i, name := range test.wantRest {
+					assert.Equal(t, name, containers[i+1].Name)
+					assert.Equal(t, name+"-image", containers[i+1].Image)
+					assert.Equal(t, []string{name}, containers[i+1].Args)
+				}
+			}
+			assert.Equal(t, rayImage, job.Spec.SubmitterPodTemplate.Spec.Containers[0].Image)
+		})
+	}
+}
+
 func TestDefaultStartParameters(t *testing.T) {
 	rayJobResourceHandler := rayJobResourceHandler{}
 	rayJob := &plugins.RayJob{
