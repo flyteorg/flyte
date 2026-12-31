@@ -161,6 +161,8 @@ type PhaseInfo struct {
 	err *core.ExecutionError
 	// reason why the current phase exists.
 	reason string
+	// reasonCode is the machine-readable counterpart of reason. See ReasonCode.
+	reasonCode ReasonCode
 	// cleanupOnFailure indicates that this task should be cleaned up even though the phase indicates a failure. This
 	// applies to situations where a task is marked a failure but is still running, for example an ImagePullBackoff in
 	// a k8s Pod where the image does not exist will continually reattempt the pull even though it will never succeed.
@@ -177,6 +179,12 @@ func (p PhaseInfo) Version() uint32 {
 
 func (p PhaseInfo) Reason() string {
 	return p.reason
+}
+
+// ReasonCode is the machine-readable reason for the current phase, or ReasonCodeUnspecified when
+// the plugin set none.
+func (p PhaseInfo) ReasonCode() ReasonCode {
+	return p.reasonCode
 }
 
 func (p PhaseInfo) Info() *TaskInfo {
@@ -198,8 +206,15 @@ func (p PhaseInfo) WithVersion(version uint32) PhaseInfo {
 		info:             p.info,
 		err:              p.err,
 		reason:           p.reason,
+		reasonCode:       p.reasonCode,
 		cleanupOnFailure: p.cleanupOnFailure,
 	}
+}
+
+// WithReasonCode returns a copy of this PhaseInfo with the reason code set.
+func (p PhaseInfo) WithReasonCode(code ReasonCode) PhaseInfo {
+	p.reasonCode = code
+	return p
 }
 
 // WithCleanupOnFailure returns a copy of this PhaseInfo with the cleanup flag set,

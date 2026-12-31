@@ -3454,6 +3454,98 @@ func TestDemystifyFailure(t *testing.T) {
 	})
 }
 
+func TestDemystifyPending_ReasonCode(t *testing.T) {
+	// The plugin config is shared by the tests in this package, and later ones read these periods.
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		CreateContainerErrorGracePeriod:       config1.Duration{Duration: 3 * time.Minute},
+		CreateContainerConfigErrorGracePeriod: config1.Duration{Duration: 3 * time.Minute},
+		ImagePullBackoffGracePeriod:           config1.Duration{Duration: 3 * time.Minute},
+	}))
+
+	notScheduled := func(reason string) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:    v1.PodScheduled,
+				Status:  v1.ConditionFalse,
+				Reason:  reason,
+				Message: "0/3 nodes are available: 3 Insufficient nvidia.com/gpu.",
+			}},
+		}
+	}
+	// since is how long ago the pod stopped being ready, which the grace periods count from.
+	containerWaiting := func(reason string, since time.Duration, init bool) v1.PodStatus {
+		statuses := []v1.ContainerStatus{{
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: "detail"}},
+		}}
+		status := v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:               v1.PodReady,
+				Status:             v1.ConditionFalse,
+				Reason:             "ContainersNotReady",
+				LastTransitionTime: metav1.NewTime(time.Now().Add(-since)),
+			}},
+		}
+		if init {
+			status.InitContainerStatuses = statuses
+		} else {
+			status.ContainerStatuses = statuses
+		}
+		return status
+	}
+
+	// twoWaiting is a pod whose two regular containers wait for different reasons.
+	twoWaiting := func(first, second string, since time.Duration) v1.PodStatus {
+		status := containerWaiting(first, since, false)
+		status.ContainerStatuses = append(status.ContainerStatuses, v1.ContainerStatus{
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: second, Message: "detail"}},
+		})
+		return status
+	}
+
+	tests := []struct {
+		name      string
+		status    v1.PodStatus
+		wantPhase pluginsCore.Phase
+		wantCode  pluginsCore.ReasonCode
+	}{
+		{"no node fits", notScheduled(v1.PodReasonUnschedulable), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnschedulable},
+		{"scheduling gate", notScheduled(v1.PodReasonSchedulingGated), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeSchedulingGated},
+		{"not scheduled for an unknown reason", notScheduled("SomethingNew"), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnspecified},
+		{"no conditions yet", v1.PodStatus{Phase: v1.PodPending}, pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnspecified},
+		{"init containers running", containerWaiting("PodInitializing", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodePodInitializing},
+		{"container creating", containerWaiting("ContainerCreating", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		{"image pull failed", containerWaiting("ErrImagePull", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"image pull backing off", containerWaiting("ImagePullBackOff", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"init container image pull backing off", containerWaiting("ImagePullBackOff", 0, true), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"container create error", containerWaiting("CreateContainerError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreateError},
+		{"container config error", containerWaiting("CreateContainerConfigError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
+		// A container that is failing to start is the pod's reason, wherever it is listed.
+		{"sidecar creating, then task image pull failed", twoWaiting("ContainerCreating", "ErrImagePull", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"task image pull failed, then sidecar creating", twoWaiting("ErrImagePull", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"sidecar creating, then task config error", twoWaiting("ContainerCreating", "CreateContainerConfigError", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
+		{"two containers creating", twoWaiting("ContainerCreating", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		// The first waiting container decides the phase. Behind a sidecar that is being created the
+		// task keeps initializing, and the failing container stays the cause past its grace period.
+		{"sidecar creating, then task image pull backing off", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Minute), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"sidecar creating, then task image pull past its grace period", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Hour), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"task image pull past its grace period, then sidecar creating", twoWaiting("ImagePullBackOff", "ContainerCreating", time.Hour), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
+		// Once the wait is over the phase is a failure, which carries an error code instead.
+		{"image pull past its grace period", containerWaiting("ImagePullBackOff", time.Hour, false), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
+		{"config error past its grace period", containerWaiting("CreateContainerConfigError", time.Hour, false), pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			phaseInfo, err := DemystifyPending(tt.status, pluginsCore.TaskInfo{})
+			assert.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, phaseInfo.Phase())
+			assert.Equal(t, tt.wantCode, phaseInfo.ReasonCode())
+		})
+	}
+}
+
 func TestDemystifyPending_testcases(t *testing.T) {
 
 	tests := []struct {
