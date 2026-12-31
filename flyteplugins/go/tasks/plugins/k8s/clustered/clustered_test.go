@@ -1176,6 +1176,8 @@ func TestGetTaskPhase_NonRecoverableTaskError(t *testing.T) {
 		{"evicted worker", workersFailed(0), "Shutdown", errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhaseRetryableFailure},
 		{"failed JobSet, non-recoverable", makeJobSet(jobsetv1alpha2.JobSetFailed, metav1.ConditionTrue, false), "",
 			errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhasePermanentFailure},
+		{"failed JobSet, evicted worker", makeJobSet(jobsetv1alpha2.JobSetFailed, metav1.ConditionTrue, false), "Shutdown",
+			errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhaseRetryableFailure},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

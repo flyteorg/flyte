@@ -80,6 +80,10 @@ func (clusteredResourceHandler) GetTaskPhase(ctx context.Context, pluginContext 
 			}
 		}
 		phase := pluginsCore.PhaseInfoRetryableFailure(condition.Reason, condition.Message, &taskInfo)
+		// The condition doesn't say why the JobSet failed, so ask the worker that failed first.
+		if failedForSystemReason(ctx, jobSet, pods, &taskInfo) {
+			return phase, nil
+		}
 		return honorNonRecoverableError(ctx, pluginContext, phase, &taskInfo), nil
 	}
 
@@ -571,6 +575,21 @@ func failedWithBudgetExhausted(
 		return phase, true
 	}
 	return pluginsCore.PhaseInfoUndefined, false
+}
+
+// failedForSystemReason reports whether the first worker to fail was stopped by the platform, for
+// example by a node shutdown. It is false when the pods are already gone.
+func failedForSystemReason(ctx context.Context, jobSet *jobsetv1alpha2.JobSet, pods []v1.Pod, taskInfo *pluginsCore.TaskInfo) bool {
+	pod := firstFailedPod(pods)
+	if pod == nil {
+		return false
+	}
+	phase, err := flytek8s.DemystifyFailure(ctx, pod.Status, *taskInfo, jobSet.Annotations[primaryContainerAnnotation])
+	if err != nil {
+		logger.Warnf(ctx, "failed to inspect failed pod %s: %v", pod.Name, err)
+		return false
+	}
+	return phase.Err().GetKind() == core.ExecutionError_SYSTEM
 }
 
 // maybeSystemRetryOnMaintenance inspects the workers after a JobSetFailed condition. If
