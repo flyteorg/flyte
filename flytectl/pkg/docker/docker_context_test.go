@@ -1,9 +1,13 @@
 package docker
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -73,4 +77,29 @@ func TestGetDockerClientMissingContext(t *testing.T) {
 	setupDockerConfig(t, "gone", nil)
 	_, err := GetDockerClient()
 	assert.ErrorContains(t, err, `failed to load docker context "gone"`)
+}
+
+func TestGetDockerClientContextTLS(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Api-Version", "1.44")
+	}))
+	defer server.Close()
+	setupDockerConfig(t, "remote", map[string]string{"remote": "tcp://" + server.Listener.Addr().String()})
+
+	digest := sha256.Sum256([]byte("remote"))
+	tlsDir := filepath.Join(config.ContextStoreDir(), "tls", hex.EncodeToString(digest[:]), "docker")
+	assert.NoError(t, os.MkdirAll(tlsDir, 0700))
+	caFile := filepath.Join(tlsDir, "ca.pem")
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	assert.NoError(t, os.WriteFile(caFile, ca, 0600))
+
+	cli, err := GetDockerClient()
+	if assert.NoError(t, err) {
+		_, err = cli.(*client.Client).Ping(context.Background())
+		assert.NoError(t, err)
+	}
+
+	assert.NoError(t, os.WriteFile(caFile, []byte("invalid"), 0600))
+	_, err = GetDockerClient()
+	assert.ErrorContains(t, err, "ca.pem is not a valid certificate")
 }
