@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -317,6 +318,62 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 	names, filteredTotal = list(false)
 	assert.ElementsMatch(t, []string{"env.helper", "env.flip", "env.legacy_broken"}, names)
 	assert.Equal(t, uint32(3), filteredTotal)
+}
+
+// A replica from before is_entrypoint is redeploying a version whose flag is still NULL. The list must
+// wait for that version and read its new spec, not leave the task out.
+func TestListTasks_WaitsForLockedRowsWithoutEntrypoint(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+	spec := func(isEntrypoint bool) []byte {
+		b, err := proto.Marshal(&task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+			Metadata: &core.TaskMetadata{IsEntrypoint: isEntrypoint},
+		}})
+		require.NoError(t, err)
+		return b
+	}
+	for _, project := range []string{"p", "other"} {
+		_, err := testDB.Exec("INSERT INTO tasks (project, domain, name, version, task_spec) VALUES ($1, 'd', 'driver', 'v1', $2)",
+			project, spec(false))
+		require.NoError(t, err)
+	}
+	redeploy := func(project string) *sqlx.Tx {
+		tx, err := testDB.Beginx()
+		require.NoError(t, err)
+		_, err = tx.Exec("UPDATE tasks SET task_spec = $2 WHERE project = $1", project, spec(true))
+		require.NoError(t, err)
+		return tx
+	}
+	inScope, outOfScope := redeploy("p"), redeploy("other")
+	defer func() { _ = inScope.Rollback() }()
+	// Never committed: a deploy in another project must not hold up the list.
+	defer func() { _ = outOfScope.Rollback() }()
+
+	type result struct {
+		list *models.TaskListResult
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		list, err := impl.NewTaskRepo(testDB).ListTasks(ctx, interfaces.ListResourceInput{
+			ScopeByFilter: impl.NewEqualFilter("project", "p"), LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", true), Limit: 10,
+		})
+		done <- result{list, err}
+	}()
+	select {
+	case r := <-done:
+		require.NoError(t, r.err)
+		t.Fatalf("listed %d tasks without waiting for the locked one", r.list.FilteredTotal)
+	case <-time.After(300 * time.Millisecond):
+	}
+	require.NoError(t, inScope.Commit())
+
+	r := <-done
+	require.NoError(t, r.err)
+	require.Len(t, r.list.Tasks, 1)
+	assert.Equal(t, "driver", r.list.Tasks[0].Name)
+	assert.Equal(t, uint32(1), r.list.FilteredTotal)
 }
 
 func TestListTasks_CountsWithoutMatchingRows(t *testing.T) {

@@ -24,9 +24,9 @@ type entrypointBackfillRow struct {
 
 // BackfillTaskEntrypoints sets tasks.is_entrypoint from TaskTemplate.metadata.is_entrypoint in
 // task_spec for rows that predate the column or were written by a replica that does not know it.
-// During a rolling upgrade such rows can appear after startup, so readers that filter on the
-// column call this too. It only touches NULL rows, so it is idempotent, safe to run from several
-// replicas at once, and a single partial-index lookup once every row is filled.
+// It only touches NULL rows, so it is idempotent, safe to run from several replicas at once, and a
+// single partial-index lookup once every row is filled. It skips rows locked by someone else; see
+// FillTaskEntrypoints for readers that need them.
 func BackfillTaskEntrypoints(ctx context.Context, db *sqlx.DB) error {
 	var pending bool
 	if err := db.GetContext(ctx, &pending, `SELECT EXISTS (SELECT 1 FROM tasks WHERE is_entrypoint IS NULL)`); err != nil {
@@ -51,6 +51,46 @@ func BackfillTaskEntrypoints(ctx context.Context, db *sqlx.DB) error {
 	}
 	logger.Infof(ctx, "Backfilled tasks.is_entrypoint for %d task versions", filled)
 	return nil
+}
+
+// FillTaskEntrypoints sets tasks.is_entrypoint for the NULL rows matching where, a condition on tasks
+// with placeholders from $1. During a rolling upgrade such rows can appear after startup, so readers
+// that filter on the column call it when they see one. Unlike BackfillTaskEntrypoints it waits for
+// rows locked by a deploy or another backfill, one at a time and without holding other locks, so it
+// cannot deadlock with them. A row whose task_spec changes meanwhile stays NULL: check again after.
+func FillTaskEntrypoints(ctx context.Context, db *sqlx.DB, where string, args []any) error {
+	// Fills all it can in bulk, which leaves only the locked rows to go through one by one.
+	if err := BackfillTaskEntrypoints(ctx, db); err != nil {
+		return err
+	}
+	var rows []entrypointBackfillRow
+	if err := db.SelectContext(ctx, &rows, `
+		SELECT project, domain, name, version, task_spec FROM tasks
+		WHERE is_entrypoint IS NULL AND (`+where+`)`, args...); err != nil {
+		return fmt.Errorf("failed to read tasks to fill is_entrypoint: %w", err)
+	}
+	for _, row := range rows {
+		if _, err := db.ExecContext(ctx, `
+			UPDATE tasks SET is_entrypoint = $1
+			WHERE project = $2 AND domain = $3 AND name = $4 AND version = $5
+				AND is_entrypoint IS NULL AND task_spec IS NOT DISTINCT FROM $6`,
+			row.isEntrypoint(ctx), row.Project, row.Domain, row.Name, row.Version, row.TaskSpec); err != nil {
+			return fmt.Errorf("failed to fill tasks.is_entrypoint: %w", err)
+		}
+	}
+	return nil
+}
+
+// isEntrypoint reads the flag from task_spec. A spec that cannot be decoded counts as false rather
+// than leaving NULL, so the row is not selected again forever.
+func (row entrypointBackfillRow) isEntrypoint(ctx context.Context) bool {
+	spec := &task.TaskSpec{}
+	if err := proto.Unmarshal(row.TaskSpec, spec); err != nil {
+		logger.Warnf(ctx, "failed to decode task_spec of %s/%s/%s@%s, backfilling is_entrypoint=false: %v",
+			row.Project, row.Domain, row.Name, row.Version, err)
+		return false
+	}
+	return spec.GetTaskTemplate().GetMetadata().GetIsEntrypoint()
 }
 
 // backfillTaskEntrypointBatch fills the next batch of rows after the given primary key and returns
@@ -85,14 +125,7 @@ func backfillTaskEntrypointBatch(ctx context.Context, db *sqlx.DB, after entrypo
 	entrypoints := make([]bool, len(rows))
 	for i, row := range rows {
 		projects[i], domains[i], names[i], versions[i] = row.Project, row.Domain, row.Name, row.Version
-		spec := &task.TaskSpec{}
-		if err := proto.Unmarshal(row.TaskSpec, spec); err != nil {
-			// Store false rather than leaving NULL so the row is not selected again forever.
-			logger.Warnf(ctx, "failed to decode task_spec of %s/%s/%s@%s, backfilling is_entrypoint=false: %v",
-				row.Project, row.Domain, row.Name, row.Version, err)
-			continue
-		}
-		entrypoints[i] = spec.GetTaskTemplate().GetMetadata().GetIsEntrypoint()
+		entrypoints[i] = row.isEntrypoint(ctx)
 	}
 
 	if _, err := tx.ExecContext(ctx, `
