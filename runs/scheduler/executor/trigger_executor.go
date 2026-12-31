@@ -28,15 +28,21 @@ type TriggerExecutor struct {
 	runs    workflowconnect.RunServiceHandler
 	limiter *rate.Limiter
 
-	// triggerLocks serializes firings of the same trigger, so a live tick and a catch-up firing
-	// cannot both count a free concurrency slot before either has created its run. Firings without
-	// a limit share the lock: they need not wait for each other, but one still in flight when a
-	// limit is deployed must finish before the first limited firing counts.
-	triggerLocks sync.Map // trigger key -> *sync.RWMutex
+	// triggers holds the state of each trigger, by trigger key.
+	triggers sync.Map // string -> *triggerState
+}
 
-	// resumed holds when each queued run was last resumed, so skipped firings don't repeat it.
-	resumedMu sync.Mutex
-	resumed   map[string]time.Time
+// triggerState is what the executor keeps about one trigger between firings.
+type triggerState struct {
+	// mu serializes firings of the trigger, so a live tick and a catch-up firing cannot both count a
+	// free concurrency slot before either has created its run. Firings without a limit share the
+	// lock: they need not wait for each other, but one still in flight when a limit is deployed
+	// must finish before the first limited firing counts.
+	mu sync.RWMutex
+
+	// resumed holds when each queued run holding a slot was last resumed. Guarded by mu held
+	// exclusively.
+	resumed map[string]time.Time
 }
 
 // NewTriggerExecutor rate-limits scheduled calls to the in-process run service.
@@ -44,40 +50,38 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 	return &TriggerExecutor{
 		runs:    runs,
 		limiter: rate.NewLimiter(rate.Limit(qps), burst),
-		resumed: map[string]time.Time{},
 	}
 }
 
 // resumeInterval is how long a queued run is left alone after it was resumed.
 const resumeInterval = 10 * time.Minute
 
-// claimResume reports whether the run is due to be resumed, and if so records that it is.
-func (e *TriggerExecutor) claimResume(runKey string) bool {
-	e.resumedMu.Lock()
-	defer e.resumedMu.Unlock()
-	now := time.Now()
-	for key, at := range e.resumed {
-		if now.Sub(at) >= resumeInterval {
-			delete(e.resumed, key)
+// nextToResume picks the queued run to resume and records that it is, or returns "" if none is due.
+// Runs never resumed come first, then the one resumed longest ago, so every run gets its turn.
+func (s *triggerState) nextToResume(queued []string, now time.Time) string {
+	resumed := make(map[string]time.Time, len(queued))
+	next := ""
+	for _, name := range queued {
+		at, ok := s.resumed[name]
+		if ok {
+			resumed[name] = at
+		}
+		if now.Sub(at) >= resumeInterval && (next == "" || at.Before(s.resumed[next])) {
+			next = name
 		}
 	}
-	if _, recent := e.resumed[runKey]; recent {
-		return false
+	if next != "" {
+		resumed[next] = now
 	}
-	e.resumed[runKey] = now
-	return true
+	// Runs that no longer hold a slot are forgotten.
+	s.resumed = resumed
+	return next
 }
 
-func (e *TriggerExecutor) lockTrigger(t *models.Trigger, exclusive bool) (unlock func()) {
+func (e *TriggerExecutor) triggerState(t *models.Trigger) *triggerState {
 	key := strings.Join([]string{t.Project, t.Domain, t.TaskName, t.Name}, "/")
-	v, _ := e.triggerLocks.LoadOrStore(key, &sync.RWMutex{})
-	mu := v.(*sync.RWMutex)
-	if exclusive {
-		mu.Lock()
-		return mu.Unlock
-	}
-	mu.RLock()
-	return mu.RUnlock
+	v, _ := e.triggers.LoadOrStore(key, &triggerState{})
+	return v.(*triggerState)
 }
 
 // Execute fires a single CreateRun for the trigger at the given scheduled time.
@@ -90,19 +94,31 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 	runName := runName(t, scheduledAt)
 
 	limit := concurrencyLimit(t)
-	defer e.lockTrigger(t, limit > 0)()
-	if limit > 0 {
+	state := e.triggerState(t)
+	if limit == 0 {
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+	} else {
+		state.mu.Lock()
+		defer state.mu.Unlock()
 		active, err := e.listActiveRuns(ctx, t, limit)
 		if err != nil {
 			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)
 		}
 		// A retry of a firing whose run already exists goes on to CreateRun, which reports
 		// AlreadyExists and enqueues the run again if it was left QUEUED; it adds no run.
-		if !containsRun(active, runName) && uint32(len(active)) >= limit {
+		retry := containsRun(active, runName)
+		if !retry && uint32(len(active)) >= limit {
+			// The run may be active but not among the first limit runs, if the limit was lowered.
+			if retry, err = e.isRunQueued(ctx, t, runName); err != nil {
+				return fmt.Errorf("failed to look up run %s of trigger %s/%s/%s: %w", runName, t.Project, t.Domain, t.Name, err)
+			}
+		}
+		if !retry && uint32(len(active)) >= limit {
 			// SKIP (the only behavior today, and what UNSPECIFIED means): drop this firing.
 			logger.Infof(ctx, "scheduler: skipping run %s for trigger %s/%s/%s at %s: %d runs active, concurrency limit is %d",
 				runName, t.Project, t.Domain, t.Name, scheduledAt.Format(time.RFC3339), len(active), limit)
-			e.resumeQueuedRuns(ctx, t, scheduledAt, active)
+			e.resumeQueuedRun(ctx, t, state, scheduledAt, active)
 			return nil
 		}
 	}
@@ -157,35 +173,29 @@ func buildCreateRunRequest(t *models.Trigger, runName string, scheduledAt time.T
 	return createReq
 }
 
-// resumeQueuedRuns asks the run service to resume the QUEUED runs holding the trigger's
+// resumeQueuedRun asks the run service to resume one of the QUEUED runs holding the trigger's
 // concurrency slots. A CreateRun interrupted after it stored a run but before it enqueued it
 // leaves the run QUEUED for good, which would otherwise block every later firing. CreateRun on
 // an existing QUEUED run enqueues it from its own stored spec (this request's inputs are not
-// used) and is a no-op if it is already enqueued. The skipped firing's rate-limit token covers the
-// first call; each further one takes its own. A run is resumed at most once per resumeInterval, as
-// most queued runs are already enqueued and only waiting to start.
-func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigger, scheduledAt time.Time, active []*workflow.Run) {
-	calls := 0
+// used) and is a no-op if it is already enqueued. Later skipped firings resume the others: one call
+// is covered by this firing's rate-limit token, and does not hold up the trigger's lock. A run is
+// resumed at most once per resumeInterval, as most queued runs are only waiting to start.
+func (e *TriggerExecutor) resumeQueuedRun(ctx context.Context, t *models.Trigger, state *triggerState, scheduledAt time.Time, active []*workflow.Run) {
+	var queued []string
 	for _, run := range active {
-		if run.GetAction().GetStatus().GetPhase() != common.ActionPhase_ACTION_PHASE_QUEUED {
-			continue
-		}
 		name := run.GetAction().GetId().GetRun().GetName()
-		if name == "" || !e.claimResume(strings.Join([]string{t.Project, t.Domain, name}, "/")) {
-			continue
+		if name != "" && run.GetAction().GetStatus().GetPhase() == common.ActionPhase_ACTION_PHASE_QUEUED {
+			queued = append(queued, name)
 		}
-		if calls++; calls > 1 {
-			if err := e.limiter.Wait(ctx); err != nil {
-				logger.Warnf(ctx, "scheduler: stopped resuming queued runs of trigger %s/%s/%s: %v",
-					t.Project, t.Domain, t.Name, err)
-				return
-			}
-		}
-		_, err := e.runs.CreateRun(ctx, connect.NewRequest(buildCreateRunRequest(t, name, scheduledAt)))
-		if err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {
-			logger.Warnf(ctx, "scheduler: failed to resume queued run %s of trigger %s/%s/%s: %v",
-				name, t.Project, t.Domain, t.Name, err)
-		}
+	}
+	name := state.nextToResume(queued, time.Now())
+	if name == "" {
+		return
+	}
+	_, err := e.runs.CreateRun(ctx, connect.NewRequest(buildCreateRunRequest(t, name, scheduledAt)))
+	if err != nil && connect.CodeOf(err) != connect.CodeAlreadyExists {
+		logger.Warnf(ctx, "scheduler: failed to resume queued run %s of trigger %s/%s/%s: %v",
+			name, t.Project, t.Domain, t.Name, err)
 	}
 }
 
@@ -246,6 +256,35 @@ func (e *TriggerExecutor) listActiveRuns(ctx context.Context, t *models.Trigger,
 		}
 	}
 	return active, nil
+}
+
+// isRunQueued reports whether the trigger has a run of that name which is still QUEUED.
+func (e *TriggerExecutor) isRunQueued(ctx context.Context, t *models.Trigger, name string) (bool, error) {
+	resp, err := e.runs.ListRuns(ctx, connect.NewRequest(&workflow.ListRunsRequest{
+		Request: &common.ListRequest{
+			Limit: 1,
+			Filters: []*common.Filter{
+				{Function: common.Filter_EQUAL, Field: "run_name", Values: []string{name}},
+				{
+					Function: common.Filter_VALUE_IN,
+					Field:    "phase",
+					Values:   []string{strconv.Itoa(int(common.ActionPhase_ACTION_PHASE_QUEUED))},
+				},
+			},
+		},
+		ScopeBy: &workflow.ListRunsRequest_TriggerName{
+			TriggerName: &common.TriggerName{
+				Project:  t.Project,
+				Domain:   t.Domain,
+				Name:     t.Name,
+				TaskName: t.TaskName,
+			},
+		},
+	}))
+	if err != nil {
+		return false, err
+	}
+	return containsRun(resp.Msg.GetRuns(), name), nil
 }
 
 // parseAutomationSpec returns the trigger's AutomationSpec, or nil if it is not set or cannot be parsed.

@@ -47,8 +47,29 @@ func triggerWithConcurrencyLimit(t *testing.T, limit uint32) *models.Trigger {
 	return &models.Trigger{Project: "p", Domain: "d", TaskName: "job", Name: "nightly", AutomationSpec: spec}
 }
 
+// expectOwnRunLookup expects a firing at the limit to look for its own run, and answers with found.
+func expectOwnRunLookup(t *testing.T, runs *workflowMocks.RunServiceHandler, name string, found ...*workflow.Run) {
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isRunLookup)).
+		RunAndReturn(func(_ context.Context, req *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
+			require.NoError(t, req.Msg.Validate())
+			require.NotNil(t, req.Msg.GetTriggerName())
+			filters := req.Msg.GetRequest().GetFilters()
+			require.Len(t, filters, 2)
+			require.Equal(t, []string{name}, filters[0].GetValues())
+			require.Equal(t, "phase", filters[1].GetField())
+			require.Equal(t, []string{"1"}, filters[1].GetValues())
+			return connect.NewResponse(&workflow.ListRunsResponse{Runs: found}), nil
+		}).Once()
+}
+
+func isRunLookup(req *connect.Request[workflow.ListRunsRequest]) bool {
+	return req.Msg.GetRequest().GetFilters()[0].GetField() == "run_name"
+}
+
+func isActiveRunCount(req *connect.Request[workflow.ListRunsRequest]) bool { return !isRunLookup(req) }
+
 func expectActiveRuns(t *testing.T, runs *workflowMocks.RunServiceHandler, trigger *models.Trigger, limit uint32, active int) {
-	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isActiveRunCount)).
 		RunAndReturn(func(_ context.Context, req *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
 			require.NoError(t, req.Msg.Validate())
 			require.True(t, proto.Equal(&common.TriggerName{
@@ -71,10 +92,12 @@ func expectActiveRuns(t *testing.T, runs *workflowMocks.RunServiceHandler, trigg
 func TestExecuteSkipsWhenConcurrencyLimitReached(t *testing.T) {
 	runs := workflowMocks.NewRunServiceHandler(t)
 	trigger := triggerWithConcurrencyLimit(t, 2)
+	fireTime := time.Now()
 	expectActiveRuns(t, runs, trigger, 2, 2)
+	expectOwnRunLookup(t, runs, runName(trigger, fireTime))
 
 	// No CreateRun expectation: the mock fails the test if a run is created.
-	require.NoError(t, NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, time.Now()))
+	require.NoError(t, NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, fireTime))
 }
 
 func TestExecuteFiresWhenBelowConcurrencyLimit(t *testing.T) {
@@ -114,7 +137,7 @@ func activeRun(name string, phase common.ActionPhase) *workflow.Run {
 }
 
 func expectListRuns(runs *workflowMocks.RunServiceHandler, active ...*workflow.Run) {
-	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isActiveRunCount)).
 		Return(connect.NewResponse(&workflow.ListRunsResponse{Runs: active}), nil).Once()
 }
 
@@ -175,16 +198,46 @@ func TestExecuteRetryOfExistingRunIsNotSkipped(t *testing.T) {
 func TestExecuteSkipResumesQueuedRunsHoldingTheLimit(t *testing.T) {
 	runs := workflowMocks.NewRunServiceHandler(t)
 	trigger := triggerWithConcurrencyLimit(t, 2)
+	fireTime := time.Now()
 	expectListRuns(runs,
 		activeRun("rstuck", common.ActionPhase_ACTION_PHASE_QUEUED),
 		activeRun("rrunning", common.ActionPhase_ACTION_PHASE_RUNNING))
+	expectOwnRunLookup(t, runs, runName(trigger, fireTime))
 	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
 		RunAndReturn(func(_ context.Context, req *connect.Request[workflow.CreateRunRequest]) (*connect.Response[workflow.CreateRunResponse], error) {
 			require.Equal(t, "rstuck", req.Msg.GetRunId().GetName())
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))
 		}).Once()
 
-	require.NoError(t, NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, time.Now()))
+	require.NoError(t, NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, fireTime))
+}
+
+// Lowering a limit can leave more runs active than are listed, so the firing's own QUEUED run may be
+// missing from the list. The retry must still resume it, and not be skipped.
+func TestExecuteRetryFindsItsRunBeyondALoweredLimit(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	trigger := triggerWithConcurrencyLimit(t, 1)
+	fireTime := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	own := runName(trigger, fireTime)
+	expectListRuns(runs, activeRun("rother", common.ActionPhase_ACTION_PHASE_RUNNING))
+	expectOwnRunLookup(t, runs, own, activeRun(own, common.ActionPhase_ACTION_PHASE_QUEUED))
+	runs.EXPECT().CreateRun(mock.Anything, mock.MatchedBy(func(req *connect.Request[workflow.CreateRunRequest]) bool {
+		return req.Msg.GetRunId().GetName() == own
+	})).Return(nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))).Once()
+
+	require.NoError(t, NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, fireTime))
+}
+
+// A firing that cannot tell whether its run exists must fail, not be skipped as if it did not.
+func TestExecuteReturnsErrorWhenItsRunCannotBeLookedUp(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	trigger := triggerWithConcurrencyLimit(t, 1)
+	expectListRuns(runs, activeRun("rother", common.ActionPhase_ACTION_PHASE_RUNNING))
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isRunLookup)).
+		Return(nil, connect.NewError(connect.CodeUnavailable, errors.New("db down"))).Once()
+
+	err := NewTriggerExecutor(runs, 1, 1).Execute(t.Context(), trigger, time.Now())
+	require.ErrorContains(t, err, "db down")
 }
 
 // A live tick and a catch-up firing of the same trigger must not both see a free slot: counting
@@ -196,7 +249,9 @@ func TestExecuteSerializesFiringsOfTheSameTrigger(t *testing.T) {
 	var created, inFlight atomic.Int32
 	bothListing := make(chan struct{})
 	var closeOnce sync.Once
-	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isRunLookup)).
+		Return(connect.NewResponse(&workflow.ListRunsResponse{}), nil).Once()
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isActiveRunCount)).
 		RunAndReturn(func(context.Context, *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
 			// Read before the barrier opens, so without the lock both callers see the free slot.
 			seen := created.Load()
@@ -249,7 +304,9 @@ func TestExecuteLimitWaitsForInFlightUnlimitedFiring(t *testing.T) {
 			created.Add(1)
 			return connect.NewResponse(&workflow.CreateRunResponse{}), nil
 		}).Once()
-	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isRunLookup)).
+		Return(connect.NewResponse(&workflow.ListRunsResponse{}), nil).Once()
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isActiveRunCount)).
 		RunAndReturn(func(context.Context, *connect.Request[workflow.ListRunsRequest]) (*connect.Response[workflow.ListRunsResponse], error) {
 			resp := &workflow.ListRunsResponse{}
 			for i := int32(0); i < created.Load(); i++ {
@@ -276,36 +333,65 @@ func TestExecuteLimitWaitsForInFlightUnlimitedFiring(t *testing.T) {
 	require.Equal(t, int32(1), created.Load())
 }
 
-// Resuming many queued runs in one skipped firing stays within the configured rate.
-func TestExecuteResumesQueuedRunsWithinRateLimit(t *testing.T) {
+// skippedFirings runs n firings of a trigger whose slots are all held by the given queued runs, and
+// returns the runs it was asked to resume.
+func skippedFirings(t *testing.T, exec func(runs *workflowMocks.RunServiceHandler) *TriggerExecutor, n int, queued ...string) []string {
 	runs := workflowMocks.NewRunServiceHandler(t)
-	trigger := triggerWithConcurrencyLimit(t, 3)
-	expectListRuns(runs,
-		activeRun("r1", common.ActionPhase_ACTION_PHASE_QUEUED),
-		activeRun("r2", common.ActionPhase_ACTION_PHASE_QUEUED),
-		activeRun("r3", common.ActionPhase_ACTION_PHASE_QUEUED))
+	trigger := triggerWithConcurrencyLimit(t, uint32(len(queued)))
+	var active []*workflow.Run
+	for _, name := range queued {
+		active = append(active, activeRun(name, common.ActionPhase_ACTION_PHASE_QUEUED))
+	}
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isRunLookup)).
+		Return(connect.NewResponse(&workflow.ListRunsResponse{}), nil).Times(n)
+	runs.EXPECT().ListRuns(mock.Anything, mock.MatchedBy(isActiveRunCount)).
+		Return(connect.NewResponse(&workflow.ListRunsResponse{Runs: active}), nil).Times(n)
+	var resumed []string
 	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
-		Return(nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))).Times(2)
+		RunAndReturn(func(_ context.Context, req *connect.Request[workflow.CreateRunRequest]) (*connect.Response[workflow.CreateRunResponse], error) {
+			resumed = append(resumed, req.Msg.GetRunId().GetName())
+			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))
+		}).Maybe()
 
-	// Two tokens and practically no refill: one for the firing, which covers the first resumed run,
-	// and one for the second. The third would exceed the rate, and Wait gives up at the deadline.
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	require.NoError(t, NewTriggerExecutor(runs, 0.001, 2).Execute(ctx, trigger, time.Now()))
+	e := exec(runs)
+	for i := 0; i < n; i++ {
+		require.NoError(t, e.Execute(t.Context(), trigger, time.Now()))
+	}
+	return resumed
 }
 
-// Most queued runs are only waiting to start, so later skipped firings must not resume them again.
-func TestExecuteResumesAQueuedRunOncePerInterval(t *testing.T) {
-	runs := workflowMocks.NewRunServiceHandler(t)
-	trigger := triggerWithConcurrencyLimit(t, 1)
-	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).Return(connect.NewResponse(&workflow.ListRunsResponse{
-		Runs: []*workflow.Run{activeRun("r1", common.ActionPhase_ACTION_PHASE_QUEUED)},
-	}), nil).Times(3)
-	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
-		Return(nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))).Once()
+// A skipped firing holds the trigger's lock and one rate-limit token, so it resumes one run however
+// many are queued. With no second token available, a further call would block past the deadline.
+func TestExecuteResumesOneQueuedRunPerFiring(t *testing.T) {
+	resumed := skippedFirings(t, func(runs *workflowMocks.RunServiceHandler) *TriggerExecutor {
+		return NewTriggerExecutor(runs, 0.001, 1)
+	}, 1, "r1", "r2", "r3")
+	require.Equal(t, []string{"r1"}, resumed)
+}
 
-	exec := NewTriggerExecutor(runs, 100, 3)
-	for i := 0; i < 3; i++ {
-		require.NoError(t, exec.Execute(t.Context(), trigger, time.Now()))
+// Later firings resume the other queued runs, and none again within the interval: most queued runs
+// are only waiting to start.
+func TestExecuteResumesEachQueuedRunOncePerInterval(t *testing.T) {
+	resumed := skippedFirings(t, func(runs *workflowMocks.RunServiceHandler) *TriggerExecutor {
+		return NewTriggerExecutor(runs, 100, 5)
+	}, 5, "r1", "r2", "r3")
+	require.Equal(t, []string{"r1", "r2", "r3"}, resumed)
+}
+
+// With more queued runs than firings per interval, those never resumed must go before the ones due
+// again, or the last ones would wait forever.
+func TestNextToResumeGivesEveryRunItsTurn(t *testing.T) {
+	state := &triggerState{}
+	now := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	queued := []string{"r1", "r2", "r3"}
+	var order []string
+	for i := 0; i < 5; i++ {
+		order = append(order, state.nextToResume(queued, now))
+		now = now.Add(resumeInterval)
 	}
+	require.Equal(t, []string{"r1", "r2", "r3", "r1", "r2"}, order)
+
+	// A run that no longer holds a slot is forgotten.
+	state.nextToResume([]string{"r3"}, now)
+	require.Len(t, state.resumed, 1)
 }

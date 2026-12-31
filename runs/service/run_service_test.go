@@ -3526,26 +3526,67 @@ func TestCreateRun_ResumedRunAbortedMeanwhileIsTerminated(t *testing.T) {
 		}
 	}
 
-	actionRepo := &repoMocks.ActionRepo{}
-	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_QUEUED), nil).Once()
-	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_ABORTED), nil).Once()
-	repo := &repoMocks.Repository{}
-	repo.On("ActionRepo").Return(actionRepo)
-	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
-	actionsClient.On("Enqueue", mock.Anything, mock.Anything).Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
-	actionsClient.On("Abort", mock.Anything, mock.MatchedBy(func(r *connect.Request[actions.AbortRequest]) bool {
-		return r.Msg.GetActionId().GetName() == "a0" && r.Msg.GetActionId().GetRun().GetName() == runID.Name
-	})).Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
-	svc := &RunService{
-		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
-		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
-	}
+	for _, tc := range []struct {
+		name       string
+		enqueueErr error
+		lookupErr  error
+		abortErr   error
+		// rearmed is whether the abort is stored again and handed to the reconciler.
+		rearmed bool
+	}{
+		{name: "enqueued"},
+		{name: "enqueue timed out but may have created the action", enqueueErr: connect.NewError(connect.CodeDeadlineExceeded, errors.New("timeout"))},
+		{name: "enqueued by an earlier attempt", enqueueErr: connect.NewError(connect.CodeAlreadyExists, errors.New("exists"))},
+		{name: "first lookup fails", lookupErr: errors.New("connection reset")},
+		{name: "nothing to terminate", abortErr: connect.NewError(connect.CodeNotFound, errors.New("not found"))},
+		{name: "abort fails", abortErr: connect.NewError(connect.CodeUnavailable, errors.New("down")), rearmed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The request ends while the run is being enqueued; the check must still be made.
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			alive := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
 
-	_, err = svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
-		Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
-		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
-	}))
-	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			actionRepo := repoMocks.NewActionRepo(t)
+			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_QUEUED), nil).Once()
+			if tc.lookupErr != nil {
+				actionRepo.On("GetRun", alive, mock.Anything).Return(nil, tc.lookupErr).Once()
+			}
+			actionRepo.On("GetRun", alive, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_ABORTED), nil).Once()
+			repo := &repoMocks.Repository{}
+			repo.On("ActionRepo").Return(actionRepo)
+
+			reconciler := NewAbortReconciler(nil, nil, AbortReconcilerConfig{})
+			if tc.rearmed {
+				actionRepo.On("AbortRun", alive, mock.Anything, mock.Anything, mock.Anything).
+					Run(func(mock.Arguments) {
+						assert.Empty(t, reconciler.queue.keys, "the abort must be stored before it is queued")
+					}).Return(interfaces.ErrActionAborted).Once()
+			}
+
+			actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+			actionsClient.On("Enqueue", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).
+				Return(connect.NewResponse(&actions.EnqueueResponse{}), tc.enqueueErr).Once()
+			actionsClient.On("Abort", alive, mock.MatchedBy(func(r *connect.Request[actions.AbortRequest]) bool {
+				return r.Msg.GetActionId().GetName() == "a0" && r.Msg.GetActionId().GetRun().GetName() == runID.Name
+			})).Return(connect.NewResponse(&actions.AbortResponse{}), tc.abortErr).Once()
+			svc := &RunService{
+				repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient, abortReconciler: reconciler,
+				projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+			}
+
+			_, err := svc.CreateRun(ctx, connect.NewRequest(&workflow.CreateRunRequest{
+				Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+				Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+			}))
+			assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			if tc.rearmed {
+				assert.Contains(t, reconciler.queue.keys, "myproj/production/rqueued3/a0")
+			} else {
+				assert.Empty(t, reconciler.queue.keys)
+			}
+		})
+	}
 }
 
 // A failure to check whether the run exists is an internal error, not a create.
