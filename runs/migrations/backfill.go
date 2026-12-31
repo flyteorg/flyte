@@ -14,7 +14,8 @@ import (
 
 const taskEntrypointBackfillBatch = 500
 
-type entrypointBackfillRow struct {
+// TaskEntrypointRow is a task version whose is_entrypoint is NULL, with the spec to fill it from.
+type TaskEntrypointRow struct {
 	Project  string `db:"project"`
 	Domain   string `db:"domain"`
 	Name     string `db:"name"`
@@ -37,7 +38,7 @@ func BackfillTaskEntrypoints(ctx context.Context, db *sqlx.DB) error {
 	}
 
 	filled := 0
-	var after entrypointBackfillRow
+	var after TaskEntrypointRow
 	for {
 		rows, err := backfillTaskEntrypointBatch(ctx, db, after)
 		if err != nil {
@@ -53,22 +54,12 @@ func BackfillTaskEntrypoints(ctx context.Context, db *sqlx.DB) error {
 	return nil
 }
 
-// FillTaskEntrypoints sets tasks.is_entrypoint for the NULL rows matching where, a condition on tasks
-// with placeholders from $1. During a rolling upgrade such rows can appear after startup, so readers
-// that filter on the column call it when they see one. Unlike BackfillTaskEntrypoints it waits for
-// rows locked by a deploy or another backfill, one at a time and without holding other locks, so it
-// cannot deadlock with them. A row whose task_spec changes meanwhile stays NULL: check again after.
-func FillTaskEntrypoints(ctx context.Context, db *sqlx.DB, where string, args []any) error {
-	// Fills all it can in bulk, which leaves only the locked rows to go through one by one.
-	if err := BackfillTaskEntrypoints(ctx, db); err != nil {
-		return err
-	}
-	var rows []entrypointBackfillRow
-	if err := db.SelectContext(ctx, &rows, `
-		SELECT project, domain, name, version, task_spec FROM tasks
-		WHERE is_entrypoint IS NULL AND (`+where+`)`, args...); err != nil {
-		return fmt.Errorf("failed to read tasks to fill is_entrypoint: %w", err)
-	}
+// FillTaskEntrypoints sets tasks.is_entrypoint for the given rows that are still NULL. During a rolling
+// upgrade such rows can appear after startup, so readers that filter on the column call it for those
+// they need. Unlike BackfillTaskEntrypoints it waits for rows locked by a deploy or another backfill,
+// one at a time and without holding other locks, so it cannot deadlock with them. A row whose
+// task_spec changed since it was read stays NULL: check again after.
+func FillTaskEntrypoints(ctx context.Context, db *sqlx.DB, rows []TaskEntrypointRow) error {
 	for _, row := range rows {
 		if _, err := db.ExecContext(ctx, `
 			UPDATE tasks SET is_entrypoint = $1
@@ -83,7 +74,7 @@ func FillTaskEntrypoints(ctx context.Context, db *sqlx.DB, where string, args []
 
 // isEntrypoint reads the flag from task_spec. A spec that cannot be decoded counts as false rather
 // than leaving NULL, so the row is not selected again forever.
-func (row entrypointBackfillRow) isEntrypoint(ctx context.Context) bool {
+func (row TaskEntrypointRow) isEntrypoint(ctx context.Context) bool {
 	spec := &task.TaskSpec{}
 	if err := proto.Unmarshal(row.TaskSpec, spec); err != nil {
 		logger.Warnf(ctx, "failed to decode task_spec of %s/%s/%s@%s, backfilling is_entrypoint=false: %v",
@@ -97,14 +88,14 @@ func (row entrypointBackfillRow) isEntrypoint(ctx context.Context) bool {
 // them. The rows stay locked from read to write, so a concurrent deploy cannot change task_spec
 // in between. Rows someone else has locked are being deployed or filled already; skipping them keeps
 // this from waiting on unrelated deploys.
-func backfillTaskEntrypointBatch(ctx context.Context, db *sqlx.DB, after entrypointBackfillRow) ([]entrypointBackfillRow, error) {
+func backfillTaskEntrypointBatch(ctx context.Context, db *sqlx.DB, after TaskEntrypointRow) ([]TaskEntrypointRow, error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var rows []entrypointBackfillRow
+	var rows []TaskEntrypointRow
 	if err := tx.SelectContext(ctx, &rows, `
 		SELECT project, domain, name, version, task_spec FROM tasks
 		WHERE is_entrypoint IS NULL AND (project, domain, name, version) > ($1, $2, $3, $4)

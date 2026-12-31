@@ -205,6 +205,7 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 	if len(filteredWhereClauses) > 0 {
 		filteredWhere = "WHERE " + strings.Join(filteredWhereClauses, " AND ")
 	}
+	filteredArgs := allArgs[:len(allArgs):len(allArgs)]
 
 	// latest_tasks WHERE: rn = 1 plus the filters that must see only the latest version.
 	latestWhere := "WHERE rn = 1"
@@ -214,7 +215,7 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 			return nil, fmt.Errorf("failed to build latest version filter: %w", err)
 		}
 		rewritten, rewrittenArgs := rewritePlaceholders(expr.Query, expr.Args, argIdx)
-		latestWhere += " AND " + rewritten
+		latestWhere += " AND (" + rewritten + ")"
 		allArgs = append(allArgs, rewrittenArgs...)
 		argIdx += len(rewrittenArgs)
 	}
@@ -278,7 +279,7 @@ LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 		Total         uint32 `db:"total"`
 	}
 	// One snapshot for the page and the counts of an empty page, so they cannot contradict each other.
-	tx, err := r.beginListSnapshot(ctx, input)
+	tx, err := r.beginListSnapshot(ctx, input.LatestVersionFilter != nil, filteredWhere, filteredArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -315,48 +316,74 @@ LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 	}, nil
 }
 
-// maxListSnapshotAttempts bounds how often beginListSnapshot starts over because tasks were written
-// without is_entrypoint in between.
-const maxListSnapshotAttempts = 5
+const (
+	// maxListSnapshotAttempts bounds how often beginListSnapshot starts over.
+	maxListSnapshotAttempts = 5
+	// maxPendingEntrypoints bounds how many task specs beginListSnapshot reads per attempt.
+	maxPendingEntrypoints = 500
+)
 
-// beginListSnapshot starts the read-only transaction ListTasks reads from. LatestVersionFilter can be
-// on is_entrypoint, which a replica from before that column leaves NULL, and a NULL matches neither
-// value. So with that filter, the snapshot returned has no NULL left in the requested scope.
-func (r *tasksRepo) beginListSnapshot(ctx context.Context, input interfaces.ListResourceInput) (*sqlx.Tx, error) {
-	scope, scopeArgs := "TRUE", []any(nil)
-	if input.ScopeByFilter != nil {
-		expr, err := input.ScopeByFilter.QueryExpression("")
-		if err != nil {
-			return nil, fmt.Errorf("failed to build scope filter: %w", err)
-		}
-		scope, scopeArgs = rewritePlaceholders(expr.Query, expr.Args, 1)
-	}
-
+// beginListSnapshot starts the read-only transaction ListTasks reads from. With needEntrypoint, the
+// latest versions of the tasks matching where all have is_entrypoint set in it: a replica from before
+// that column leaves NULL, which matches neither value and would leave the task out. Older versions
+// and other tasks don't affect the list, so it does not wait for those.
+func (r *tasksRepo) beginListSnapshot(ctx context.Context, needEntrypoint bool, where string, args []any) (*sqlx.Tx, error) {
 	for attempt := 1; ; attempt++ {
 		tx, err := r.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
 			return nil, fmt.Errorf("failed to begin tx: %w", err)
 		}
-		if input.LatestVersionFilter == nil {
+		if !needEntrypoint {
 			return tx, nil
 		}
-		var pending bool
-		err = tx.GetContext(ctx, &pending,
-			"SELECT EXISTS (SELECT 1 FROM tasks WHERE is_entrypoint IS NULL AND ("+scope+"))", scopeArgs...)
-		if err == nil && !pending {
+		pending, err := latestWithoutEntrypoint(ctx, tx, where, args)
+		if err == nil && len(pending) == 0 {
 			return tx, nil
 		}
 		_ = tx.Rollback()
 		if err != nil {
-			return nil, fmt.Errorf("failed to check for tasks without is_entrypoint: %w", err)
+			return nil, err
 		}
 		if attempt == maxListSnapshotAttempts {
-			return nil, fmt.Errorf("tasks are still being written without is_entrypoint after %d attempts", attempt)
+			return nil, fmt.Errorf("tasks still have no is_entrypoint after %d attempts to fill it", attempt)
 		}
-		if err := migrations.FillTaskEntrypoints(ctx, r.db, scope, scopeArgs); err != nil {
+		if attempt == 1 {
+			// Fills all it can in bulk, which leaves only locked rows to wait for.
+			err = migrations.BackfillTaskEntrypoints(ctx, r.db)
+		} else {
+			err = migrations.FillTaskEntrypoints(ctx, r.db, pending)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
+}
+
+// latestWithoutEntrypoint returns up to maxPendingEntrypoints of the tasks matching where whose latest
+// version has a NULL is_entrypoint.
+func latestWithoutEntrypoint(ctx context.Context, tx *sqlx.Tx, where string, args []any) ([]migrations.TaskEntrypointRow, error) {
+	// A partial-index lookup, which settles it once the upgrade is over.
+	var anyPending bool
+	if err := tx.GetContext(ctx, &anyPending, `SELECT EXISTS (SELECT 1 FROM tasks WHERE is_entrypoint IS NULL)`); err != nil {
+		return nil, fmt.Errorf("failed to check for tasks without is_entrypoint: %w", err)
+	}
+	if !anyPending {
+		return nil, nil
+	}
+	var rows []migrations.TaskEntrypointRow
+	if err := tx.SelectContext(ctx, &rows, fmt.Sprintf(`
+SELECT t.project, t.domain, t.name, t.version, t.task_spec
+FROM (
+	SELECT project, domain, name, version, is_entrypoint,
+		ROW_NUMBER() OVER (PARTITION BY project, domain, name ORDER BY created_at DESC) AS rn
+	FROM tasks %s
+) AS latest
+JOIN tasks AS t USING (project, domain, name, version)
+WHERE latest.rn = 1 AND latest.is_entrypoint IS NULL
+LIMIT %d`, where, maxPendingEntrypoints), args...); err != nil {
+		return nil, fmt.Errorf("failed to read tasks without is_entrypoint: %w", err)
+	}
+	return rows, nil
 }
 
 func (r *tasksRepo) ListVersions(ctx context.Context, input interfaces.ListResourceInput) ([]*models.TaskVersion, error) {

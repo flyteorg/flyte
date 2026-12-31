@@ -333,22 +333,23 @@ func TestListTasks_WaitsForLockedRowsWithoutEntrypoint(t *testing.T) {
 		require.NoError(t, err)
 		return b
 	}
-	for _, project := range []string{"p", "other"} {
-		_, err := testDB.Exec("INSERT INTO tasks (project, domain, name, version, task_spec) VALUES ($1, 'd', 'driver', 'v1', $2)",
-			project, spec(false))
+	redeploy := func(project, name, version string) *sqlx.Tx {
+		_, err := testDB.Exec("INSERT INTO tasks (project, domain, name, version, task_spec) VALUES ($1, 'd', $2, $3, $4)",
+			project, name, version, spec(false))
 		require.NoError(t, err)
-	}
-	redeploy := func(project string) *sqlx.Tx {
 		tx, err := testDB.Beginx()
 		require.NoError(t, err)
-		_, err = tx.Exec("UPDATE tasks SET task_spec = $2 WHERE project = $1", project, spec(true))
+		_, err = tx.Exec("UPDATE tasks SET task_spec = $4 WHERE project = $1 AND name = $2 AND version = $3", project, name, version, spec(true))
 		require.NoError(t, err)
 		return tx
 	}
-	inScope, outOfScope := redeploy("p"), redeploy("other")
-	defer func() { _ = inScope.Rollback() }()
-	// Never committed: a deploy in another project must not hold up the list.
-	defer func() { _ = outOfScope.Rollback() }()
+	// Never committed: none of these can change the list, so they must not hold it up.
+	for _, key := range [][3]string{{"other", "driver", "v1"}, {"p", "filtered_out", "v1"}, {"p", "driver", "v1"}} {
+		tx := redeploy(key[0], key[1], key[2])
+		defer func() { _ = tx.Rollback() }()
+	}
+	needed := redeploy("p", "driver", "v2")
+	defer func() { _ = needed.Rollback() }()
 
 	type result struct {
 		list *models.TaskListResult
@@ -357,7 +358,8 @@ func TestListTasks_WaitsForLockedRowsWithoutEntrypoint(t *testing.T) {
 	done := make(chan result, 1)
 	go func() {
 		list, err := impl.NewTaskRepo(testDB).ListTasks(ctx, interfaces.ListResourceInput{
-			ScopeByFilter: impl.NewEqualFilter("project", "p"), LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", true), Limit: 10,
+			ScopeByFilter: impl.NewEqualFilter("project", "p"), Filter: impl.NewEqualFilter("name", "driver"),
+			LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", true), Limit: 10,
 		})
 		done <- result{list, err}
 	}()
@@ -367,12 +369,12 @@ func TestListTasks_WaitsForLockedRowsWithoutEntrypoint(t *testing.T) {
 		t.Fatalf("listed %d tasks without waiting for the locked one", r.list.FilteredTotal)
 	case <-time.After(300 * time.Millisecond):
 	}
-	require.NoError(t, inScope.Commit())
+	require.NoError(t, needed.Commit())
 
 	r := <-done
 	require.NoError(t, r.err)
 	require.Len(t, r.list.Tasks, 1)
-	assert.Equal(t, "driver", r.list.Tasks[0].Name)
+	assert.Equal(t, "v2", r.list.Tasks[0].Version)
 	assert.Equal(t, uint32(1), r.list.FilteredTotal)
 }
 
@@ -404,6 +406,24 @@ func TestListTasks_CountsWithoutMatchingRows(t *testing.T) {
 	assert.Empty(t, pastTheEnd.Tasks)
 	assert.Equal(t, uint32(2), pastTheEnd.FilteredTotal)
 	assert.Equal(t, uint32(2), pastTheEnd.Total)
+}
+
+// A filter with an OR must still see only the latest version of each task.
+func TestListTasks_LatestVersionFilterWithOr(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+	for i, version := range []string{"v1", "v2"} {
+		_, err := testDB.Exec(`INSERT INTO tasks (project, domain, name, version, task_spec, is_entrypoint, created_at)
+			VALUES ('p', 'd', 'a', $1, '', true, NOW() + $2 * INTERVAL '1 minute')`, version, i)
+		require.NoError(t, err)
+	}
+	list, err := impl.NewTaskRepo(testDB).ListTasks(ctx, interfaces.ListResourceInput{
+		LatestVersionFilter: impl.NewEqualFilter("version", "none").Or(impl.NewEqualFilter("is_entrypoint", true)), Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, list.Tasks, 1)
+	assert.Equal(t, "v2", list.Tasks[0].Version)
+	assert.Equal(t, uint32(1), list.FilteredTotal)
 }
 
 func TestBackfillTaskEntrypoints_SeveralBatches(t *testing.T) {
