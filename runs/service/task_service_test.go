@@ -426,6 +426,24 @@ func TestListTasks_LatestVersionFilterWithOr(t *testing.T) {
 	assert.Equal(t, uint32(1), list.FilteredTotal)
 }
 
+// Of two versions created at the same time, the check for NULL flags and the list must pick the same
+// one, or the list drops the task.
+func TestListTasks_EntrypointWithEqualCreationTimes(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+	for version, isEntrypoint := range map[string]any{"v1": true, "v2": nil, "v3": true, "v4": nil} {
+		_, err := testDB.Exec(`INSERT INTO tasks (project, domain, name, version, task_spec, is_entrypoint, created_at)
+			VALUES ('p', 'd', 'a', $1, '', $2, '2026-01-01')`, version, isEntrypoint)
+		require.NoError(t, err)
+	}
+	list, err := impl.NewTaskRepo(testDB).ListTasks(ctx, interfaces.ListResourceInput{
+		LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", false), Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, list.Tasks, 1)
+	assert.Equal(t, "v4", list.Tasks[0].Version)
+}
+
 func TestBackfillTaskEntrypoints_SeveralBatches(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
