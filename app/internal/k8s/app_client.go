@@ -53,8 +53,9 @@ const (
 	// the latest revision during/after a rollout.
 	labelKnativeRevision = "serving.knative.dev/revision"
 
-	// labelKnativeServiceUID is set by Knative on every Revision to the UID of the
-	// KService that owns it. Revision names are reused when a KService is recreated.
+	// labelKnativeServiceUID is set by Knative on every Revision, and copied to its pods,
+	// to the UID of the KService that owns it. Revision names are reused when a KService
+	// is recreated.
 	labelKnativeServiceUID = "serving.knative.dev/serviceUID"
 
 	annotationSpecSHA = "flyte.org/spec-sha"
@@ -1093,7 +1094,7 @@ func (c *AppK8sClient) kserviceToStatus(ctx context.Context, ksvc *servingv1.Ser
 // has a latest ready revision, only pods from that revision are returned — old
 // revision pods terminating during a rollout are filtered out. If the KService
 // has no ready revision yet (initial rollout), all pods for the service are
-// returned.
+// returned, except those left over from an earlier KService with the same name.
 func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifier) ([]*flyteapp.Replica, error) {
 	ns := c.namespace
 	name := KServiceName(appID)
@@ -1122,6 +1123,10 @@ func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifi
 
 	replicas := make([]*flyteapp.Replica, 0, len(podList.Items))
 	for i := range podList.Items {
+		// ksvc.UID is empty when the KService is gone.
+		if uid, ok := podList.Items[i].Labels[labelKnativeServiceUID]; ok && ksvc.UID != "" && uid != string(ksvc.UID) {
+			continue
+		}
 		replicas = append(replicas, podToReplica(appID, &podList.Items[i]))
 	}
 	return replicas, nil

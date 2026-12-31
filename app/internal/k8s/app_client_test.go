@@ -727,6 +727,38 @@ func TestGetReplicas_KServiceOfAnotherAppHasNone(t *testing.T) {
 	assert.Empty(t, replicas)
 }
 
+func TestGetReplicas_SkipsPodsOfDeletedKServiceWithSameName(t *testing.T) {
+	_, b := collidingApps()
+	ksvc, _ := recreatedKService(b, "new")
+	pod := func(name string, labels map[string]string) *corev1.Pod {
+		labels[labelKnativeService] = ksvc.Name
+		labels[labelKnativeRevision] = ksvc.Name + "-00001"
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: AppNamespace, Labels: labels}}
+	}
+
+	for name, readyRevision := range map[string]string{"no ready revision": "", "ready revision": ksvc.Name + "-00001"} {
+		t.Run(name, func(t *testing.T) {
+			current := ksvc.DeepCopy()
+			current.Status.LatestReadyRevisionName = readyRevision
+			fc := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(
+				current,
+				pod("old-pod", map[string]string{labelKnativeServiceUID: "old"}),
+				pod("new-pod", map[string]string{labelKnativeServiceUID: "new"}),
+				pod("unlabeled-pod", map[string]string{}),
+			).Build()
+			c := NewAppK8sClient(fc, nil, AppNamespace, &config.InternalAppConfig{})
+
+			replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+			require.NoError(t, err)
+			names := make([]string, 0, len(replicas))
+			for _, r := range replicas {
+				names = append(names, r.GetMetadata().GetId().GetName())
+			}
+			assert.ElementsMatch(t, []string{"new-pod", "unlabeled-pod"}, names)
+		})
+	}
+}
+
 func TestDeploy_UpdatesKServiceWithoutIdentityLabels(t *testing.T) {
 	ksvc := &servingv1.Service{
 		ObjectMeta: metav1.ObjectMeta{
