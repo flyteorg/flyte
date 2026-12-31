@@ -5264,26 +5264,36 @@ func TestMergeOverlayPodSpecOntoBase_ConflictingContainerFields(t *testing.T) {
 }
 
 func TestReconcileOverlayResources(t *testing.T) {
-	storage := func(size string) v1.ResourceList {
-		if size == "" {
+	const (
+		storage   = v1.ResourceEphemeralStorage
+		gpu       = v1.ResourceName("nvidia.com/gpu")
+		hugepages = v1.ResourceName("hugepages-2Mi")
+	)
+	list := func(name v1.ResourceName, quantity string) v1.ResourceList {
+		if quantity == "" {
 			return nil
 		}
-		return v1.ResourceList{v1.ResourceEphemeralStorage: resource.MustParse(size)}
+		return v1.ResourceList{name: resource.MustParse(quantity)}
 	}
 	for name, tc := range map[string]struct {
+		resource                                               v1.ResourceName
 		mergedRequest, mergedLimit, customRequest, customLimit string
 		request, limit                                         string
 	}{
-		"custom request raises inherited limit":  {"9Gi", "2Gi", "9Gi", "", "9Gi", "9Gi"},
-		"custom limit lowers inherited request":  {"4Gi", "2Gi", "", "2Gi", "2Gi", "2Gi"},
-		"compatible values are kept":             {"1Gi", "2Gi", "1Gi", "", "1Gi", "2Gi"},
-		"a conflict set by the user is not ours": {"9Gi", "2Gi", "9Gi", "2Gi", "9Gi", "2Gi"},
+		"custom request raises inherited limit":     {storage, "9Gi", "2Gi", "9Gi", "", "9Gi", "9Gi"},
+		"custom limit lowers inherited request":     {storage, "4Gi", "2Gi", "", "2Gi", "2Gi", "2Gi"},
+		"compatible values are kept":                {storage, "1Gi", "2Gi", "1Gi", "", "1Gi", "2Gi"},
+		"a conflict set by the user is not ours":    {storage, "9Gi", "2Gi", "9Gi", "2Gi", "9Gi", "2Gi"},
+		"custom gpu limit raises inherited request": {gpu, "1", "2", "", "2", "2", "2"},
+		"custom gpu request lowers inherited limit": {gpu, "1", "2", "1", "", "1", "1"},
+		"custom hugepages limit raises request":     {hugepages, "2Mi", "4Mi", "", "4Mi", "4Mi", "4Mi"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			merged := v1.ResourceRequirements{Requests: storage(tc.mergedRequest), Limits: storage(tc.mergedLimit)}
-			reconcileOverlayResources(&merged, v1.ResourceRequirements{Requests: storage(tc.customRequest), Limits: storage(tc.customLimit)})
-			assert.Equal(t, tc.request, merged.Requests.StorageEphemeral().String())
-			assert.Equal(t, tc.limit, merged.Limits.StorageEphemeral().String())
+			merged := v1.ResourceRequirements{Requests: list(tc.resource, tc.mergedRequest), Limits: list(tc.resource, tc.mergedLimit)}
+			reconcileOverlayResources(&merged, v1.ResourceRequirements{Requests: list(tc.resource, tc.customRequest), Limits: list(tc.resource, tc.customLimit)})
+			request, limit := merged.Requests[tc.resource], merged.Limits[tc.resource]
+			assert.Equal(t, tc.request, request.String())
+			assert.Equal(t, tc.limit, limit.String())
 		})
 	}
 }

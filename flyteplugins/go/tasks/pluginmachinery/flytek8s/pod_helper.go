@@ -1390,12 +1390,13 @@ func mergeOverlayContainer(container *v1.Container, overlay v1.Container) error 
 }
 
 // reconcileOverlayResources keeps merged valid when overlay sets only the request or only the limit of a resource
-// and the inherited counterpart conflicts with it: Kubernetes rejects a request above its limit. The value set in
-// the overlay wins.
+// and the inherited counterpart conflicts with it: Kubernetes rejects a request above its limit, and for resources
+// that can't be overcommitted, such as GPUs, any request that differs from its limit. The value set in the overlay
+// wins.
 func reconcileOverlayResources(merged *v1.ResourceRequirements, overlay v1.ResourceRequirements) {
 	for name, request := range merged.Requests {
 		limit, ok := merged.Limits[name]
-		if !ok || request.Cmp(limit) <= 0 {
+		if cmp := request.Cmp(limit); !ok || cmp == 0 || (cmp < 0 && allowsOvercommit(name)) {
 			continue
 		}
 		_, overlayRequest := overlay.Requests[name]
@@ -1406,6 +1407,15 @@ func reconcileOverlayResources(merged *v1.ResourceRequirements, overlay v1.Resou
 			merged.Requests[name] = limit
 		}
 	}
+}
+
+// allowsOvercommit reports whether Kubernetes accepts a request below the limit for the resource. It doesn't for
+// hugepages and extended resources, i.e. those with a domain other than kubernetes.io.
+func allowsOvercommit(name v1.ResourceName) bool {
+	if strings.HasPrefix(string(name), v1.ResourceHugePagesPrefix) {
+		return false
+	}
+	return !strings.Contains(string(name), "/") || strings.Contains(string(name), v1.ResourceDefaultNamespacePrefix)
 }
 
 // MergeOverlayPodSpecOntoBase merges a customized pod spec onto a base pod spec. At a container level it will
