@@ -541,7 +541,8 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 	}
 
 	defaults := &task.TaskResourceDefaults{
-		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		MirrorLimitsRequest: proto.Bool(false),
 	}
 	err := applyRunSpecToTaskAction(taskAction, &task.RunSpec{
 		Envs: &task.Envs{
@@ -653,7 +654,8 @@ func TestInheritRunContextFromParentTaskAction_OverwriteCache(t *testing.T) {
 func TestInheritRunContextFromParentTaskAction(t *testing.T) {
 	interruptible := true
 	defaults, err := proto.Marshal(&task.TaskResourceDefaults{
-		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		MirrorLimitsRequest: proto.Bool(false),
+		Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
 	})
 	require.NoError(t, err)
 	parent := &executorv1.TaskAction{

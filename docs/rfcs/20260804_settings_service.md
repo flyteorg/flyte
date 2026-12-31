@@ -88,11 +88,14 @@ task_resource.max.cpu    = "16"
 task_resource.max.memory = "64Gi"
 ```
 
-At run submission the resolved settings are applied to every task: requests
-above the max are capped, and (optionally, via
-`task_resource.mirror_limits_request`) requests are mirrored into missing
-limits. A GPU max is only ever used to cap, never to inject a GPU into a task
-that didn't ask for one.
+Flyte saves the resolved settings at run submission. The project max caps
+requests and limits. For the primary container, a missing CPU, memory or
+ephemeral storage limit defaults to the max if set, or to the request
+otherwise. A max alone never adds storage or GPUs.
+
+Set `task_resource.mirror_limits_request` to `true` to use the request for
+missing limits even when a max is set. New runs default to `false`. Older
+runs without the field keep mirroring requests after an upgrade.
 
 ### Example 3 — routing runs to the right queue
 
@@ -123,7 +126,7 @@ project must *not* inherit it. Setting the project-level value to state
 | `storage.raw_data_path` | string | Base path for raw data, e.g. `s3://bucket/prefix` |
 | `task_resource.min.{cpu,gpu,memory,storage}` | quantity | Minimum resource requests injected into tasks |
 | `task_resource.max.{cpu,gpu,memory,storage}` | quantity | Maximum limits; existing values are capped |
-| `task_resource.mirror_limits_request` | bool | Copy requests into missing limits |
+| `task_resource.mirror_limits_request` | bool | Use requests for missing limits. When false, prefer the configured max (see Example 2). |
 | `labels`, `annotations` | string map | Applied to task pods, additive across scopes |
 | `environment_variables` | string map | Injected into task pods, additive across scopes |
 | `pod_template_name` | string | *(proposed addition, see below)* Name of a `PodTemplate` resource used as the base for task pods |

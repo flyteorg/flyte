@@ -18,6 +18,7 @@ import (
 	flytesecret "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	pluginsUtils "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/utils/secrets"
+	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
@@ -230,7 +231,63 @@ func applyTaskResourceDefaults(ta *flyteorgv1.TaskAction, overrides *taskOverrid
 	}
 	// Task resources name GPUs after the accelerator by the time platform resources are applied.
 	flytek8s.SanitizeGPUResourceRequirements(platformResources, accelerator)
+	// Older runs have no flag. Keep mirroring their missing limits
+	// even when an action starts after an upgrade.
+	if defaults.MirrorLimitsRequest != nil && !defaults.GetMirrorLimitsRequest() {
+		fillMissingLimits(tmpl, overrides, platformResources)
+	}
 	return platformResources, nil
+}
+
+// fillMissingLimits supplies only the primary container's missing limits.
+// Replica and sidecar resources keep the plugin's existing defaulting rules.
+func fillMissingLimits(tmpl *core.TaskTemplate, overrides *taskOverrides, platform *v1.ResourceRequirements) {
+	// Avoid decoding the pod when no applicable max is set.
+	limits := platform.Limits
+	if limits.Cpu().IsZero() && limits.Memory().IsZero() && limits.StorageEphemeral().IsZero() {
+		return
+	}
+
+	existing := overrides.resources
+	if pod := tmpl.GetK8SPod(); pod != nil {
+		// Let the plugin reject invalid pods. A metadata error would requeue the action.
+		var spec v1.PodSpec
+		if err := utils.UnmarshalStructToObj(pod.GetPodSpec(), &spec); err != nil {
+			return
+		}
+		primary, err := flytek8s.GetContainer(&spec, tmpl.GetConfig()[flytek8s.PrimaryContainerKey])
+		if err != nil {
+			return
+		}
+		existing = &primary.Resources
+	}
+	if existing == nil {
+		return
+	}
+
+	// A limit alone becomes the request. Resolve requests first on copies
+	// because ApplyResourceOverrides can mutate the resource maps.
+	resolved := flytek8s.ApplyResourceOverrides(*existing.DeepCopy(), *platform.DeepCopy(), true)
+	for _, name := range []v1.ResourceName{v1.ResourceCPU, v1.ResourceMemory, v1.ResourceEphemeralStorage} {
+		maxQ := platform.Limits[name]
+		request := resolved.Requests[name]
+		limit := existing.Limits[name]
+		if !limit.IsZero() || maxQ.IsZero() || request.IsZero() {
+			continue
+		}
+		if overrides.resources == nil {
+			overrides.resources = &v1.ResourceRequirements{}
+		}
+		res := overrides.resources
+		if res.Requests == nil {
+			res.Requests = v1.ResourceList{}
+		}
+		if res.Limits == nil {
+			res.Limits = v1.ResourceList{}
+		}
+		res.Requests[name] = request
+		res.Limits[name] = maxQ
+	}
 }
 
 // setSanitizedLabel stamps a label only when the value survives sanitization, so pods
