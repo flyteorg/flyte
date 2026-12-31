@@ -35,11 +35,16 @@ func (e *EmbeddedSecretManager) Get(ctx context.Context, key string) (string, er
 	return string(secretValue.BinaryValue), nil
 }
 
+// NewSecretManager returns a SecretManager that reads secrets through secretFetcher.
+func NewSecretManager(secretFetcher secret.SecretFetcher) SecretManager {
+	return &EmbeddedSecretManager{secretFetcher}
+}
+
 func NewEmbeddedSecretManager(ctx context.Context, cfg config.EmbeddedSecretManagerConfig) (SecretManager, error) {
 	secretFetcher, err := secret.NewSecretFetcher(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return &EmbeddedSecretManager{secretFetcher}, nil
+	return NewSecretManager(secretFetcher), nil
 }

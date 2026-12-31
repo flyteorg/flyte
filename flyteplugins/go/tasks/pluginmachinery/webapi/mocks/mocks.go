@@ -88,6 +88,52 @@ func (_c *PluginSetupContext_MetricsScope_Call) RunAndReturn(run func() promutil
 	return _c
 }
 
+// SecretManager provides a mock function for the type PluginSetupContext
+func (_mock *PluginSetupContext) SecretManager() core.SecretManager {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for SecretManager")
+	}
+
+	var r0 core.SecretManager
+	if returnFunc, ok := ret.Get(0).(func() core.SecretManager); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(core.SecretManager)
+		}
+	}
+	return r0
+}
+
+// PluginSetupContext_SecretManager_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SecretManager'
+type PluginSetupContext_SecretManager_Call struct {
+	*mock.Call
+}
+
+// SecretManager is a helper method to define mock.On call
+func (_e *PluginSetupContext_Expecter) SecretManager() *PluginSetupContext_SecretManager_Call {
+	return &PluginSetupContext_SecretManager_Call{Call: _e.mock.On("SecretManager")}
+}
+
+func (_c *PluginSetupContext_SecretManager_Call) Run(run func()) *PluginSetupContext_SecretManager_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *PluginSetupContext_SecretManager_Call) Return(secretManager core.SecretManager) *PluginSetupContext_SecretManager_Call {
+	_c.Call.Return(secretManager)
+	return _c
+}
+
+func (_c *PluginSetupContext_SecretManager_Call) RunAndReturn(run func() core.SecretManager) *PluginSetupContext_SecretManager_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewTaskExecutionContextReader creates a new instance of TaskExecutionContextReader. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewTaskExecutionContextReader(t interface {

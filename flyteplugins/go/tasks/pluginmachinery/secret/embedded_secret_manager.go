@@ -242,6 +242,20 @@ func (i *EmbeddedSecretManagerInjector) lookUpSecretWithClusterScope(
 	return i.lookUpSecret(ctx, components)
 }
 
+// GetSecretValue returns the value of the secret with the given encoded ID (see GetSecretID). It
+// resolves the same scopes and uses the same cache as Inject, so InvalidateCache applies to it too.
+func (i *EmbeddedSecretManagerInjector) GetSecretValue(ctx context.Context, secretID string) (*SecretValue, error) {
+	components, err := DecodeSecretName(secretID)
+	if err != nil {
+		return nil, err
+	}
+	resolved, _, err := i.lookUpSecretWithClusterScope(ctx, components)
+	if err != nil {
+		return nil, err
+	}
+	return resolved.value, nil
+}
+
 // addImagePullSecretToPod adds an image pull secret to a pod if it doesn't already exist
 func (i *EmbeddedSecretManagerInjector) addImagePullSecretToPod(
 	ctx context.Context,

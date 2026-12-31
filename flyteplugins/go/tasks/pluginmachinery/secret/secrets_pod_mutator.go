@@ -2,6 +2,7 @@ package secret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -107,6 +108,29 @@ func (s *SecretsPodMutator) InvalidateCache(ctx context.Context, org, domain, pr
 	for _, secretManagerType := range s.enabledSecretManagerTypes {
 		s.injectors[secretManagerType].InvalidateCache(ctx, org, domain, project, secretName)
 	}
+}
+
+// GetSecretValue returns the value of the secret with the given encoded ID (see GetSecretID), for
+// callers that need the value itself rather than a pod that mounts it. Only secret managers that
+// read values in this process can serve it; the others are skipped.
+func (s *SecretsPodMutator) GetSecretValue(ctx context.Context, secretID string) (*SecretValue, error) {
+	var errs []error
+	for _, secretManagerType := range s.enabledSecretManagerTypes {
+		fetcher, ok := s.injectors[secretManagerType].(SecretFetcher)
+		if !ok {
+			continue
+		}
+		value, err := fetcher.GetSecretValue(ctx, secretID)
+		if err == nil {
+			return value, nil
+		}
+		errs = append(errs, err)
+	}
+	if len(errs) == 0 {
+		return nil, fmt.Errorf("none of the enabled secret managers %v can read the value of secret [%v]; enable [%v]",
+			s.enabledSecretManagerTypes, secretID, config.SecretManagerTypeEmbedded)
+	}
+	return nil, fmt.Errorf("failed to read secret [%v]: %w", secretID, errors.Join(errs...))
 }
 
 func (s *SecretsPodMutator) LabelSelector() *metav1.LabelSelector {
