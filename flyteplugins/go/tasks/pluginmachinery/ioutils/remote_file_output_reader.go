@@ -7,6 +7,7 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
+	stdErrs "github.com/flyteorg/flyte/v2/flytestdlib/errors"
 	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -31,7 +32,7 @@ func (r RemoteFileOutputReader) IsError(ctx context.Context) (bool, error) {
 	}
 	if metadata.Exists() {
 		if r.exceedsMaxPayloadSize(metadata.Size()) {
-			return false, errors.Errorf("error file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetErrorPath(), metadata.Size(), r.maxPayloadSize)
+			return false, stdErrs.Errorf(storage.ErrExceedsLimit, "error file @[%s] is too large [%d] bytes, max allowed [%d] bytes", r.OutPath.GetErrorPath(), metadata.Size(), r.maxPayloadSize)
 		}
 		return true, nil
 	}

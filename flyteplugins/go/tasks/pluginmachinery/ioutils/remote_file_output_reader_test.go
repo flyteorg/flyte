@@ -134,6 +134,7 @@ func TestIsError_ErrorFileTooLarge(t *testing.T) {
 	isErr, err := r.IsError(ctx)
 	assert.False(t, isErr)
 	assert.ErrorContains(t, err, "error file @[s3://bucket/error.pb] is too large [11] bytes, max allowed [10] bytes")
+	assert.True(t, storage.IsExceedsLimit(err))
 }
 
 func TestZeroMaxPayloadSizeDisablesSizeCheck(t *testing.T) {
