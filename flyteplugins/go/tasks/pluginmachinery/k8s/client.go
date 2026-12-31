@@ -49,11 +49,12 @@ func NewKubeClient(config *rest.Config, options Options) (core.KubeClient, error
 		}
 	}
 
-	mapper, err := options.MapperProvider(config)
+	rawMapper, err := options.MapperProvider(config)
 	if err != nil {
 		return nil, err
 	}
 
+	mapper := meta.ToRESTMapperWithContext(rawMapper)
 	if options.CacheOptions == nil {
 		options.CacheOptions = &cache.Options{
 			HTTPClient: httpClient,

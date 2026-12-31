@@ -97,7 +97,7 @@ func (cl *Loader) Transform(data []byte) ([]byte, error) {
 	}
 
 	opts := krusty.MakeDefaultOptions()
-	opts.DoLegacyResourceSort = true
+	opts.Reorder = krusty.ReorderOptionLegacy
 	opts.LoadRestrictions = types.LoadRestrictionsNone
 	kustomizer := krusty.MakeKustomizer(opts)
 	resMap, err := kustomizer.Run(filesys.MakeFsOnDisk(), workDir)

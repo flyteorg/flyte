@@ -31,15 +31,13 @@ func TestMarshalPatch(t *testing.T) {
 			`apiVersion: apps/v1
 kind: Deployment
 metadata:
-  creationTimestamp: null
   name: foo
   namespace: bar
 spec:
   selector: null
   strategy: {}
   template:
-    metadata:
-      creationTimestamp: null
+    metadata: {}
     spec:
       containers: null
 status: {}
@@ -81,14 +79,11 @@ status: {}
 			`apiVersion: apps/v1
 kind: Deployment
 metadata:
-  creationTimestamp: null
   name: foo
   namespace: bar
 spec:
   selector: null
   template:
-    metadata:
-      creationTimestamp: null
     spec:
       containers: null
 `,
