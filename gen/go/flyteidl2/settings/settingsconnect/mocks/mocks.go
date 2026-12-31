@@ -18,10 +18,19 @@ func NewSettingsServiceClient(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *SettingsServiceClient {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &SettingsServiceClient{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -75,7 +84,7 @@ type SettingsServiceClient_CreateSettings_Call struct {
 // CreateSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.CreateSettingsRequest]
-func (_e *SettingsServiceClient_Expecter) CreateSettings(context1 interface{}, request interface{}) *SettingsServiceClient_CreateSettings_Call {
+func (_e *SettingsServiceClient_Expecter) CreateSettings(context1 any, request any) *SettingsServiceClient_CreateSettings_Call {
 	return &SettingsServiceClient_CreateSettings_Call{Call: _e.mock.On("CreateSettings", context1, request)}
 }
 
@@ -143,7 +152,7 @@ type SettingsServiceClient_GetSettings_Call struct {
 // GetSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.GetSettingsRequest]
-func (_e *SettingsServiceClient_Expecter) GetSettings(context1 interface{}, request interface{}) *SettingsServiceClient_GetSettings_Call {
+func (_e *SettingsServiceClient_Expecter) GetSettings(context1 any, request any) *SettingsServiceClient_GetSettings_Call {
 	return &SettingsServiceClient_GetSettings_Call{Call: _e.mock.On("GetSettings", context1, request)}
 }
 
@@ -211,7 +220,7 @@ type SettingsServiceClient_GetSettingsForEdit_Call struct {
 // GetSettingsForEdit is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.GetSettingsForEditRequest]
-func (_e *SettingsServiceClient_Expecter) GetSettingsForEdit(context1 interface{}, request interface{}) *SettingsServiceClient_GetSettingsForEdit_Call {
+func (_e *SettingsServiceClient_Expecter) GetSettingsForEdit(context1 any, request any) *SettingsServiceClient_GetSettingsForEdit_Call {
 	return &SettingsServiceClient_GetSettingsForEdit_Call{Call: _e.mock.On("GetSettingsForEdit", context1, request)}
 }
 
@@ -279,7 +288,7 @@ type SettingsServiceClient_UpdateSettings_Call struct {
 // UpdateSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.UpdateSettingsRequest]
-func (_e *SettingsServiceClient_Expecter) UpdateSettings(context1 interface{}, request interface{}) *SettingsServiceClient_UpdateSettings_Call {
+func (_e *SettingsServiceClient_Expecter) UpdateSettings(context1 any, request any) *SettingsServiceClient_UpdateSettings_Call {
 	return &SettingsServiceClient_UpdateSettings_Call{Call: _e.mock.On("UpdateSettings", context1, request)}
 }
 
@@ -317,10 +326,19 @@ func NewSettingsServiceHandler(t interface {
 	mock.TestingT
 	Cleanup(func())
 }) *SettingsServiceHandler {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+
 	mock := &SettingsServiceHandler{}
 	mock.Mock.Test(t)
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	t.Cleanup(func() {
+		if helper, ok := t.(interface{ Helper() }); ok {
+			helper.Helper()
+		}
+		mock.AssertExpectations(t)
+	})
 
 	return mock
 }
@@ -374,7 +392,7 @@ type SettingsServiceHandler_CreateSettings_Call struct {
 // CreateSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.CreateSettingsRequest]
-func (_e *SettingsServiceHandler_Expecter) CreateSettings(context1 interface{}, request interface{}) *SettingsServiceHandler_CreateSettings_Call {
+func (_e *SettingsServiceHandler_Expecter) CreateSettings(context1 any, request any) *SettingsServiceHandler_CreateSettings_Call {
 	return &SettingsServiceHandler_CreateSettings_Call{Call: _e.mock.On("CreateSettings", context1, request)}
 }
 
@@ -442,7 +460,7 @@ type SettingsServiceHandler_GetSettings_Call struct {
 // GetSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.GetSettingsRequest]
-func (_e *SettingsServiceHandler_Expecter) GetSettings(context1 interface{}, request interface{}) *SettingsServiceHandler_GetSettings_Call {
+func (_e *SettingsServiceHandler_Expecter) GetSettings(context1 any, request any) *SettingsServiceHandler_GetSettings_Call {
 	return &SettingsServiceHandler_GetSettings_Call{Call: _e.mock.On("GetSettings", context1, request)}
 }
 
@@ -510,7 +528,7 @@ type SettingsServiceHandler_GetSettingsForEdit_Call struct {
 // GetSettingsForEdit is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.GetSettingsForEditRequest]
-func (_e *SettingsServiceHandler_Expecter) GetSettingsForEdit(context1 interface{}, request interface{}) *SettingsServiceHandler_GetSettingsForEdit_Call {
+func (_e *SettingsServiceHandler_Expecter) GetSettingsForEdit(context1 any, request any) *SettingsServiceHandler_GetSettingsForEdit_Call {
 	return &SettingsServiceHandler_GetSettingsForEdit_Call{Call: _e.mock.On("GetSettingsForEdit", context1, request)}
 }
 
@@ -578,7 +596,7 @@ type SettingsServiceHandler_UpdateSettings_Call struct {
 // UpdateSettings is a helper method to define mock.On call
 //   - context1 context.Context
 //   - request *connect.Request[settings.UpdateSettingsRequest]
-func (_e *SettingsServiceHandler_Expecter) UpdateSettings(context1 interface{}, request interface{}) *SettingsServiceHandler_UpdateSettings_Call {
+func (_e *SettingsServiceHandler_Expecter) UpdateSettings(context1 any, request any) *SettingsServiceHandler_UpdateSettings_Call {
 	return &SettingsServiceHandler_UpdateSettings_Call{Call: _e.mock.On("UpdateSettings", context1, request)}
 }
 
