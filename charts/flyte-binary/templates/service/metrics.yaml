@@ -1,0 +1,27 @@
+{{- if .Values.serviceMonitor.enabled }}
+{{- /*
+Separate from the http Service on purpose: that one can be a LoadBalancer or NodePort, which
+would expose these unauthenticated metrics outside the cluster.
+*/}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "flyte-binary.service.metrics.name" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels: {{- include "flyte-binary.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+    {{- if .Values.commonLabels }}
+    {{- tpl ( .Values.commonLabels | toYaml ) . | nindent 4 }}
+    {{- end }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- tpl ( .Values.commonAnnotations | toYaml ) . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector: {{- include "flyte-binary.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 10254
+      targetPort: metrics
+      protocol: TCP
+{{- end }}

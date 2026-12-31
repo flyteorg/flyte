@@ -95,6 +95,14 @@ data:
     {{- end }}
   003-storage.yaml: |
     {{- include "flyte-binary.configuration.storageBlock" (dict "root" $ "withCredentials" false) | nindent 4 }}
+  {{- if .Values.serviceMonitor.enabled }}
+  004-metrics.yaml: |
+    # The executor serves metrics over HTTPS with Kubernetes authentication by default,
+    # which the ServiceMonitor does not use.
+    executor:
+      metricsBindAddress: ":10254"
+      metricsSecure: false
+  {{- end }}
   {{- if .Values.configuration.inline }}
   100-inline-config.yaml: |
     {{- tpl ( .Values.configuration.inline | toYaml ) . | nindent 4 }}
