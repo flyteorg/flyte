@@ -1,11 +1,12 @@
 package impl
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func (r *triggerRepo) SaveTrigger(ctx context.Context, trigger *models.Trigger, 
 		versions = append(versions, previousVersion)
 	}
 	// Lock task rows in a fixed order so opposite-direction retargets cannot deadlock.
-	sort.Strings(versions)
+	slices.Sort(versions)
 	for _, version := range versions {
 		if err := refreshTaskTriggerMeta(ctx, tx, &models.Trigger{
 			Project:     trigger.Project,
@@ -246,6 +247,10 @@ func (r *triggerRepo) UpdateTriggers(ctx context.Context, keys []interfaces.Trig
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := lockTasksOfTriggers(ctx, tx, keys); err != nil {
+		return err
+	}
+
 	for _, key := range keys {
 		var t models.Trigger
 		err := tx.QueryRowxContext(ctx, `
@@ -291,6 +296,10 @@ func (r *triggerRepo) DeleteTriggers(ctx context.Context, keys []interfaces.Trig
 		return fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if err := lockTasksOfTriggers(ctx, tx, keys); err != nil {
+		return err
+	}
 
 	for _, key := range keys {
 		var t models.Trigger
@@ -386,7 +395,7 @@ func softDeleteTrigger(ctx context.Context, tx *sqlx.Tx, project, domain, taskNa
 	return insertTriggerRevision(ctx, tx, &t, triggerpb.TriggerRevisionAction_TRIGGER_REVISION_ACTION_DELETE)
 }
 
-// lockTaskTriggers serializes transactions that deploy a task or its triggers, using a
+// lockTaskTriggers serializes transactions that write a task or its triggers, using a
 // transaction-scoped advisory lock keyed by the task identity. Unlike row locks it also
 // covers rows that do not exist yet, and it keeps writers that touch several task versions
 // from locking those versions' rows in conflicting orders.
@@ -394,6 +403,28 @@ func lockTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskNam
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
 		strings.Join([]string{"task-triggers", project, domain, taskName}, "/")); err != nil {
 		return fmt.Errorf("failed to lock triggers of task %s/%s/%s: %w", project, domain, taskName, err)
+	}
+	return nil
+}
+
+// lockTasksOfTriggers takes the lock of every task that owns one of the given triggers. Tasks are
+// locked in a fixed order so concurrent bulk writers cannot wait for each other.
+func lockTasksOfTriggers(ctx context.Context, tx *sqlx.Tx, keys []interfaces.TriggerNameKey) error {
+	tasks := make([]interfaces.TriggerNameKey, 0, len(keys))
+	for _, key := range keys {
+		tasks = append(tasks, interfaces.TriggerNameKey{Project: key.Project, Domain: key.Domain, TaskName: key.TaskName})
+	}
+	slices.SortFunc(tasks, func(a, b interfaces.TriggerNameKey) int {
+		return cmp.Or(
+			cmp.Compare(a.Project, b.Project),
+			cmp.Compare(a.Domain, b.Domain),
+			cmp.Compare(a.TaskName, b.TaskName),
+		)
+	})
+	for _, task := range slices.Compact(tasks) {
+		if err := lockTaskTriggers(ctx, tx, task.Project, task.Domain, task.TaskName); err != nil {
+			return err
+		}
 	}
 	return nil
 }
