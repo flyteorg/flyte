@@ -11,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
+	"github.com/flyteorg/flyte/v2/runs/migrations"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -208,6 +209,10 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 	// latest_tasks WHERE: rn = 1 plus the filters that must see only the latest version.
 	latestWhere := "WHERE rn = 1"
 	if input.LatestVersionFilter != nil {
+		// The filter can be on is_entrypoint, which a replica from before that column leaves NULL.
+		if err := migrations.BackfillTaskEntrypoints(ctx, r.db); err != nil {
+			return nil, err
+		}
 		expr, err := input.LatestVersionFilter.QueryExpression("")
 		if err != nil {
 			return nil, fmt.Errorf("failed to build latest version filter: %w", err)
@@ -241,6 +246,7 @@ func (r *tasksRepo) ListTasks(ctx context.Context, input interfaces.ListResource
 		orderBy = strings.Join(parts, ", ")
 	}
 
+	countArgs := allArgs
 	allArgs = append(allArgs, input.Limit, input.Offset)
 
 	// CTE: rank all rows within each (project, domain, name) by created_at DESC,
@@ -262,11 +268,12 @@ total_counts AS (
 	SELECT
 		(SELECT COUNT(*) FROM latest_tasks) AS filtered_total,
 		(SELECT COUNT(*) FROM unfiltered_tasks WHERE rn = 1) AS total
-)
+)`, taskSelectColumns, filteredWhere, latestWhere, unfilteredWhere)
+	query := fmt.Sprintf(`%s
 SELECT latest_tasks.*, total_counts.filtered_total, total_counts.total
 FROM latest_tasks, total_counts
-ORDER BY %[5]s
-LIMIT $%[6]d OFFSET $%[7]d`, taskSelectColumns, filteredWhere, latestWhere, unfilteredWhere, orderBy, argIdx, argIdx+1)
+ORDER BY %s
+LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 
 	type taskWithCounts struct {
 		models.Task
@@ -275,7 +282,7 @@ LIMIT $%[6]d OFFSET $%[7]d`, taskSelectColumns, filteredWhere, latestWhere, unfi
 		Total         uint32 `db:"total"`
 	}
 	var rows []taskWithCounts
-	if err := sqlx.SelectContext(ctx, r.db, &rows, cte, allArgs...); err != nil {
+	if err := sqlx.SelectContext(ctx, r.db, &rows, query, allArgs...); err != nil {
 		logger.Errorf(ctx, "failed to list tasks: %v", err)
 		return nil, fmt.Errorf("failed to list tasks: %w", err)
 	}
@@ -288,6 +295,13 @@ LIMIT $%[6]d OFFSET $%[7]d`, taskSelectColumns, filteredWhere, latestWhere, unfi
 		if i == 0 {
 			filteredTotal = row.FilteredTotal
 			total = row.Total
+		}
+	}
+	if len(rows) == 0 {
+		// The counts come attached to the page's rows, so an empty page needs its own query for them.
+		if err := r.db.QueryRowxContext(ctx, cte+"\nSELECT filtered_total, total FROM total_counts", countArgs...).
+			Scan(&filteredTotal, &total); err != nil {
+			return nil, fmt.Errorf("failed to count tasks: %w", err)
 		}
 	}
 

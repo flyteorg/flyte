@@ -69,7 +69,7 @@ type Task struct {
 	EnvDescription        sql.NullString `db:"env_description" json:"env_description,omitempty"`
 	ShortDescription      sql.NullString `db:"short_description" json:"short_description,omitempty"`
 	// Copied from TaskTemplate.metadata.is_entrypoint so ListTasks can filter on it. NULL only
-	// until RunMigrations backfills a row written before the column existed.
+	// until a row written without the column is backfilled.
 	IsEntrypoint sql.NullBool `db:"is_entrypoint"`
 
 	// Spec

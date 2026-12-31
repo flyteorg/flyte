@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	triggerpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/trigger"
 	runsmigrations "github.com/flyteorg/flyte/v2/runs/migrations"
 	"github.com/flyteorg/flyte/v2/runs/repository/impl"
+	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 	mocks "github.com/flyteorg/flyte/v2/runs/repository/mocks"
 	"github.com/flyteorg/flyte/v2/runs/repository/models"
 )
@@ -281,8 +283,9 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 	_, err := testDB.Exec("UPDATE tasks SET created_at = created_at - INTERVAL '1 hour' WHERE name = 'env.flip' AND version = 'v1'")
 	require.NoError(t, err)
 
-	// Versions written before the column existed hold NULL until RunMigrations backfills them
-	// from task_spec; an undecodable spec is backfilled as not an entrypoint.
+	// Versions written without the column, before it existed or by an old replica during a rolling
+	// upgrade, hold NULL until they are backfilled from task_spec; an undecodable spec is backfilled
+	// as not an entrypoint.
 	legacySpec, err := proto.Marshal(&task.TaskSpec{TaskTemplate: &core.TaskTemplate{
 		Metadata: &core.TaskMetadata{IsEntrypoint: true},
 	}})
@@ -292,7 +295,6 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 			VALUES ('p', 'd', $1, 'v1', $2, NULL)`, name, spec)
 		require.NoError(t, err)
 	}
-	require.NoError(t, runsmigrations.RunMigrations(ctx, testDB))
 
 	list := func(isEntrypoint bool) ([]string, uint32) {
 		resp, err := service.ListTasks(ctx, connect.NewRequest(&task.ListTasksRequest{
@@ -315,6 +317,54 @@ func TestListTasks_IsEntrypointKnownFilter(t *testing.T) {
 	names, filteredTotal = list(false)
 	assert.ElementsMatch(t, []string{"env.helper", "env.flip", "env.legacy_broken"}, names)
 	assert.Equal(t, uint32(3), filteredTotal)
+}
+
+func TestListTasks_CountsWithoutMatchingRows(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+	repo := impl.NewTaskRepo(testDB)
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, repo.CreateTask(ctx, &models.Task{
+			TaskKey:      models.TaskKey{Project: "p", Domain: "d", Name: name, Version: "v1"},
+			TaskSpec:     []byte{},
+			IsEntrypoint: sql.NullBool{Valid: true},
+		}, nil))
+	}
+	scope := impl.NewEqualFilter("project", "p")
+
+	noMatch, err := repo.ListTasks(ctx, interfaces.ListResourceInput{
+		ScopeByFilter: scope, LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", true), Limit: 10,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, noMatch.Tasks)
+	assert.Equal(t, uint32(0), noMatch.FilteredTotal)
+	assert.Equal(t, uint32(2), noMatch.Total)
+
+	pastTheEnd, err := repo.ListTasks(ctx, interfaces.ListResourceInput{
+		ScopeByFilter: scope, LatestVersionFilter: impl.NewEqualFilter("is_entrypoint", false), Limit: 10, Offset: 10,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, pastTheEnd.Tasks)
+	assert.Equal(t, uint32(2), pastTheEnd.FilteredTotal)
+	assert.Equal(t, uint32(2), pastTheEnd.Total)
+}
+
+func TestBackfillTaskEntrypoints_SeveralBatches(t *testing.T) {
+	ctx := context.Background()
+	t.Cleanup(func() { testDB.Exec("DELETE FROM tasks") })
+	entrypointSpec, err := proto.Marshal(&task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+		Metadata: &core.TaskMetadata{IsEntrypoint: true},
+	}})
+	require.NoError(t, err)
+	_, err = testDB.Exec(`INSERT INTO tasks (project, domain, name, version, task_spec)
+		SELECT 'p', 'd', 't' || i % 7, 'v' || i, $1 FROM generate_series(1, 1201) AS i`, entrypointSpec)
+	require.NoError(t, err)
+
+	require.NoError(t, runsmigrations.BackfillTaskEntrypoints(ctx, testDB))
+
+	var filled int
+	require.NoError(t, testDB.Get(&filled, "SELECT COUNT(*) FROM tasks WHERE is_entrypoint"))
+	assert.Equal(t, 1201, filled)
 }
 
 func TestListVersions(t *testing.T) {

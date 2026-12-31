@@ -18,5 +18,5 @@ func RunMigrations(ctx context.Context, db *sqlx.DB) error {
 	if err := database.Migrate(ctx, db, "runs", migrationFS); err != nil {
 		return err
 	}
-	return backfillTaskEntrypoints(ctx, db)
+	return BackfillTaskEntrypoints(ctx, db)
 }
