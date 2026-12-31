@@ -279,7 +279,8 @@ func (r *AbortReconciler) finishTask(ctx context.Context, task abortTask, reques
 		logger.Errorf(ctx, "AbortReconciler: failed to clear abort request for %s: %v", task.key, err)
 	} else if !cleared {
 		logger.Infof(ctx, "AbortReconciler: %s was requested again; retrying", task.key)
-		r.queue.scheduleRequeue(ctx, task, r.cfg.InitialDelay)
+		// Not scheduleRequeue: the key is free, so by then it can belong to a newer task.
+		time.AfterFunc(r.cfg.InitialDelay, func() { r.queue.push(ctx, task) })
 		return false
 	}
 	return true

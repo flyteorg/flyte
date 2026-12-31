@@ -284,3 +284,22 @@ func TestAbortReconciler_PushRightAfterClearIsKept(t *testing.T) {
 	assert.Len(t, reconciler.queue.ch, 1)
 	assert.Contains(t, reconciler.queue.keys, key)
 }
+
+// The retry of a renewed request must not release the key of a newer task for the same action.
+func TestAbortReconciler_RetryKeepsNewerTask(t *testing.T) {
+	actionRepo, actionsClient, reconciler := newTestReconciler(t)
+	actionID := abortTestActionID()
+	require.True(t, reconciler.queue.push(t.Context(), abortTask{actionID: actionID, key: "proj/dev/rtest1/rtest1"}))
+	task := <-reconciler.queue.ch
+
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
+	actionsClient.On("Abort", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(_ mock.Arguments) { reconciler.Push(t.Context(), actionID, "newer") }).
+		Return(false, nil).Once()
+	reconciler.processTask(t.Context(), task)
+
+	time.Sleep(10 * reconciler.cfg.InitialDelay)
+	assert.Len(t, reconciler.queue.ch, 1, "only the newer task")
+}
