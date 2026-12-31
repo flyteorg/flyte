@@ -197,8 +197,8 @@ func TestBuildResourceRaySecurityContext(t *testing.T) {
 			assert.Equal(t, test.podContext, headPod.SecurityContext)
 			assert.Equal(t, !test.disableAutoscaling, *job.Spec.RayClusterSpec.EnableInTreeAutoscaling)
 			if test.primaryNotFirst {
-				assert.Equal(t, "other", headPod.Containers[0].Name)
-				assert.Equal(t, logsContext, headPod.Containers[0].SecurityContext)
+				assert.Equal(t, RayHeadContainerName, headPod.Containers[0].Name)
+				assert.Equal(t, logsContext, rayTestContainer(t, headPod, "other").SecurityContext)
 			}
 			if test.withoutLogs {
 				for _, container := range headPod.Containers {
