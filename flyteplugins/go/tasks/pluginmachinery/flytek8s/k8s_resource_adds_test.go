@@ -459,7 +459,10 @@ func TestDecorateEnvVars_SystemVarsWin(t *testing.T) {
 // TestDecorateEnvVars_Defaults verifies a default env var only fills a key nothing else sets, and that
 // $(NAME) references, which resolve only to names defined earlier, work as if a set key had no default.
 func TestDecorateEnvVars_Defaults(t *testing.T) {
-	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{}))
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		DefaultEnvVars: map[string]string{"PLATFORM": "$(DERIVED)"},
+	}))
+	t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{})) })
 	id := mockTaskExecutionIdentifier{}
 
 	container := []v12.EnvVar{
@@ -470,7 +473,7 @@ func TestDecorateEnvVars_Defaults(t *testing.T) {
 	request := map[string]string{"DERIVED": "$(BASE)"}
 	defaults := map[string]string{
 		"BASE": "default", "FROM_SECRET": "default", "EMPTY": "default", "DERIVED": "default",
-		"FLYTE_ATTEMPT_NUMBER": "99", "LOG_DIR": "/logs/$(FLYTE_INTERNAL_EXECUTION_ID)",
+		"PLATFORM": "default", "FLYTE_ATTEMPT_NUMBER": "99", "LOG_DIR": "/logs/$(DERIVED)",
 	}
 
 	got, _ := DecorateEnvVars(context.Background(), container, nil, request, defaults, id, "")
@@ -478,8 +481,9 @@ func TestDecorateEnvVars_Defaults(t *testing.T) {
 	want := append([]v12.EnvVar{}, container...)
 	want = append(want, GetExecutionEnvVars(id, "")...)
 	want = append(want,
-		v12.EnvVar{Name: "LOG_DIR", Value: "/logs/$(FLYTE_INTERNAL_EXECUTION_ID)"},
 		v12.EnvVar{Name: "DERIVED", Value: "$(BASE)"},
+		v12.EnvVar{Name: "PLATFORM", Value: "$(DERIVED)"},
+		v12.EnvVar{Name: "LOG_DIR", Value: "/logs/$(DERIVED)"},
 	)
 	assert.Equal(t, want, got)
 }

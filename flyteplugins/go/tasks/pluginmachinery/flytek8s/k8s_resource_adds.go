@@ -166,21 +166,6 @@ func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.Env
 	systemEnvVars = append(systemEnvVars, GetLiteralOffloadingEnvVars()...)
 	envVars = append(envVars, systemEnvVars...)
 
-	// Added after the env vars above so a default can reference them with $(NAME), which only
-	// resolves names defined earlier. A key set anywhere else is skipped, not just outranked:
-	// dedupeEnvVars would otherwise move the winning value up to the default's position.
-	setNames := make(map[string]struct{}, len(envVars))
-	for _, ev := range envVars {
-		setNames[ev.Name] = struct{}{}
-	}
-	for _, k := range slices.Sorted(maps.Keys(defaultEnvironmentVariables)) {
-		_, set := setNames[k]
-		_, overridden := taskEnvironmentVariables[k]
-		if !set && !overridden {
-			envVars = append(envVars, v1.EnvVar{Name: k, Value: defaultEnvironmentVariables[k]})
-		}
-	}
-
 	// Execution metadata env vars come from the run spec, which users control, so
 	// they cannot replace a value the system sets for this execution.
 	systemNames := make(map[string]struct{}, len(systemEnvVars))
@@ -204,6 +189,19 @@ func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.Env
 	// the SDK inside them stays quiet. Last, so the task env cannot undo it.
 	if telemetry.Disabled() {
 		envVars = append(envVars, v1.EnvVar{Name: telemetry.DisableEnvVar, Value: "1"})
+	}
+
+	// Defaults go last so they can reference any other env var with $(NAME), which only resolves
+	// names defined earlier. A key that is already set is skipped, not just outranked: a second
+	// entry could change where dedupeEnvVars places the winning value.
+	setNames := make(map[string]struct{}, len(envVars))
+	for _, ev := range envVars {
+		setNames[ev.Name] = struct{}{}
+	}
+	for _, k := range slices.Sorted(maps.Keys(defaultEnvironmentVariables)) {
+		if _, ok := setNames[k]; !ok {
+			envVars = append(envVars, v1.EnvVar{Name: k, Value: defaultEnvironmentVariables[k]})
+		}
 	}
 
 	for _, secretName := range config.GetK8sPluginConfig().DefaultEnvFromSecrets {

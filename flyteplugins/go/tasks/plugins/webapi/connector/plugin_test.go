@@ -14,6 +14,7 @@ import (
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	pluginCoreMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	webapiPlugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
 	connectorMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector/mocks"
@@ -345,6 +346,7 @@ func TestConnectorEnvironment(t *testing.T) {
 	want := map[string]string{"REQUEST": "request", "OTHER": "default"}
 
 	podSpec, err := structpb.NewStruct(map[string]any{"containers": []any{
+		map[string]any{"name": "sidecar", "env": []any{map[string]any{"name": "OTHER", "value": "sidecar"}}},
 		map[string]any{"name": "primary", "env": []any{map[string]any{"name": "TASK", "value": "task"}}},
 	}})
 	assert.NoError(t, err)
@@ -357,9 +359,10 @@ func TestConnectorEnvironment(t *testing.T) {
 		"container": {defaults, &flyteIdlCore.TaskTemplate{Target: &flyteIdlCore.TaskTemplate_Container{
 			Container: &flyteIdlCore.Container{Env: []*flyteIdlCore.KeyValuePair{{Key: "TASK", Value: "task"}}},
 		}}, want},
-		"pod": {defaults, &flyteIdlCore.TaskTemplate{Target: &flyteIdlCore.TaskTemplate_K8SPod{
-			K8SPod: &flyteIdlCore.K8SPod{PodSpec: podSpec},
-		}}, want},
+		"pod": {defaults, &flyteIdlCore.TaskTemplate{
+			Target: &flyteIdlCore.TaskTemplate_K8SPod{K8SPod: &flyteIdlCore.K8SPod{PodSpec: podSpec}},
+			Config: map[string]string{flytek8s.PrimaryContainerKey: "primary"},
+		}, want},
 		"no container": {defaults, &flyteIdlCore.TaskTemplate{}, map[string]string{
 			"REQUEST": "request", "TASK": "default", "OTHER": "default",
 		}},

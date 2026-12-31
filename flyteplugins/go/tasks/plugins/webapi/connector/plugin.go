@@ -22,6 +22,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/template"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
@@ -475,8 +476,8 @@ func buildTaskExecutionMetadata(taskExecutionMetadata core.TaskExecutionMetadata
 	}
 }
 
-// connectorEnvironment adds the default env vars to the run's env vars, leaving out each key the task sets
-// itself: a connector applies this map over the env in the task template.
+// connectorEnvironment adds the default env vars to the run's env vars, leaving out each key the task's primary
+// container sets itself: a connector applies this map over the env in the task template.
 func connectorEnvironment(taskExecutionMetadata core.TaskExecutionMetadata, taskTemplate *flyteIdl.TaskTemplate) map[string]string {
 	env := maps.Clone(taskExecutionMetadata.GetDefaultEnvironmentVariables())
 	if len(env) == 0 {
@@ -485,8 +486,13 @@ func connectorEnvironment(taskExecutionMetadata core.TaskExecutionMetadata, task
 	for _, kv := range taskTemplate.GetContainer().GetEnv() {
 		delete(env, kv.GetKey())
 	}
-	for _, container := range taskTemplate.GetK8SPod().GetPodSpec().GetFields()["containers"].GetListValue().GetValues() {
-		for _, ev := range container.GetStructValue().GetFields()["env"].GetListValue().GetValues() {
+	containers := taskTemplate.GetK8SPod().GetPodSpec().GetFields()["containers"].GetListValue().GetValues()
+	for _, container := range containers {
+		fields := container.GetStructValue().GetFields()
+		if len(containers) > 1 && fields["name"].GetStringValue() != taskTemplate.GetConfig()[flytek8s.PrimaryContainerKey] {
+			continue
+		}
+		for _, ev := range fields["env"].GetListValue().GetValues() {
 			delete(env, ev.GetStructValue().GetFields()["name"].GetStringValue())
 		}
 	}
