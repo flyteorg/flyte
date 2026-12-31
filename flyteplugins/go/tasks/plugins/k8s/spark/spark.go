@@ -373,6 +373,8 @@ func createSparkApplication(sparkJob *plugins.SparkJob, sparkConfig map[string]s
 ) *sparkOp.SparkApplication {
 	// Hack: Retry submit failures in-case of resource limits hit.
 	submissionFailureRetries := int32(14)
+	// The operator never retries without an interval. Its webhook defaults it to the same value, but may be disabled.
+	submissionFailureRetryInterval := int64(5)
 
 	app := &sparkOp.SparkApplication{
 		TypeMeta: metav1.TypeMeta{
@@ -389,8 +391,9 @@ func createSparkApplication(sparkJob *plugins.SparkJob, sparkConfig map[string]s
 			HadoopConf: sparkJob.GetHadoopConf(),
 			// SubmissionFailures handled here. Task Failures handled at Propeller/Job level.
 			RestartPolicy: sparkOp.RestartPolicy{
-				Type:                       sparkOp.RestartPolicyOnFailure,
-				OnSubmissionFailureRetries: &submissionFailureRetries,
+				Type:                             sparkOp.RestartPolicyOnFailure,
+				OnSubmissionFailureRetries:       &submissionFailureRetries,
+				OnSubmissionFailureRetryInterval: &submissionFailureRetryInterval,
 			},
 		},
 	}
@@ -651,6 +654,11 @@ func (sparkResourceHandler) GetTaskPhase(ctx context.Context, pluginContext k8s.
 	case sparkOp.ApplicationStateSubmitted, applicationStatePendingSubmission:
 		phaseInfo = pluginsCore.PhaseInfoInitializing(occurredAt, pluginsCore.DefaultPhaseVersion, "job submitted", info)
 	case sparkOp.ApplicationStateFailedSubmission:
+		if operatorRetriesSubmission(app) {
+			reason := fmt.Sprintf("Spark job submission failed and will be retried: %s", app.Status.AppState.ErrorMessage)
+			phaseInfo = pluginsCore.PhaseInfoInitializing(occurredAt, pluginsCore.DefaultPhaseVersion, reason, info)
+			break
+		}
 		reason := fmt.Sprintf("Spark Job  Submission Failed with Error: %s", app.Status.AppState.ErrorMessage)
 		phaseInfo = pluginsCore.PhaseInfoRetryableFailure(errors.DownstreamSystemError, reason, info)
 	case sparkOp.ApplicationStateFailed:
@@ -689,14 +697,25 @@ func (sparkResourceHandler) GetTaskPhase(ctx context.Context, pluginContext k8s.
 	return phaseInfo, nil
 }
 
-// IsTerminal returns true if the SparkApplication is in a terminal state (Completed, Failed, or FailedSubmission)
+// operatorRetriesSubmission reports whether the operator will submit an application in the FailedSubmission state
+// again. The operator moves it to Failed once the retries are used up.
+func operatorRetriesSubmission(app *sparkOp.SparkApplication) bool {
+	policy := app.Spec.RestartPolicy
+	return policy.Type == sparkOp.RestartPolicyOnFailure &&
+		policy.OnSubmissionFailureRetryInterval != nil &&
+		policy.OnSubmissionFailureRetries != nil && app.Status.SubmissionAttempts <= *policy.OnSubmissionFailureRetries
+}
+
+// IsTerminal returns true if the SparkApplication is in a terminal state (Completed, Failed, or FailedSubmission with
+// no submission retries left)
 func (sparkResourceHandler) IsTerminal(_ context.Context, resource client.Object) (bool, error) {
 	app, ok := resource.(*sparkOp.SparkApplication)
 	if !ok {
 		return false, fmt.Errorf("unexpected resource type: expected *SparkApplication, got %T", resource)
 	}
 	state := app.Status.AppState.State
-	return state == sparkOp.ApplicationStateCompleted || state == sparkOp.ApplicationStateFailed || state == sparkOp.ApplicationStateFailedSubmission, nil
+	return state == sparkOp.ApplicationStateCompleted || state == sparkOp.ApplicationStateFailed ||
+		(state == sparkOp.ApplicationStateFailedSubmission && !operatorRetriesSubmission(app)), nil
 }
 
 // GetCompletionTime returns the termination time of the SparkApplication
