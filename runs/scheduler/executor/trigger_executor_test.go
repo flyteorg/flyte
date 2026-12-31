@@ -333,6 +333,25 @@ func TestExecuteLimitWaitsForInFlightUnlimitedFiring(t *testing.T) {
 	require.Equal(t, int32(1), created.Load())
 }
 
+// A firing of the old, unlimited revision that was held up until the new one had fired must respect
+// the new limit, or it would start a second run.
+func TestExecuteOlderRevisionRespectsTheNewLimit(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	older, newer := triggerWithConcurrencyLimit(t, 0), triggerWithConcurrencyLimit(t, 1)
+	older.LatestRevision, newer.LatestRevision = 1, 2
+	base := time.Date(2026, 11, 17, 0, 0, 0, 0, time.UTC)
+	exec := NewTriggerExecutor(runs, 100, 2)
+
+	expectListRuns(runs)
+	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&workflow.CreateRunResponse{}), nil).Once()
+	require.NoError(t, exec.Execute(t.Context(), newer, base.Add(time.Minute)))
+
+	expectListRuns(runs, activeRun(runName(newer, base.Add(time.Minute)), common.ActionPhase_ACTION_PHASE_RUNNING))
+	expectOwnRunLookup(t, runs, runName(older, base))
+	require.NoError(t, exec.Execute(t.Context(), older, base))
+}
+
 // skippedFirings runs n firings of a trigger whose slots are all held by the given queued runs, and
 // returns the runs it was asked to resume.
 func skippedFirings(t *testing.T, exec func(runs *workflowMocks.RunServiceHandler) *TriggerExecutor, n int, queued ...string) []string {

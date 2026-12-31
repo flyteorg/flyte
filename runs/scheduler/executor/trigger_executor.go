@@ -40,6 +40,10 @@ type triggerState struct {
 	// must finish before the first limited firing counts.
 	mu sync.RWMutex
 
+	// newest is the latest revision of the trigger that has fired.
+	newestMu sync.Mutex
+	newest   *models.Trigger
+
 	// resumed holds when each queued run holding a slot was last resumed. Guarded by mu held
 	// exclusively.
 	resumed map[string]time.Time
@@ -55,6 +59,36 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 
 // resumeInterval is how long a queued run is left alone after it was resumed.
 const resumeInterval = 10 * time.Minute
+
+// latest returns the newest revision seen of the trigger, which is t unless a later one has fired.
+func (s *triggerState) latest(t *models.Trigger) *models.Trigger {
+	s.newestMu.Lock()
+	defer s.newestMu.Unlock()
+	if s.newest == nil || t.LatestRevision >= s.newest.LatestRevision {
+		s.newest = t
+	}
+	return s.newest
+}
+
+// lock takes the lock a firing of t needs under its concurrency limit, and returns the revision to
+// fire. A firing can wait long enough for the trigger to be redeployed: once the new revision has
+// fired, its limit applies to the older firing as well.
+func (s *triggerState) lock(t *models.Trigger) (current *models.Trigger, unlock func()) {
+	for {
+		t = s.latest(t)
+		if concurrencyLimit(t) > 0 {
+			s.mu.Lock()
+			unlock = s.mu.Unlock
+		} else {
+			s.mu.RLock()
+			unlock = s.mu.RUnlock
+		}
+		if s.latest(t).LatestRevision == t.LatestRevision {
+			return t, unlock
+		}
+		unlock()
+	}
+}
 
 // nextToResume picks the queued run to resume and records that it is, or returns "" if none is due.
 // Runs never resumed come first, then the one resumed longest ago, so every run gets its turn.
@@ -93,14 +127,10 @@ func (e *TriggerExecutor) Execute(ctx context.Context, t *models.Trigger, schedu
 
 	runName := runName(t, scheduledAt)
 
-	limit := concurrencyLimit(t)
 	state := e.triggerState(t)
-	if limit == 0 {
-		state.mu.RLock()
-		defer state.mu.RUnlock()
-	} else {
-		state.mu.Lock()
-		defer state.mu.Unlock()
+	t, unlock := state.lock(t)
+	defer unlock()
+	if limit := concurrencyLimit(t); limit > 0 {
 		active, err := e.listActiveRuns(ctx, t, limit)
 		if err != nil {
 			return fmt.Errorf("failed to count active runs of trigger %s/%s/%s: %w", t.Project, t.Domain, t.Name, err)

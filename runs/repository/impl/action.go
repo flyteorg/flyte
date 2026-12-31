@@ -845,6 +845,8 @@ func (r *actionRepo) AbortAction(ctx context.Context, actionID *common.ActionIde
 // changes nothing. For ABORTED it keeps the phase, reason and end time, re-arms the
 // abort request (resetting the attempt count only if no abort is pending) so the
 // reconciler can retry terminating the action's pods, and returns ErrActionAborted.
+// The request time is always renewed: an attempt already in progress may have found nothing
+// to terminate yet, and must not clear this newer request.
 func (r *actionRepo) finishedAbortResult(ctx context.Context, action *models.Action, now time.Time) error {
 	if action.Phase != int32(common.ActionPhase_ACTION_PHASE_ABORTED) {
 		logger.Infof(ctx, "Abort: %s/%s/%s/%s already finished; nothing to abort",
@@ -853,7 +855,7 @@ func (r *actionRepo) finishedAbortResult(ctx context.Context, action *models.Act
 	}
 	if _, err := r.db.ExecContext(ctx,
 		`UPDATE actions SET abort_attempt_count = CASE WHEN abort_requested_at IS NULL THEN 0 ELSE abort_attempt_count END,
-		                    abort_requested_at = COALESCE(abort_requested_at, $1)
+		                    abort_requested_at = $1
 		 WHERE project = $2 AND domain = $3 AND run_name = $4 AND name = $5 AND phase = $6`,
 		now, action.Project, action.Domain, action.RunName, action.Name,
 		int32(common.ActionPhase_ACTION_PHASE_ABORTED)); err != nil {
@@ -875,32 +877,39 @@ func (r *actionRepo) ListPendingAborts(ctx context.Context) ([]*models.Action, e
 	return actions, nil
 }
 
-// MarkAbortAttempt increments abort_attempt_count and returns the new value.
-// Called by the reconciler before each actionsClient.Abort call.
-func (r *actionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (int, error) {
+// MarkAbortAttempt increments abort_attempt_count and returns the new value, along with
+// abort_requested_at. Called by the reconciler before each actionsClient.Abort call.
+func (r *actionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (int, *time.Time, error) {
 	var abortAttemptCount int
+	var requestedAt *time.Time
 	err := r.db.QueryRowxContext(ctx,
 		`UPDATE actions SET abort_attempt_count = abort_attempt_count + 1, updated_at = $1
 		 WHERE project = $2 AND domain = $3 AND run_name = $4 AND name = $5
-		 RETURNING abort_attempt_count`,
+		 RETURNING abort_attempt_count, abort_requested_at`,
 		time.Now(), actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name,
-	).Scan(&abortAttemptCount)
+	).Scan(&abortAttemptCount, &requestedAt)
 	if err != nil {
-		return 0, fmt.Errorf("failed to mark abort attempt: %w", err)
+		return 0, nil, fmt.Errorf("failed to mark abort attempt: %w", err)
 	}
-	return abortAttemptCount, nil
+	return abortAttemptCount, requestedAt, nil
 }
 
 // ClearAbortRequest clears abort_requested_at (and resets counters) once the pod is confirmed terminated.
-func (r *actionRepo) ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier) error {
-	_, err := r.db.ExecContext(ctx,
+// It returns false, leaving the request in place, if the abort was requested again after requestedAt.
+func (r *actionRepo) ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier, requestedAt *time.Time) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
 		`UPDATE actions SET abort_requested_at = NULL, abort_attempt_count = 0, updated_at = $1
-		 WHERE project = $2 AND domain = $3 AND run_name = $4 AND name = $5`,
-		time.Now(), actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name)
+		 WHERE project = $2 AND domain = $3 AND run_name = $4 AND name = $5
+		   AND abort_requested_at IS NOT DISTINCT FROM $6`,
+		time.Now(), actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name, requestedAt)
 	if err != nil {
-		return fmt.Errorf("failed to clear abort request: %w", err)
+		return false, fmt.Errorf("failed to clear abort request: %w", err)
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to clear abort request: %w", err)
+	}
+	return n > 0, nil
 }
 
 // UpdateActionState updates the state of an action

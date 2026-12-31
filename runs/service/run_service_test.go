@@ -3526,19 +3526,28 @@ func TestCreateRun_ResumedRunAbortedMeanwhileIsTerminated(t *testing.T) {
 		}
 	}
 
+	defer func(d time.Duration) { abortCheckTimeout = d }(abortCheckTimeout)
+	abortCheckTimeout = 500 * time.Millisecond
+	timeout := connect.NewError(connect.CodeDeadlineExceeded, errors.New("timeout"))
+	notFound := connect.NewError(connect.CodeNotFound, errors.New("not found"))
+
 	for _, tc := range []struct {
 		name       string
 		enqueueErr error
 		lookupErr  error
 		abortErr   error
+		// abortErrOnce is whether only the first abort fails.
+		abortErrOnce bool
 		// rearmed is whether the abort is stored again and handed to the reconciler.
 		rearmed bool
 	}{
 		{name: "enqueued"},
-		{name: "enqueue timed out but may have created the action", enqueueErr: connect.NewError(connect.CodeDeadlineExceeded, errors.New("timeout"))},
+		{name: "enqueue timed out but may have created the action", enqueueErr: timeout},
+		{name: "action created after the enqueue timed out", enqueueErr: timeout, abortErr: notFound, abortErrOnce: true},
+		{name: "action not created yet after the enqueue timed out", enqueueErr: timeout, abortErr: notFound, rearmed: true},
 		{name: "enqueued by an earlier attempt", enqueueErr: connect.NewError(connect.CodeAlreadyExists, errors.New("exists"))},
 		{name: "first lookup fails", lookupErr: errors.New("connection reset")},
-		{name: "nothing to terminate", abortErr: connect.NewError(connect.CodeNotFound, errors.New("not found"))},
+		{name: "nothing to terminate", abortErr: notFound},
 		{name: "abort fails", abortErr: connect.NewError(connect.CodeUnavailable, errors.New("down")), rearmed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3567,9 +3576,15 @@ func TestCreateRun_ResumedRunAbortedMeanwhileIsTerminated(t *testing.T) {
 			actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
 			actionsClient.On("Enqueue", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).
 				Return(connect.NewResponse(&actions.EnqueueResponse{}), tc.enqueueErr).Once()
-			actionsClient.On("Abort", alive, mock.MatchedBy(func(r *connect.Request[actions.AbortRequest]) bool {
+			isRun := mock.MatchedBy(func(r *connect.Request[actions.AbortRequest]) bool {
 				return r.Msg.GetActionId().GetName() == "a0" && r.Msg.GetActionId().GetRun().GetName() == runID.Name
-			})).Return(connect.NewResponse(&actions.AbortResponse{}), tc.abortErr).Once()
+			})
+			if tc.abortErrOnce {
+				actionsClient.On("Abort", alive, isRun).Return(nil, tc.abortErr).Once()
+				actionsClient.On("Abort", alive, isRun).Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
+			} else {
+				actionsClient.On("Abort", mock.Anything, isRun).Return(connect.NewResponse(&actions.AbortResponse{}), tc.abortErr)
+			}
 			svc := &RunService{
 				repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient, abortReconciler: reconciler,
 				projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",

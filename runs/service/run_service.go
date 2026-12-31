@@ -555,62 +555,86 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 	switch {
 	case err == nil:
 		logger.Infof(ctx, "CreateRun: re-enqueued queued run %s from its stored spec", run.RunName)
-		s.abortIfAborted(ctx, spec.GetActionId())
+		s.abortIfAborted(ctx, spec.GetActionId(), true)
 	case connect.CodeOf(err) == connect.CodeAlreadyExists:
 		// Already enqueued, possibly by an earlier attempt that reported an error.
-		s.abortIfAborted(ctx, spec.GetActionId())
+		s.abortIfAborted(ctx, spec.GetActionId(), true)
 	case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeInvalidArgument:
 		logger.Warnf(ctx, "CreateRun: queued run %s can never start: %v", run.RunName, err)
 		s.failUnstartedAction(ctx, spec.GetActionId(), err)
 	default:
 		// The action may have been created even so, for example if the call timed out.
 		logger.Warnf(ctx, "CreateRun: failed to re-enqueue queued run %s: %v", run.RunName, err)
-		s.abortIfAborted(ctx, spec.GetActionId())
+		s.abortIfAborted(ctx, spec.GetActionId(), false)
 	}
 }
 
-const (
-	// abortCheckTimeout bounds abortIfAborted, which outlives the request that resumed the run.
-	abortCheckTimeout = 10 * time.Second
-	// abortCheckRetryDelay is the wait between attempts to read the resumed run.
-	abortCheckRetryDelay = 200 * time.Millisecond
-)
+// abortCheckTimeout bounds the check for an abort, and separately storing the abort again. Both
+// outlive the request that resumed the run. A variable so tests need not wait for it.
+var abortCheckTimeout = 5 * time.Second
+
+// abortCheckRetryDelay is the wait between attempts to read the run and to terminate it.
+const abortCheckRetryDelay = 200 * time.Millisecond
 
 // abortIfAborted terminates a just resumed action whose run was aborted meanwhile. The abort may
 // have been carried out before the action was enqueued, when there was nothing to terminate yet.
 // It does not depend on the request's context: a request that timed out may still have enqueued.
-func (s *RunService) abortIfAborted(ctx context.Context, actionID *common.ActionIdentifier) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortCheckTimeout)
+// created is whether the action is known to exist; if not, it may still be about to be created, so
+// finding nothing to terminate is not final.
+func (s *RunService) abortIfAborted(ctx context.Context, actionID *common.ActionIdentifier, created bool) {
+	ctx = context.WithoutCancel(ctx)
+	checkCtx, cancel := context.WithTimeout(ctx, abortCheckTimeout)
 	defer cancel()
 
-	run, err := s.repo.ActionRepo().GetRun(ctx, actionID.GetRun())
-	for err != nil {
-		select {
-		case <-ctx.Done():
-			logger.Errorf(ctx, "CreateRun: failed to check whether resumed run %s was aborted: %v", actionID.GetRun().GetName(), err)
-			return
-		case <-time.After(abortCheckRetryDelay):
-		}
-		run, err = s.repo.ActionRepo().GetRun(ctx, actionID.GetRun())
+	var run *models.Run
+	if err := retryUntilDone(checkCtx, func() (err error) {
+		run, err = s.repo.ActionRepo().GetRun(checkCtx, actionID.GetRun())
+		return err
+	}); err != nil {
+		logger.Errorf(ctx, "CreateRun: failed to check whether resumed run %s was aborted: %v", actionID.GetRun().GetName(), err)
+		return
 	}
 	if run.Phase != int32(common.ActionPhase_ACTION_PHASE_ABORTED) {
 		return
 	}
 
 	reason := "run was aborted while it was being resumed"
-	_, err = s.actionsClient.Abort(ctx, connect.NewRequest(&actions.AbortRequest{ActionId: actionID, Reason: &reason}))
-	if err == nil || isAlreadyTerminated(err) {
+	err := retryUntilDone(checkCtx, func() error {
+		_, err := s.actionsClient.Abort(checkCtx, connect.NewRequest(&actions.AbortRequest{ActionId: actionID, Reason: &reason}))
+		if created && isAlreadyTerminated(err) {
+			return nil
+		}
+		return err
+	})
+	if err == nil {
 		return
 	}
 	logger.Warnf(ctx, "CreateRun: failed to terminate aborted run %s: %v", actionID.GetRun().GetName(), err)
 
 	// Hand over to the reconciler the way a repeated AbortRun does: the original abort request may
 	// have been cleared already, so store it again for the retries to survive a restart.
-	if err := s.repo.ActionRepo().AbortRun(ctx, actionID.GetRun(), reason, nil); err != nil && !errors.Is(err, interfaces.ErrActionAborted) {
+	storeCtx, cancelStore := context.WithTimeout(ctx, abortCheckTimeout)
+	defer cancelStore()
+	if err := s.repo.ActionRepo().AbortRun(storeCtx, actionID.GetRun(), reason, nil); err != nil && !errors.Is(err, interfaces.ErrActionAborted) {
 		logger.Errorf(ctx, "CreateRun: failed to store the abort request of run %s: %v", actionID.GetRun().GetName(), err)
 	}
 	if s.abortReconciler != nil {
-		s.abortReconciler.Push(ctx, actionID, reason)
+		s.abortReconciler.Push(storeCtx, actionID, reason)
+	}
+}
+
+// retryUntilDone calls f until it succeeds or ctx is done, and returns its last error.
+func retryUntilDone(ctx context.Context, f func() error) error {
+	for {
+		err := f()
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(abortCheckRetryDelay):
+		}
 	}
 }
 

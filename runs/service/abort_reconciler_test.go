@@ -69,12 +69,12 @@ func TestAbortReconciler_SuccessOnFirstAttempt(t *testing.T) {
 	var cleared atomic.Bool
 	actionRepo.On("ListPendingAborts", mock.Anything).Return([]*models.Action{abortTestAction(actionID)}, nil).Once()
 	actionRepo.On("GetAction", mock.Anything, mock.Anything).Return(abortTestAction(actionID), nil).Maybe()
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
 	actionsClient.On("Abort", mock.Anything, mock.Anything).
 		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
-	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything).
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { cleared.Store(true) }).
-		Return(nil).Once()
+		Return(true, nil).Once()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -92,18 +92,18 @@ func TestAbortReconciler_RetriesOnFailure(t *testing.T) {
 	actionRepo.On("ListPendingAborts", mock.Anything).Return([]*models.Action{abortTestAction(actionID)}, nil).Once()
 	actionRepo.On("GetAction", mock.Anything, mock.Anything).Return(abortTestAction(actionID), nil).Maybe()
 
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
 	actionsClient.On("Abort", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
 
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(2, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(2, nil, nil).Once()
 	actionsClient.On("Abort", mock.Anything, mock.Anything).Return(nil, errors.New("unavailable")).Once()
 
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(3, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(3, nil, nil).Once()
 	actionsClient.On("Abort", mock.Anything, mock.Anything).
 		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
-	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything).
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { cleared.Store(true) }).
-		Return(nil).Once()
+		Return(true, nil).Once()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -122,12 +122,12 @@ func TestAbortReconciler_GivesUpAtMaxAttempts(t *testing.T) {
 	actionRepo.On("GetAction", mock.Anything, mock.Anything).Return(abortTestAction(actionID), nil).Maybe()
 
 	for i := 1; i <= 3; i++ {
-		actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(i, nil).Once()
+		actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(i, nil, nil).Once()
 		actionsClient.On("Abort", mock.Anything, mock.Anything).Return(nil, errors.New("always fails")).Once()
 	}
-	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything).
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { cleared.Store(true) }).
-		Return(nil).Once()
+		Return(true, nil).Once()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -145,13 +145,13 @@ func TestAbortReconciler_DeduplicatesQueue(t *testing.T) {
 	var cleared atomic.Bool
 	actionRepo.On("ListPendingAborts", mock.Anything).Return([]*models.Action{abortTestAction(actionID)}, nil).Once()
 	actionRepo.On("GetAction", mock.Anything, mock.Anything).Return(abortTestAction(actionID), nil).Maybe()
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
 	actionsClient.On("Abort", mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { time.Sleep(20 * time.Millisecond) }).
 		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
-	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything).
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { cleared.Store(true) }).
-		Return(nil).Once()
+		Return(true, nil).Once()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -191,13 +191,13 @@ func TestAbortReconciler_StartupScanPicksUpPending(t *testing.T) {
 	for _, id := range []*common.ActionIdentifier{action1ID, action2ID} {
 		actionRepo.On("MarkAbortAttempt", mock.Anything, mock.MatchedBy(func(a *common.ActionIdentifier) bool {
 			return a.Name == id.Name
-		})).Return(1, nil).Once()
+		})).Return(1, nil, nil).Once()
 		actionsClient.On("Abort", mock.Anything, mock.MatchedBy(func(req *connect.Request[actions.AbortRequest]) bool {
 			return req.Msg.ActionId.Name == id.Name
 		})).Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
 		actionRepo.On("ClearAbortRequest", mock.Anything, mock.MatchedBy(func(a *common.ActionIdentifier) bool {
 			return a.Name == id.Name
-		})).Run(func(_ mock.Arguments) { count.Add(1) }).Return(nil).Once()
+		}), mock.Anything).Run(func(_ mock.Arguments) { count.Add(1) }).Return(true, nil).Once()
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -215,12 +215,12 @@ func TestAbortReconciler_NotFoundTreatedAsSuccess(t *testing.T) {
 	var cleared atomic.Bool
 	actionRepo.On("ListPendingAborts", mock.Anything).Return([]*models.Action{abortTestAction(actionID)}, nil).Once()
 	actionRepo.On("GetAction", mock.Anything, mock.Anything).Return(abortTestAction(actionID), nil).Maybe()
-	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, nil, nil).Once()
 	notFoundErr := connect.NewError(connect.CodeNotFound, errors.New("action not found"))
 	actionsClient.On("Abort", mock.Anything, mock.Anything).Return(nil, notFoundErr).Once()
-	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything).
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(_ mock.Arguments) { cleared.Store(true) }).
-		Return(nil).Once()
+		Return(true, nil).Once()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -230,4 +230,35 @@ func TestAbortReconciler_NotFoundTreatedAsSuccess(t *testing.T) {
 		"ClearAbortRequest should be called even when actionsClient returns NotFound")
 	// No retry should happen — only 1 abort call expected.
 	actionsClient.AssertNumberOfCalls(t, "Abort", 1)
+}
+
+// An abort can be requested again while an attempt that found nothing to terminate is in progress,
+// because the action was created just after. The new request must be handled, not cleared with the old.
+func TestAbortReconciler_RequestedAgainDuringAttemptIsRetried(t *testing.T) {
+	actionRepo, actionsClient, reconciler := newTestReconciler(t)
+	actionID := abortTestActionID()
+	first := time.Now()
+	second := first.Add(time.Second)
+	isTime := func(want time.Time) any {
+		return mock.MatchedBy(func(at *time.Time) bool { return at != nil && at.Equal(want) })
+	}
+
+	var cleared atomic.Bool
+	actionRepo.On("ListPendingAborts", mock.Anything).Return([]*models.Action{abortTestAction(actionID)}, nil).Once()
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(1, &first, nil).Once()
+	actionsClient.On("Abort", mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeNotFound, errors.New("action not found"))).Once()
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, isTime(first)).Return(false, nil).Once()
+
+	actionRepo.On("MarkAbortAttempt", mock.Anything, mock.Anything).Return(2, &second, nil).Once()
+	actionsClient.On("Abort", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
+	actionRepo.On("ClearAbortRequest", mock.Anything, mock.Anything, isTime(second)).
+		Run(func(_ mock.Arguments) { cleared.Store(true) }).
+		Return(true, nil).Once()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go func() { _ = reconciler.Run(ctx) }()
+	assert.Eventually(t, cleared.Load, 1500*time.Millisecond, 5*time.Millisecond)
 }
