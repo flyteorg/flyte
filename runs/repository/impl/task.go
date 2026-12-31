@@ -319,7 +319,7 @@ LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 }
 
 const (
-	// fillEntrypointsTimeout bounds how long beginListSnapshot waits for locked tasks.
+	// fillEntrypointsTimeout bounds how long beginListSnapshot looks for tasks to fill and fills them.
 	fillEntrypointsTimeout = 30 * time.Second
 	// maxPendingEntrypoints bounds how many task specs beginListSnapshot reads at once.
 	maxPendingEntrypoints = 500
@@ -332,7 +332,7 @@ const (
 func (r *tasksRepo) beginListSnapshot(ctx context.Context, needEntrypoint bool, condition string, args []any) (*sqlx.Tx, error) {
 	fillCtx, cancel := context.WithTimeout(ctx, fillEntrypointsTimeout)
 	defer cancel()
-	for first := true; ; first = false {
+	for {
 		// Not fillCtx, which would end the transaction on return.
 		tx, err := r.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 		if err != nil {
@@ -341,7 +341,7 @@ func (r *tasksRepo) beginListSnapshot(ctx context.Context, needEntrypoint bool, 
 		if !needEntrypoint {
 			return tx, nil
 		}
-		pending, err := latestWithoutEntrypoint(ctx, tx, condition, args)
+		pending, err := latestWithoutEntrypoint(fillCtx, tx, condition, args)
 		if err == nil && len(pending) == 0 {
 			return tx, nil
 		}
@@ -349,13 +349,7 @@ func (r *tasksRepo) beginListSnapshot(ctx context.Context, needEntrypoint bool, 
 		if err != nil {
 			return nil, err
 		}
-		if first {
-			// Fills all it can in bulk, which leaves only locked rows to wait for.
-			err = migrations.BackfillTaskEntrypoints(fillCtx, r.db)
-		} else {
-			err = migrations.FillTaskEntrypoints(fillCtx, r.db, pending)
-		}
-		if err != nil {
+		if err := migrations.FillTaskEntrypoints(fillCtx, r.db, pending); err != nil {
 			return nil, err
 		}
 	}
