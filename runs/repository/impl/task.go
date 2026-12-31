@@ -281,8 +281,15 @@ LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 		FilteredTotal uint32 `db:"filtered_total"`
 		Total         uint32 `db:"total"`
 	}
+	// One snapshot for the page and the counts of an empty page, so they cannot contradict each other.
+	tx, err := r.db.BeginTxx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var rows []taskWithCounts
-	if err := sqlx.SelectContext(ctx, r.db, &rows, query, allArgs...); err != nil {
+	if err := tx.SelectContext(ctx, &rows, query, allArgs...); err != nil {
 		logger.Errorf(ctx, "failed to list tasks: %v", err)
 		return nil, fmt.Errorf("failed to list tasks: %w", err)
 	}
@@ -299,7 +306,7 @@ LIMIT $%d OFFSET $%d`, cte, orderBy, argIdx, argIdx+1)
 	}
 	if len(rows) == 0 {
 		// The counts come attached to the page's rows, so an empty page needs its own query for them.
-		if err := r.db.QueryRowxContext(ctx, cte+"\nSELECT filtered_total, total FROM total_counts", countArgs...).
+		if err := tx.QueryRowxContext(ctx, cte+"\nSELECT filtered_total, total FROM total_counts", countArgs...).
 			Scan(&filteredTotal, &total); err != nil {
 			return nil, fmt.Errorf("failed to count tasks: %w", err)
 		}

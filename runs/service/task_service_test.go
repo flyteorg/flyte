@@ -360,7 +360,8 @@ func TestBackfillTaskEntrypoints_SeveralBatches(t *testing.T) {
 		SELECT 'p', 'd', 't' || i % 7, 'v' || i, $1 FROM generate_series(1, 1201) AS i`, entrypointSpec)
 	require.NoError(t, err)
 
-	require.NoError(t, runsmigrations.BackfillTaskEntrypoints(ctx, testDB))
+	// Through RunMigrations, to cover that it runs the backfill.
+	require.NoError(t, runsmigrations.RunMigrations(ctx, testDB))
 
 	var filled int
 	require.NoError(t, testDB.Get(&filled, "SELECT COUNT(*) FROM tasks WHERE is_entrypoint"))

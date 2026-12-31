@@ -55,7 +55,8 @@ func BackfillTaskEntrypoints(ctx context.Context, db *sqlx.DB) error {
 
 // backfillTaskEntrypointBatch fills the next batch of rows after the given primary key and returns
 // them. The rows stay locked from read to write, so a concurrent deploy cannot change task_spec
-// in between.
+// in between. Rows someone else has locked are being deployed or filled already; skipping them keeps
+// this from waiting on unrelated deploys.
 func backfillTaskEntrypointBatch(ctx context.Context, db *sqlx.DB, after entrypointBackfillRow) ([]entrypointBackfillRow, error) {
 	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -69,7 +70,7 @@ func backfillTaskEntrypointBatch(ctx context.Context, db *sqlx.DB, after entrypo
 		WHERE is_entrypoint IS NULL AND (project, domain, name, version) > ($1, $2, $3, $4)
 		ORDER BY project, domain, name, version
 		LIMIT $5
-		FOR UPDATE`,
+		FOR UPDATE SKIP LOCKED`,
 		after.Project, after.Domain, after.Name, after.Version, taskEntrypointBackfillBatch); err != nil {
 		return nil, fmt.Errorf("failed to read tasks to backfill is_entrypoint: %w", err)
 	}
