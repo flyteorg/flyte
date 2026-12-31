@@ -52,7 +52,7 @@ require (
 	github.com/onsi/gomega v1.47.5
 	github.com/pkg/errors v0.9.1
 	github.com/prometheus/client_golang v1.25.0
-	github.com/prometheus/common v0.74.0
+	github.com/prometheus/common v0.75.0
 	github.com/ray-project/kuberay/ray-operator v1.8.0
 	github.com/redis/go-redis/extra/redisotel-native/v9 v9.24.1
 	github.com/redis/go-redis/extra/redisotel/v9 v9.24.1
