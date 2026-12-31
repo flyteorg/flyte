@@ -1,7 +1,10 @@
 package nodes
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"fmt"
 	"math"
 
 	"github.com/shamaton/msgpack/v2"
@@ -112,26 +115,23 @@ func resolveAttrPathInBinary(nodeID string, binaryIDL *core.Binary, bindAttrPath
 	binaryBytes := binaryIDL.GetValue()
 	serializationFormat := binaryIDL.GetTag()
 
-	var currVal any
-	var tmpVal any
-	var exist bool
-
-	if serializationFormat == coreutils.MESSAGEPACK {
-		err := msgpack.Unmarshal(binaryBytes, &currVal)
-		if err != nil {
-			return nil, err
-		}
-	} else {
+	if serializationFormat != coreutils.MESSAGEPACK {
 		return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID,
 			"Unsupported format '%v' found for literal value.\n"+
 				"Please ensure the serialization format is supported.", serializationFormat)
 	}
 
-	// Turn the current value to a map, so it can be resolved more easily
+	// Walk the encoded bytes and keep the resolved value's original encoding. Decoding to Go maps and
+	// re-encoding would emit map keys in Go's random iteration order, so the same input would produce
+	// different bytes (and cache keys) on every execution.
+	currBytes := binaryBytes
 	for _, attr := range bindAttrPath {
-		switch resolvedVal := currVal.(type) {
-		// map
-		case map[any]any:
+		kind, count, headerLen, err := readMsgpackHeader(currBytes, 0)
+		if err != nil {
+			return nil, err
+		}
+		switch kind {
+		case msgpackMap:
 			// TODO: for cases like Dict[int, Any] in a dataclass, this will fail,
 			// will support it in the future when flytekit supports it
 			promise, ok := attr.GetValue().(*core.PromiseAttribute_StringValue)
@@ -139,41 +139,69 @@ func resolveAttrPathInBinary(nodeID string, binaryIDL *core.Binary, bindAttrPath
 				return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID,
 					"unexpected attribute type [%T] for value %v", attr.GetValue(), attr.GetValue())
 			}
-			key := promise.StringValue
-			tmpVal, exist = resolvedVal[key]
-			if !exist {
-				return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID, "key [%v] does not exist in literal %v", attr.GetStringValue(), currVal)
+			var found []byte
+			offset := headerLen
+			for i := 0; i < count; i++ {
+				keyEnd, err := msgpackValueEnd(currBytes, offset)
+				if err != nil {
+					return nil, err
+				}
+				valueEnd, err := msgpackValueEnd(currBytes, keyEnd)
+				if err != nil {
+					return nil, err
+				}
+				var key any
+				if err := msgpack.Unmarshal(currBytes[offset:keyEnd], &key); err != nil {
+					return nil, err
+				}
+				// Keep the last match, as decoding into a Go map would.
+				if key == promise.StringValue {
+					found = currBytes[keyEnd:valueEnd]
+				}
+				offset = valueEnd
 			}
-			currVal = tmpVal
-		// list
-		case []any:
+			if found == nil {
+				return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID, "key [%v] does not exist in literal %v", attr.GetStringValue(), decodeMsgpackForError(currBytes))
+			}
+			currBytes = found
+		case msgpackArray:
 			promise, ok := attr.GetValue().(*core.PromiseAttribute_IntValue)
 			if !ok {
 				return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID,
 					"unexpected attribute type [%T] for value %v", attr.GetValue(), attr.GetValue())
 			}
 			index := int(promise.IntValue) // convert to int64
-			if index < 0 || index >= len(resolvedVal) {
+			if index < 0 || index >= count {
 				return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID,
-					"index [%v] is out of range of %v", index, resolvedVal)
+					"index [%v] is out of range of %v", index, decodeMsgpackForError(currBytes))
 			}
-			currVal = resolvedVal[attr.GetIntValue()]
+			elements, err := msgpackArrayElements(currBytes)
+			if err != nil {
+				return nil, err
+			}
+			currBytes = elements[index]
 		default:
+			currVal := decodeMsgpackForError(currBytes)
 			return nil, errors.Errorf(errors.PromiseAttributeResolveError, nodeID, "unexpected type [%T] for value %v", currVal, currVal)
 		}
+	}
+
+	var currVal any
+	if err := msgpack.Unmarshal(currBytes, &currVal); err != nil {
+		return nil, err
 	}
 
 	// In arrayNodeHandler, the resolved value should be a literal collection.
 	// If the current value is already a collection, convert it to a literal collection.
 	// This conversion does not affect how Flytekit processes the resolved value.
-	if collection, ok := currVal.([]any); ok {
-		literals := make([]*core.Literal, len(collection))
-		for i, v := range collection {
-			resolvedBinaryBytes, err := msgpack.Marshal(v)
-			if err != nil {
-				return nil, err
-			}
-			literals[i] = constructResolvedBinary(resolvedBinaryBytes, serializationFormat)
+	if _, ok := currVal.([]any); ok {
+		elements, err := msgpackArrayElements(currBytes)
+		if err != nil {
+			return nil, err
+		}
+		literals := make([]*core.Literal, len(elements))
+		for i, element := range elements {
+			literals[i] = constructResolvedBinary(bytes.Clone(element), serializationFormat)
 		}
 
 		return &core.Literal{
@@ -198,13 +226,150 @@ func resolveAttrPathInBinary(nodeID string, binaryIDL *core.Binary, bindAttrPath
 		}
 	}
 
-	// Marshal the current value to MessagePack bytes
-	resolvedBinaryBytes, err := msgpack.Marshal(currVal)
+	// Construct and return the binary-encoded literal
+	return constructResolvedBinary(bytes.Clone(currBytes), serializationFormat), nil
+}
+
+type msgpackKind int
+
+const (
+	msgpackScalar msgpackKind = iota
+	msgpackMap
+	msgpackArray
+)
+
+// readMsgpackHeader reads the header of the MessagePack value at b[offset]. For maps and arrays, count is the
+// number of key/value pairs or elements that follow the header; for other values it is the payload length.
+func readMsgpackHeader(b []byte, offset int) (kind msgpackKind, count int, headerLen int, err error) {
+	if offset >= len(b) {
+		return 0, 0, 0, fmt.Errorf("unexpected end of msgpack data at offset %d", offset)
+	}
+	readLen := func(size int) (int, error) {
+		if offset+1+size > len(b) {
+			return 0, fmt.Errorf("unexpected end of msgpack data at offset %d", offset)
+		}
+		switch size {
+		case 1:
+			return int(b[offset+1]), nil
+		case 2:
+			return int(binary.BigEndian.Uint16(b[offset+1:])), nil
+		default:
+			return int(binary.BigEndian.Uint32(b[offset+1:])), nil
+		}
+	}
+
+	c := b[offset]
+	switch {
+	case c <= 0x7f, c >= 0xe0, c == 0xc0, c == 0xc2, c == 0xc3: // fixint, nil, bool
+		return msgpackScalar, 0, 1, nil
+	case c <= 0x8f: // fixmap
+		return msgpackMap, int(c & 0x0f), 1, nil
+	case c <= 0x9f: // fixarray
+		return msgpackArray, int(c & 0x0f), 1, nil
+	case c <= 0xbf: // fixstr
+		return msgpackScalar, int(c & 0x1f), 1, nil
+	}
+
+	switch c {
+	case 0xc4, 0xd9: // bin 8, str 8
+		count, err = readLen(1)
+		return msgpackScalar, count, 2, err
+	case 0xc5, 0xda: // bin 16, str 16
+		count, err = readLen(2)
+		return msgpackScalar, count, 3, err
+	case 0xc6, 0xdb: // bin 32, str 32
+		count, err = readLen(4)
+		return msgpackScalar, count, 5, err
+	case 0xc7: // ext 8: length, type, data
+		count, err = readLen(1)
+		return msgpackScalar, count, 3, err
+	case 0xc8: // ext 16
+		count, err = readLen(2)
+		return msgpackScalar, count, 4, err
+	case 0xc9: // ext 32
+		count, err = readLen(4)
+		return msgpackScalar, count, 6, err
+	case 0xcc, 0xd0: // uint 8, int 8
+		return msgpackScalar, 1, 1, nil
+	case 0xcd, 0xd1: // uint 16, int 16
+		return msgpackScalar, 2, 1, nil
+	case 0xca, 0xce, 0xd2: // float 32, uint 32, int 32
+		return msgpackScalar, 4, 1, nil
+	case 0xcb, 0xcf, 0xd3: // float 64, uint 64, int 64
+		return msgpackScalar, 8, 1, nil
+	case 0xd4, 0xd5, 0xd6, 0xd7, 0xd8: // fixext 1, 2, 4, 8, 16: type, data
+		return msgpackScalar, 1 << (c - 0xd4), 2, nil
+	case 0xdc: // array 16
+		count, err = readLen(2)
+		return msgpackArray, count, 3, err
+	case 0xdd: // array 32
+		count, err = readLen(4)
+		return msgpackArray, count, 5, err
+	case 0xde: // map 16
+		count, err = readLen(2)
+		return msgpackMap, count, 3, err
+	case 0xdf: // map 32
+		count, err = readLen(4)
+		return msgpackMap, count, 5, err
+	}
+	return 0, 0, 0, fmt.Errorf("invalid msgpack format byte 0x%x at offset %d", c, offset)
+}
+
+// msgpackValueEnd returns the offset just past the MessagePack value that starts at b[offset].
+func msgpackValueEnd(b []byte, offset int) (int, error) {
+	kind, count, headerLen, err := readMsgpackHeader(b, offset)
+	if err != nil {
+		return 0, err
+	}
+	end := offset + headerLen
+	switch kind {
+	case msgpackMap:
+		count *= 2
+		fallthrough
+	case msgpackArray:
+		for i := 0; i < count; i++ {
+			if end, err = msgpackValueEnd(b, end); err != nil {
+				return 0, err
+			}
+		}
+	default:
+		end += count
+	}
+	if end > len(b) {
+		return 0, fmt.Errorf("unexpected end of msgpack data at offset %d", offset)
+	}
+	return end, nil
+}
+
+// msgpackArrayElements returns the encoded elements of the MessagePack array in b.
+func msgpackArrayElements(b []byte) ([][]byte, error) {
+	kind, count, headerLen, err := readMsgpackHeader(b, 0)
 	if err != nil {
 		return nil, err
 	}
-	// Construct and return the binary-encoded literal
-	return constructResolvedBinary(resolvedBinaryBytes, serializationFormat), nil
+	if kind != msgpackArray {
+		return nil, fmt.Errorf("msgpack value is not an array")
+	}
+	elements := make([][]byte, 0, count)
+	start := headerLen
+	for i := 0; i < count; i++ {
+		end, err := msgpackValueEnd(b, start)
+		if err != nil {
+			return nil, err
+		}
+		elements = append(elements, b[start:end])
+		start = end
+	}
+	return elements, nil
+}
+
+// decodeMsgpackForError decodes b so that it can be shown in an error message.
+func decodeMsgpackForError(b []byte) any {
+	var v any
+	if err := msgpack.Unmarshal(b, &v); err != nil {
+		return b
+	}
+	return v
 }
 
 // isPrimitiveType checks if the value is a primitive type
