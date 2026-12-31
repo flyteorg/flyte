@@ -157,11 +157,23 @@ func (rayJobResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsC
 		headNodeRayStartParams[DisableUsageStatsStartParameter] = DisableUsageStatsStartParameterVal
 	}
 
-	podSpec.ServiceAccountName = cfg.ServiceAccount
+	setDefaultServiceAccount(podSpec, taskCtx.TaskExecutionMetadata())
 
 	rayjob, err := constructRayJob(ctx, taskCtx, &rayJob, objectMeta, *podSpec, headNodeRayStartParams, primaryContainerIdx, *primaryContainer)
 
 	return rayjob, err
+}
+
+// setDefaultServiceAccount fills in the service account of a pod spec that doesn't name one: the
+// task's own, or else the plugin's. It runs before a group's custom pod spec is merged, so both the
+// task's pod template and the group's can choose the service account.
+func setDefaultServiceAccount(podSpec *v1.PodSpec, metadata pluginsCore.TaskExecutionMetadata) {
+	if podSpec.ServiceAccountName == "" {
+		podSpec.ServiceAccountName = flytek8s.GetServiceAccountNameFromTaskExecutionMetadata(metadata)
+	}
+	if podSpec.ServiceAccountName == "" {
+		podSpec.ServiceAccountName = GetConfig().ServiceAccount
+	}
 }
 
 // buildGroupPodSpec builds the pod spec for a single Ray group (head or worker),
@@ -218,7 +230,7 @@ func buildGroupPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCon
 		return nil, nil, 0, nil, flyteerr.Errorf(flyteerr.BadTaskSpecification, "Unable to get primary container from the pod")
 	}
 
-	podSpec.ServiceAccountName = GetConfig().ServiceAccount
+	setDefaultServiceAccount(podSpec, taskCtx.TaskExecutionMetadata())
 	return podSpec, objectMeta, primaryContainerIdx, gpuAccelerator, nil
 }
 
@@ -358,16 +370,6 @@ func constructRayJob(ctx context.Context, taskCtx pluginsCore.TaskExecutionConte
 		}
 
 		rayClusterSpec.WorkerGroupSpecs = append(rayClusterSpec.WorkerGroupSpecs, workerNodeSpec)
-	}
-
-	serviceAccountName := flytek8s.GetServiceAccountNameFromTaskExecutionMetadata(taskCtx.TaskExecutionMetadata())
-	if len(serviceAccountName) == 0 {
-		serviceAccountName = cfg.ServiceAccount
-	}
-
-	rayClusterSpec.HeadGroupSpec.Template.Spec.ServiceAccountName = serviceAccountName
-	for index := range rayClusterSpec.WorkerGroupSpecs {
-		rayClusterSpec.WorkerGroupSpecs[index].Template.Spec.ServiceAccountName = serviceAccountName
 	}
 
 	shutdownAfterJobFinishes := cfg.ShutdownAfterJobFinishes
