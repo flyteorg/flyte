@@ -688,6 +688,8 @@ configuration:
     enableHTTP2: false
     cluster: ""
     maxSystemFailures: 3
+    # -- Attempt count at which an interruptible task falls back to non-interruptible capacity. -1 runs only the last attempt there; a value above the retry budget disables the fallback; 0 is rejected. Needs nodes matching the k8s plugin's `non-interruptible-node-selector-requirement` (set via `configuration.inline`).
+    interruptibleFailureThreshold: -1
     maxConcurrentReconciles: 512
     requeueDuration: 10s
     gc:

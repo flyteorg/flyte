@@ -9,6 +9,10 @@ import (
 
 const configSectionKey = "executor"
 
+// DefaultMaxSystemFailures bounds the system errors one attempt may take before the
+// TaskAction is forced to PermanentFailure, applied wherever MaxSystemFailures is unset.
+const DefaultMaxSystemFailures uint32 = 3
+
 //go:generate pflags Config --default-var=defaultConfig
 
 var (
@@ -31,11 +35,12 @@ var (
 			URL:  "http://localhost:8094",
 			HTTP: serviceclient.HTTPConfig{MaxIdleConnsPerHost: 512},
 		},
-		Cluster:                 "",
-		MaxSystemFailures:       3,
-		MaxConcurrentReconciles: 512,
-		RequeueDuration:         stdconfig.Duration{Duration: 10 * time.Second},
-		K8sEventMode:            "off",
+		Cluster:                       "",
+		MaxSystemFailures:             int32(DefaultMaxSystemFailures),
+		InterruptibleFailureThreshold: -1,
+		MaxConcurrentReconciles:       512,
+		RequeueDuration:               stdconfig.Duration{Duration: 10 * time.Second},
+		K8sEventMode:                  "off",
 		GC: GCConfig{
 			Interval: stdconfig.Duration{Duration: 30 * time.Minute},
 			MaxTTL:   stdconfig.Duration{Duration: 1 * time.Hour},
@@ -102,6 +107,17 @@ type Config struct {
 	// plugin-reported system-retryable failures) one attempt may take before the
 	// TaskAction is converted to a permanent failure.
 	MaxSystemFailures int32 `json:"maxSystemFailures" pflag:",Max system-level failures per attempt before forcing permanent failure"`
+
+	// InterruptibleFailureThreshold is the attempt count at which an interruptible
+	// task stops being scheduled on interruptible capacity, so a task cannot burn
+	// every attempt on capacity that keeps being reclaimed. Positive values are an
+	// absolute count of burnt attempts; negative values are complementary to the
+	// maximum, so -1 moves only the final attempt to non-interruptible capacity. A
+	// value above the maximum disables the fallback; zero is rejected at startup.
+	// It applies to the task's user retries and, separately, to the in-place system
+	// relaunches of the current attempt (MaxSystemFailures is per attempt). An
+	// interruptible task always gets at least one attempt on interruptible capacity.
+	InterruptibleFailureThreshold int32 `json:"interruptibleFailureThreshold" pflag:",Attempt count at which an interruptible task falls back to non-interruptible capacity. Negative values are complementary to the maximum (-1 runs the last attempt on non-interruptible capacity); zero is rejected"`
 
 	// MaxConcurrentReconciles is the maximum number of concurrent reconcile loops for TaskActions.
 	MaxConcurrentReconciles int `json:"maxConcurrentReconciles" pflag:",Max concurrent reconcile loops for TaskActions"`
