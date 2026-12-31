@@ -15,10 +15,10 @@ import (
 	"github.com/googleapis/gax-go/v2"
 	mock "github.com/stretchr/testify/mock"
 	"k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 )
 
 // NewMockableControllerRuntimeClient creates a new instance of MockableControllerRuntimeClient. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -495,8 +495,8 @@ func (_c *MockableControllerRuntimeClient_GroupVersionKindFor_Call) RunAndReturn
 }
 
 // IsObjectNamespaced provides a mock function for the type MockableControllerRuntimeClient
-func (_mock *MockableControllerRuntimeClient) IsObjectNamespaced(obj runtime.Object) (bool, error) {
-	ret := _mock.Called(obj)
+func (_mock *MockableControllerRuntimeClient) IsObjectNamespaced(ctx context.Context, obj runtime.Object) (bool, error) {
+	ret := _mock.Called(ctx, obj)
 
 	if len(ret) == 0 {
 		panic("no return value specified for IsObjectNamespaced")
@@ -504,16 +504,16 @@ func (_mock *MockableControllerRuntimeClient) IsObjectNamespaced(obj runtime.Obj
 
 	var r0 bool
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(runtime.Object) (bool, error)); ok {
-		return returnFunc(obj)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, runtime.Object) (bool, error)); ok {
+		return returnFunc(ctx, obj)
 	}
-	if returnFunc, ok := ret.Get(0).(func(runtime.Object) bool); ok {
-		r0 = returnFunc(obj)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, runtime.Object) bool); ok {
+		r0 = returnFunc(ctx, obj)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
-	if returnFunc, ok := ret.Get(1).(func(runtime.Object) error); ok {
-		r1 = returnFunc(obj)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, runtime.Object) error); ok {
+		r1 = returnFunc(ctx, obj)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -526,19 +526,25 @@ type MockableControllerRuntimeClient_IsObjectNamespaced_Call struct {
 }
 
 // IsObjectNamespaced is a helper method to define mock.On call
+//   - ctx context.Context
 //   - obj runtime.Object
-func (_e *MockableControllerRuntimeClient_Expecter) IsObjectNamespaced(obj interface{}) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
-	return &MockableControllerRuntimeClient_IsObjectNamespaced_Call{Call: _e.mock.On("IsObjectNamespaced", obj)}
+func (_e *MockableControllerRuntimeClient_Expecter) IsObjectNamespaced(ctx any, obj any) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
+	return &MockableControllerRuntimeClient_IsObjectNamespaced_Call{Call: _e.mock.On("IsObjectNamespaced", ctx, obj)}
 }
 
-func (_c *MockableControllerRuntimeClient_IsObjectNamespaced_Call) Run(run func(obj runtime.Object)) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
+func (_c *MockableControllerRuntimeClient_IsObjectNamespaced_Call) Run(run func(ctx context.Context, obj runtime.Object)) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 runtime.Object
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(runtime.Object)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 runtime.Object
+		if args[1] != nil {
+			arg1 = args[1].(runtime.Object)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -549,7 +555,7 @@ func (_c *MockableControllerRuntimeClient_IsObjectNamespaced_Call) Return(b bool
 	return _c
 }
 
-func (_c *MockableControllerRuntimeClient_IsObjectNamespaced_Call) RunAndReturn(run func(obj runtime.Object) (bool, error)) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
+func (_c *MockableControllerRuntimeClient_IsObjectNamespaced_Call) RunAndReturn(run func(ctx context.Context, obj runtime.Object) (bool, error)) *MockableControllerRuntimeClient_IsObjectNamespaced_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -713,19 +719,19 @@ func (_c *MockableControllerRuntimeClient_Patch_Call) RunAndReturn(run func(ctx 
 }
 
 // RESTMapper provides a mock function for the type MockableControllerRuntimeClient
-func (_mock *MockableControllerRuntimeClient) RESTMapper() meta.RESTMapper {
+func (_mock *MockableControllerRuntimeClient) RESTMapper() apiutil.RESTMapper {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for RESTMapper")
 	}
 
-	var r0 meta.RESTMapper
-	if returnFunc, ok := ret.Get(0).(func() meta.RESTMapper); ok {
+	var r0 apiutil.RESTMapper
+	if returnFunc, ok := ret.Get(0).(func() apiutil.RESTMapper); ok {
 		r0 = returnFunc()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(meta.RESTMapper)
+			r0 = ret.Get(0).(apiutil.RESTMapper)
 		}
 	}
 	return r0
@@ -748,12 +754,12 @@ func (_c *MockableControllerRuntimeClient_RESTMapper_Call) Run(run func()) *Mock
 	return _c
 }
 
-func (_c *MockableControllerRuntimeClient_RESTMapper_Call) Return(rESTMapper meta.RESTMapper) *MockableControllerRuntimeClient_RESTMapper_Call {
+func (_c *MockableControllerRuntimeClient_RESTMapper_Call) Return(rESTMapper apiutil.RESTMapper) *MockableControllerRuntimeClient_RESTMapper_Call {
 	_c.Call.Return(rESTMapper)
 	return _c
 }
 
-func (_c *MockableControllerRuntimeClient_RESTMapper_Call) RunAndReturn(run func() meta.RESTMapper) *MockableControllerRuntimeClient_RESTMapper_Call {
+func (_c *MockableControllerRuntimeClient_RESTMapper_Call) RunAndReturn(run func() apiutil.RESTMapper) *MockableControllerRuntimeClient_RESTMapper_Call {
 	_c.Call.Return(run)
 	return _c
 }
