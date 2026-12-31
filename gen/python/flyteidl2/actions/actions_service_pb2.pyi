@@ -6,6 +6,7 @@ from flyteidl2.core import literals_pb2 as _literals_pb2
 from flyteidl2.task import run_pb2 as _run_pb2
 from flyteidl2.workflow import run_definition_pb2 as _run_definition_pb2
 from flyteidl2.workflow import state_service_pb2 as _state_service_pb2
+from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
 from typing import ClassVar as _ClassVar, Mapping as _Mapping, Optional as _Optional, Union as _Union
@@ -55,16 +56,18 @@ class EnqueueResponse(_message.Message):
     def __init__(self) -> None: ...
 
 class UpdateRequest(_message.Message):
-    __slots__ = ["action_id", "attempt", "status", "address"]
+    __slots__ = ["action_id", "attempt", "status", "address", "phase_started_at"]
     ACTION_ID_FIELD_NUMBER: _ClassVar[int]
     ATTEMPT_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     ADDRESS_FIELD_NUMBER: _ClassVar[int]
+    PHASE_STARTED_AT_FIELD_NUMBER: _ClassVar[int]
     action_id: _identifier_pb2.ActionIdentifier
     attempt: int
     status: _run_definition_pb2.ActionStatus
     address: _address_pb2.ActionAddress
-    def __init__(self, action_id: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ..., attempt: _Optional[int] = ..., status: _Optional[_Union[_run_definition_pb2.ActionStatus, _Mapping]] = ..., address: _Optional[_Union[_address_pb2.ActionAddress, _Mapping]] = ...) -> None: ...
+    phase_started_at: _timestamp_pb2.Timestamp
+    def __init__(self, action_id: _Optional[_Union[_identifier_pb2.ActionIdentifier, _Mapping]] = ..., attempt: _Optional[int] = ..., status: _Optional[_Union[_run_definition_pb2.ActionStatus, _Mapping]] = ..., address: _Optional[_Union[_address_pb2.ActionAddress, _Mapping]] = ..., phase_started_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class UpdateResponse(_message.Message):
     __slots__ = []
