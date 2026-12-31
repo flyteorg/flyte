@@ -115,6 +115,7 @@ func kueuePluginCtxFor(
 		return 0, nil
 	})
 	pCtx.EXPECT().PluginStateReader().Return(stateReader)
+	wireEmptyStore(pCtx)
 	return pCtx
 }
 

@@ -30,6 +30,10 @@ import (
 	pluginIOMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
 	plugink8s "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
 	k8smocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s/mocks"
+	"github.com/flyteorg/flyte/v2/flytestdlib/contextutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/promutils"
+	"github.com/flyteorg/flyte/v2/flytestdlib/promutils/labeled"
+	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
 	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	clusteredpb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/plugins"
@@ -40,6 +44,10 @@ const (
 	testJobName = "f-abc123"
 	testNS      = "my-project-development"
 )
+
+func init() {
+	labeled.SetMetricKeys(contextutils.NamespaceKey)
+}
 
 // buildTaskTemplate builds a TaskTemplate with the given ClusteredTaskSpec packed into Custom.
 func buildTaskTemplate(spec *clusteredpb.ClusteredTaskSpec) *core.TaskTemplate {
@@ -560,8 +568,29 @@ func dummyPluginCtxWithState(
 		return 0, nil
 	})
 	pCtx.EXPECT().PluginStateReader().Return(pluginStateReader)
+	wireEmptyStore(pCtx)
 
 	return pCtx
+}
+
+const testErrorPath = storage.DataReference("/error.pb")
+
+// wireEmptyStore backs the context's OutputWriter and DataStore with an empty in-memory store, like
+// a task that wrote no error file.
+func wireEmptyStore(pCtx *k8smocks.PluginContext) {
+	store, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	if err != nil {
+		panic(err)
+	}
+	ow := &pluginIOMocks.OutputWriter{}
+	ow.EXPECT().GetErrorPath().Return(testErrorPath).Maybe()
+	pCtx.EXPECT().OutputWriter().Return(ow).Maybe()
+	pCtx.EXPECT().DataStore().Return(store).Maybe()
+}
+
+func writeErrorFile(t *testing.T, pCtx *k8smocks.PluginContext, errorDoc *core.ErrorDocument) {
+	t.Helper()
+	require.NoError(t, pCtx.DataStore().WriteProtobuf(context.Background(), testErrorPath, storage.Options{}, errorDoc))
 }
 
 func TestGetTaskPhase_Initializing(t *testing.T) {
@@ -1117,6 +1146,54 @@ func TestGetTaskPhase_BudgetExhausted_EarliestFailureWins(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, phase.Phase().IsFailure(), "got %s", phase.Phase())
 	assert.Equal(t, "OOMKilled", phase.Err().GetCode())
+}
+
+// Rank 0 reports the task's exception in error.pb and then exits non-zero. The exit code alone looks
+// like any crash, so whether to retry must come from the file.
+func TestGetTaskPhase_NonRecoverableTaskError(t *testing.T) {
+	errorDoc := func(kind core.ContainerError_Kind) *core.ErrorDocument {
+		return &core.ErrorDocument{Error: &core.ContainerError{
+			Code: "NonRecoverableError", Message: "bad config", Kind: kind, Origin: core.ExecutionError_USER,
+		}}
+	}
+	workersFailed := func(maxRestarts int32) *jobsetv1alpha2.JobSet {
+		js := makeJobSet("", "", false)
+		js.Spec.FailurePolicy = &jobsetv1alpha2.FailurePolicy{MaxRestarts: maxRestarts}
+		js.Status.ReplicatedJobsStatus = []jobsetv1alpha2.ReplicatedJobStatus{{Name: workersReplicatedJobName, Failed: 1}}
+		return js
+	}
+	tests := []struct {
+		name      string
+		jobSet    *jobsetv1alpha2.JobSet
+		podReason string
+		errorDoc  *core.ErrorDocument
+		want      pluginsCore.Phase
+	}{
+		{"failed worker, non-recoverable", workersFailed(0), "", errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhasePermanentFailure},
+		{"failed worker, recoverable", workersFailed(0), "", errorDoc(core.ContainerError_RECOVERABLE), pluginsCore.PhaseRetryableFailure},
+		{"failed worker, malformed file", workersFailed(0), "", &core.ErrorDocument{}, pluginsCore.PhaseRetryableFailure},
+		{"failed worker, restarts left", workersFailed(1), "", errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhaseRunning},
+		{"evicted worker", workersFailed(0), "Shutdown", errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhaseRetryableFailure},
+		{"failed JobSet, non-recoverable", makeJobSet(jobsetv1alpha2.JobSetFailed, metav1.ConditionTrue, false), "",
+			errorDoc(core.ContainerError_NON_RECOVERABLE), pluginsCore.PhasePermanentFailure},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rank0 := failedWorkerPod(rank0PodName(testJobName)+"-abc12", tt.podReason, "Error", time.Now())
+			reader := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(rank0).Build()
+			pCtx := dummyPluginCtxWithState(twoNodeSpecWithRestarts(0), reader,
+				plugink8s.PluginState{Phase: pluginsCore.PhaseRunning, PhaseVersion: 1}, nil)
+			writeErrorFile(t, pCtx, tt.errorDoc)
+
+			phase, err := clusteredResourceHandler{}.GetTaskPhase(context.Background(), pCtx, tt.jobSet)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, phase.Phase())
+			if tt.want == pluginsCore.PhasePermanentFailure {
+				assert.Equal(t, "NonRecoverableError", phase.Err().GetCode())
+				assert.Equal(t, "bad config", phase.Err().GetMessage())
+			}
+		})
+	}
 }
 
 func TestGetTaskPhase_PreviousRestartRoundFailureIgnored(t *testing.T) {
