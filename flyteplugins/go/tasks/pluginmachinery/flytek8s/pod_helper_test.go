@@ -5400,6 +5400,24 @@ func TestMergeOverlayPodSpecOntoBase_NamedPorts(t *testing.T) {
 	assert.Equal(t, want, merged.InitContainers[0].Ports)
 }
 
+func TestMergeOverlayPodSpecOntoBase_TopologySpreadConstraints(t *testing.T) {
+	constraint := func(key string, when v1.UnsatisfiableConstraintAction, maxSkew int32) v1.TopologySpreadConstraint {
+		return v1.TopologySpreadConstraint{TopologyKey: key, WhenUnsatisfiable: when, MaxSkew: maxSkew}
+	}
+	merged, err := MergeOverlayPodSpecOntoBase(
+		&v1.PodSpec{TopologySpreadConstraints: []v1.TopologySpreadConstraint{
+			constraint("zone", v1.DoNotSchedule, 1), constraint("host", v1.ScheduleAnyway, 1),
+		}},
+		&v1.PodSpec{TopologySpreadConstraints: []v1.TopologySpreadConstraint{
+			constraint("zone", v1.DoNotSchedule, 2), constraint("host", v1.DoNotSchedule, 2),
+		}},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []v1.TopologySpreadConstraint{
+		constraint("host", v1.ScheduleAnyway, 1), constraint("zone", v1.DoNotSchedule, 2), constraint("host", v1.DoNotSchedule, 2),
+	}, merged.TopologySpreadConstraints)
+}
+
 func TestReconcileOverlayResources(t *testing.T) {
 	const (
 		storage   = v1.ResourceEphemeralStorage

@@ -1434,6 +1434,10 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 	if err := mergeOverlay(mergedPodSpec, overlayPodSpec); err != nil {
 		return nil, err
 	}
+	// Kubernetes rejects two constraints with the same topology key and action.
+	mergedPodSpec.TopologySpreadConstraints = keepLast(mergedPodSpec.TopologySpreadConstraints, func(c v1.TopologySpreadConstraint) string {
+		return c.TopologyKey + " " + string(c.WhenUnsatisfiable)
+	})
 
 	// merge PodTemplate containers
 	var mergedContainers []v1.Container
