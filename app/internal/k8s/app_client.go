@@ -1102,10 +1102,13 @@ func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifi
 	labels := client.MatchingLabels{labelKnativeService: name}
 	ksvc := &servingv1.Service{}
 	if err := c.k8sClient.Get(ctx, client.ObjectKey{Name: name, Namespace: ns}, ksvc); err != nil {
-		if !k8serrors.IsNotFound(err) {
-			return nil, fmt.Errorf("failed to get KService for app %s/%s/%s: %w",
-				appID.GetProject(), appID.GetDomain(), appID.GetName(), err)
+		if k8serrors.IsNotFound(err) {
+			// Pods can outlive their KService, and without it nothing tells whether they are
+			// this app's or those of another app with the same KService name.
+			return []*flyteapp.Replica{}, nil
 		}
+		return nil, fmt.Errorf("failed to get KService for app %s/%s/%s: %w",
+			appID.GetProject(), appID.GetDomain(), appID.GetName(), err)
 	} else if ownerMismatch(ksvc, appID) {
 		return []*flyteapp.Replica{}, nil
 	} else if rev := ksvc.Status.LatestReadyRevisionName; rev != "" {
@@ -1123,8 +1126,7 @@ func (c *AppK8sClient) GetReplicas(ctx context.Context, appID *flyteapp.Identifi
 
 	replicas := make([]*flyteapp.Replica, 0, len(podList.Items))
 	for i := range podList.Items {
-		// ksvc.UID is empty when the KService is gone.
-		if uid, ok := podList.Items[i].Labels[labelKnativeServiceUID]; ok && ksvc.UID != "" && uid != string(ksvc.UID) {
+		if uid, ok := podList.Items[i].Labels[labelKnativeServiceUID]; ok && uid != string(ksvc.UID) {
 			continue
 		}
 		replicas = append(replicas, podToReplica(appID, &podList.Items[i]))

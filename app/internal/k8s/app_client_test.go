@@ -759,6 +759,20 @@ func TestGetReplicas_SkipsPodsOfDeletedKServiceWithSameName(t *testing.T) {
 	}
 }
 
+func TestGetReplicas_LeftoverPodsWithoutKService(t *testing.T) {
+	_, b := collidingApps()
+	leftover := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "old-pod", Namespace: AppNamespace,
+		Labels: map[string]string{labelKnativeService: KServiceName(b.Metadata.Id), labelKnativeServiceUID: "old"},
+	}}
+	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(leftover).Build()
+	c := NewAppK8sClient(fc, nil, AppNamespace, &config.InternalAppConfig{})
+
+	replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+	require.NoError(t, err)
+	assert.Empty(t, replicas)
+}
+
 func TestDeploy_UpdatesKServiceWithoutIdentityLabels(t *testing.T) {
 	ksvc := &servingv1.Service{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1070,7 +1084,8 @@ func TestGetReplicas(t *testing.T) {
 			},
 		},
 	}
-	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(pod).Build()
+	ksvc := &servingv1.Service{ObjectMeta: metav1.ObjectMeta{Name: "myapp-proj-dev", Namespace: AppNamespace}}
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(ksvc, pod).Build()
 	c := &AppK8sClient{
 		k8sClient: fc,
 		namespace: AppNamespace,
