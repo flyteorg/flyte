@@ -33,6 +33,10 @@ type TriggerExecutor struct {
 	// a limit share the lock: they need not wait for each other, but one still in flight when a
 	// limit is deployed must finish before the first limited firing counts.
 	triggerLocks sync.Map // trigger key -> *sync.RWMutex
+
+	// resumed holds when each queued run was last resumed, so skipped firings don't repeat it.
+	resumedMu sync.Mutex
+	resumed   map[string]time.Time
 }
 
 // NewTriggerExecutor rate-limits scheduled calls to the in-process run service.
@@ -40,7 +44,28 @@ func NewTriggerExecutor(runs workflowconnect.RunServiceHandler, qps float64, bur
 	return &TriggerExecutor{
 		runs:    runs,
 		limiter: rate.NewLimiter(rate.Limit(qps), burst),
+		resumed: map[string]time.Time{},
 	}
+}
+
+// resumeInterval is how long a queued run is left alone after it was resumed.
+const resumeInterval = 10 * time.Minute
+
+// claimResume reports whether the run is due to be resumed, and if so records that it is.
+func (e *TriggerExecutor) claimResume(runKey string) bool {
+	e.resumedMu.Lock()
+	defer e.resumedMu.Unlock()
+	now := time.Now()
+	for key, at := range e.resumed {
+		if now.Sub(at) >= resumeInterval {
+			delete(e.resumed, key)
+		}
+	}
+	if _, recent := e.resumed[runKey]; recent {
+		return false
+	}
+	e.resumed[runKey] = now
+	return true
 }
 
 func (e *TriggerExecutor) lockTrigger(t *models.Trigger, exclusive bool) (unlock func()) {
@@ -137,7 +162,8 @@ func buildCreateRunRequest(t *models.Trigger, runName string, scheduledAt time.T
 // leaves the run QUEUED for good, which would otherwise block every later firing. CreateRun on
 // an existing QUEUED run enqueues it from its own stored spec (this request's inputs are not
 // used) and is a no-op if it is already enqueued. The skipped firing's rate-limit token covers the
-// first call; each further one takes its own.
+// first call; each further one takes its own. A run is resumed at most once per resumeInterval, as
+// most queued runs are already enqueued and only waiting to start.
 func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigger, scheduledAt time.Time, active []*workflow.Run) {
 	calls := 0
 	for _, run := range active {
@@ -145,7 +171,7 @@ func (e *TriggerExecutor) resumeQueuedRuns(ctx context.Context, t *models.Trigge
 			continue
 		}
 		name := run.GetAction().GetId().GetRun().GetName()
-		if name == "" {
+		if name == "" || !e.claimResume(strings.Join([]string{t.Project, t.Domain, name}, "/")) {
 			continue
 		}
 		if calls++; calls > 1 {

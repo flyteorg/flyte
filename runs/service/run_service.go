@@ -555,6 +555,7 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 	switch {
 	case err == nil:
 		logger.Infof(ctx, "CreateRun: re-enqueued queued run %s from its stored spec", run.RunName)
+		s.abortIfAborted(ctx, spec.GetActionId())
 	case connect.CodeOf(err) == connect.CodeAlreadyExists:
 		// Already enqueued: nothing to resume.
 	case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeInvalidArgument:
@@ -562,6 +563,26 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 		s.failUnstartedAction(ctx, spec.GetActionId(), err)
 	default:
 		logger.Warnf(ctx, "CreateRun: failed to re-enqueue queued run %s: %v", run.RunName, err)
+	}
+}
+
+// abortIfAborted terminates a just resumed action whose run was aborted meanwhile. The abort may
+// have been carried out before the action was enqueued, when there was nothing to terminate yet.
+func (s *RunService) abortIfAborted(ctx context.Context, actionID *common.ActionIdentifier) {
+	run, err := s.repo.ActionRepo().GetRun(ctx, actionID.GetRun())
+	if err != nil {
+		logger.Warnf(ctx, "CreateRun: failed to check whether resumed run %s was aborted: %v", actionID.GetRun().GetName(), err)
+		return
+	}
+	if run.Phase != int32(common.ActionPhase_ACTION_PHASE_ABORTED) {
+		return
+	}
+	reason := "run was aborted while it was being resumed"
+	if _, err := s.actionsClient.Abort(ctx, connect.NewRequest(&actions.AbortRequest{ActionId: actionID, Reason: &reason})); err != nil {
+		logger.Warnf(ctx, "CreateRun: failed to terminate aborted run %s: %v", actionID.GetRun().GetName(), err)
+		if s.abortReconciler != nil {
+			s.abortReconciler.Push(ctx, actionID, reason)
+		}
 	}
 }
 

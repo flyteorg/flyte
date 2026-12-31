@@ -125,7 +125,7 @@ message ConcurrencyPolicy {
   uint32 max = 1;
 
   // What the automation does when it fires while `max` runs of the trigger are active.
-  ConcurrencyLimitBehavior behavior = 2;
+  ConcurrencyLimitBehavior behavior = 2 [(buf.validate.field).enum.defined_only = true];
 }
 
 enum ConcurrencyLimitBehavior {

@@ -293,3 +293,19 @@ func TestExecuteResumesQueuedRunsWithinRateLimit(t *testing.T) {
 	defer cancel()
 	require.NoError(t, NewTriggerExecutor(runs, 0.001, 2).Execute(ctx, trigger, time.Now()))
 }
+
+// Most queued runs are only waiting to start, so later skipped firings must not resume them again.
+func TestExecuteResumesAQueuedRunOncePerInterval(t *testing.T) {
+	runs := workflowMocks.NewRunServiceHandler(t)
+	trigger := triggerWithConcurrencyLimit(t, 1)
+	runs.EXPECT().ListRuns(mock.Anything, mock.Anything).Return(connect.NewResponse(&workflow.ListRunsResponse{
+		Runs: []*workflow.Run{activeRun("r1", common.ActionPhase_ACTION_PHASE_QUEUED)},
+	}), nil).Times(3)
+	runs.EXPECT().CreateRun(mock.Anything, mock.Anything).
+		Return(nil, connect.NewError(connect.CodeAlreadyExists, errors.New("run already exists"))).Once()
+
+	exec := NewTriggerExecutor(runs, 100, 3)
+	for i := 0; i < 3; i++ {
+		require.NoError(t, exec.Execute(t.Context(), trigger, time.Now()))
+	}
+}
