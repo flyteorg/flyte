@@ -348,6 +348,50 @@ func TestEmbeddedSecretManagerInjector_InjectAsFile(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSecretManagerInjector_InjectMultipleFilesWithEnvVars(t *testing.T) {
+	ctx = context.Background()
+
+	pod := &corev1.Pod{
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{}}},
+		ObjectMeta: metav1.ObjectMeta{
+			Labels: map[string]string{
+				OrganizationLabel: "organization",
+				ProjectLabel:      "project",
+				DomainLabel:       "domain",
+			},
+		},
+	}
+	injector := NewEmbeddedSecretManagerInjector(
+		config.EmbeddedSecretManagerConfig{},
+		[]SecretFetcher{secretFetcherMock{
+			Secrets: map[string]SecretValue{
+				EncodeSecretName("organization", "domain", "project", "First_KEY"): {StringValue: "apple"},
+				EncodeSecretName("organization", "domain", "project", "second"):    {StringValue: "banana"},
+			},
+		}}, &mocks.MockableControllerRuntimeClient{}, testReferenceNamespace, newAlwaysMissCache(t),
+		&config.Config{SecretEnvVarPrefix: config.DefaultSecretEnvVarPrefix})
+
+	for _, secret := range []*core.Secret{
+		{Key: "First_KEY", MountRequirement: core.Secret_FILE, EnvVar: "FIRST_PATH"},
+		{Key: "second", MountRequirement: core.Secret_FILE, EnvVar: "SECOND_PATH"},
+	} {
+		var err error
+		pod, _, err = injector.Inject(ctx, secret, pod)
+		assert.NoError(t, err)
+	}
+
+	// The init container names each file after its key as is, so the paths must keep the key's case.
+	assert.Contains(t, pod.Spec.InitContainers[0].Env, corev1.EnvVar{Name: "SECRETS", Value: "First_KEY=YXBwbGU=\nsecond=YmFuYW5h\n"})
+	assert.ElementsMatch(t, []corev1.EnvVar{
+		{Name: "FIRST_PATH", Value: "/etc/flyte/secrets/First_KEY"},
+		{Name: "SECOND_PATH", Value: "/etc/flyte/secrets/second"},
+		{Name: SecretPathDefaultDirEnvVar, Value: EmbeddedSecretsFileMountPath},
+		{Name: SecretPathFilePrefixEnvVar, Value: ""},
+	}, pod.Spec.Containers[0].Env)
+	assert.Len(t, pod.Spec.Containers[0].VolumeMounts, 1)
+	assert.Len(t, pod.Spec.Volumes, 1)
+}
+
 func TestEmbeddedSecretManagerInjector_InjectSecretScopedToOrganization(t *testing.T) {
 	ctx = context.Background()
 
