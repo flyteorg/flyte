@@ -36,7 +36,7 @@ const (
 	domainLabelKey          = "app.flyte.org/domain"
 
 	// secretTypeLabelKey records SECRET_TYPE_IMAGE_PULL_SECRET on the managed Secret so Get/List
-	// can report the type and Update/Delete know to maintain the companion image pull Secret.
+	// can report the type and Update knows to maintain the companion image pull Secret.
 	secretTypeLabelKey       = "app.flyte.org/secret-type"
 	imagePullSecretTypeLabel = "image-pull"
 
@@ -277,7 +277,10 @@ func (s *SecretService) CreateSecret(ctx context.Context, req *connect.Request[s
 			// The request context may already be cancelled (that can be why the write failed).
 			rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 			defer cancel()
-			if delErr := s.k8sClient.Delete(rollbackCtx, k8sSecret); delErr != nil && !k8sErrors.IsNotFound(delErr) {
+			// Only delete the version this call created: if another caller has since updated or
+			// recreated the secret, that write is theirs to keep.
+			created := client.Preconditions{UID: &k8sSecret.UID, ResourceVersion: &k8sSecret.ResourceVersion}
+			if delErr := s.k8sClient.Delete(rollbackCtx, k8sSecret, created); delErr != nil && !k8sErrors.IsNotFound(delErr) {
 				logger.Errorf(ctx, "failed to roll back secret %v: %v", encodedName, delErr)
 			}
 			return nil, connect.NewError(connect.CodeInternal, err)
@@ -324,14 +327,22 @@ func validateImagePullSpec(id *secretpb.SecretIdentifier, spec *secretpb.SecretS
 }
 
 // buildImagePullK8sSecret builds the kubernetes.io/dockerconfigjson Secret the pod webhook mirrors
-// into task namespaces and adds to pod.spec.imagePullSecrets.
-func buildImagePullK8sSecret(namespace string, id *secretpb.SecretIdentifier, value []byte) *corev1.Secret {
+// into task namespaces and adds to pod.spec.imagePullSecrets. The managed Secret owns it, so
+// Kubernetes garbage-collects it once that exact Secret (by UID) is gone. Nothing deletes it by
+// name, which could remove the image pull Secret of a secret recreated in the meantime.
+func buildImagePullK8sSecret(managed *corev1.Secret, id *secretpb.SecretIdentifier, value []byte) *corev1.Secret {
 	components := imagePullSecretComponents(id)
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      flytesecret.ToImagePullK8sName(components),
-			Namespace: namespace,
+			Namespace: managed.GetNamespace(),
 			Labels:    flytesecret.ToImagePullK8sLabels(components),
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: corev1.SchemeGroupVersion.String(),
+				Kind:       "Secret",
+				Name:       managed.GetName(),
+				UID:        managed.GetUID(),
+			}},
 		},
 		Type: corev1.SecretTypeDockerConfigJson,
 		Data: map[string][]byte{corev1.DockerConfigJsonKey: value},
@@ -350,8 +361,8 @@ func managedSecretValue(k8sSecret *corev1.Secret, encodedName string) ([]byte, b
 
 // syncImagePullSecret makes the companion image pull Secret match the managed Secret's current value.
 // It copies from the managed Secret, not from the request, and re-checks the managed Secret after
-// writing: if a concurrent rotation changed it meanwhile, the copy is redone, so the companion
-// always ends on the value that won the managed write.
+// writing: if a concurrent rotation changed or replaced it meanwhile, the copy is redone, so the
+// companion always ends on the value that won the managed write.
 func (s *SecretService) syncImagePullSecret(ctx context.Context, id *secretpb.SecretIdentifier, managedKey client.ObjectKey, encodedName string) error {
 	return retry.OnError(retry.DefaultRetry, func(err error) bool {
 		return k8sErrors.IsConflict(err) || k8sErrors.IsAlreadyExists(err)
@@ -360,18 +371,21 @@ func (s *SecretService) syncImagePullSecret(ctx context.Context, id *secretpb.Se
 		if err := s.k8sClient.Get(ctx, managedKey, managed); err != nil {
 			return err
 		}
+		if !isImagePullK8sSecret(managed) {
+			return fmt.Errorf("secret %v was replaced by one that is not an image pull secret", managedKey.Name)
+		}
 		value, ok := managedSecretValue(managed, encodedName)
 		if !ok {
 			return fmt.Errorf("secret %v has no value for key %v", managedKey.Name, encodedName)
 		}
-		if err := s.upsertImagePullSecret(ctx, buildImagePullK8sSecret(managedKey.Namespace, id, value)); err != nil {
+		if err := s.upsertImagePullSecret(ctx, buildImagePullK8sSecret(managed, id, value)); err != nil {
 			return err
 		}
 		latest := &corev1.Secret{}
 		if err := s.k8sClient.Get(ctx, managedKey, latest); err != nil {
 			return err
 		}
-		if latest.GetResourceVersion() != managed.GetResourceVersion() {
+		if latest.GetUID() != managed.GetUID() || latest.GetResourceVersion() != managed.GetResourceVersion() {
 			return k8sErrors.NewConflict(corev1.Resource("secrets"), managedKey.Name,
 				fmt.Errorf("secret changed while its image pull secret was being written"))
 		}
@@ -397,22 +411,10 @@ func (s *SecretService) upsertImagePullSecret(ctx context.Context, desired *core
 		return s.k8sClient.Create(ctx, desired)
 	}
 	existing.Labels = desired.Labels
+	existing.OwnerReferences = desired.OwnerReferences
 	existing.Data = desired.Data
 	existing.StringData = nil
 	return s.k8sClient.Update(ctx, existing)
-}
-
-func (s *SecretService) deleteImagePullSecret(ctx context.Context, id *secretpb.SecretIdentifier) error {
-	imagePullSecret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      flytesecret.ToImagePullK8sName(imagePullSecretComponents(id)),
-			Namespace: secretNamespace(),
-		},
-	}
-	if err := s.k8sClient.Delete(ctx, imagePullSecret); err != nil && !k8sErrors.IsNotFound(err) {
-		return err
-	}
-	return nil
 }
 
 func isImagePullK8sSecret(k8sSecret *corev1.Secret) bool {
@@ -552,12 +554,6 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 
 	if err := s.k8sClient.Delete(ctx, k8sSecret); err != nil {
 		if k8sErrors.IsNotFound(err) {
-			// Still drop a companion image pull Secret left behind by an earlier partial delete, and
-			// report a failure so the caller retries instead of leaving pods able to pull with it.
-			if err := s.deleteImagePullSecret(ctx, req.Msg.GetId()); err != nil {
-				logger.Errorf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
-				return nil, connect.NewError(connect.CodeInternal, err)
-			}
 			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("secret %v not found", req.Msg.GetId().GetName()))
 		}
 		logger.Errorf(ctx, "failed to delete secret %v: %v", encodedName, err)
@@ -565,11 +561,6 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 	}
 
 	logger.Debugf(ctx, "deleted k8s secret %v", k8sSecretName)
-
-	if err := s.deleteImagePullSecret(ctx, req.Msg.GetId()); err != nil {
-		logger.Errorf(ctx, "failed to delete image pull secret for %v: %v", req.Msg.GetId().GetName(), err)
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
 
 	return connect.NewResponse(&secretpb.DeleteSecretResponse{}), nil
 }
