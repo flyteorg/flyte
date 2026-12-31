@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1373,15 +1374,18 @@ func mergeOverlay(dst, overlay interface{}) error {
 	return mergo.Merge(dst, overlay, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(overlayTransformer{}))
 }
 
-// mergeOverlayContainer merges overlay onto container. A command or args set in the overlay replace the ones in
-// container instead of being appended to them.
+// mergeOverlayContainer merges overlay onto container. A command or args set in the overlay, even to an empty list,
+// replace the ones in container instead of being appended to them. So do named ports, whose names must be unique.
 func mergeOverlayContainer(container *v1.Container, overlay v1.Container) error {
-	if len(overlay.Command) > 0 {
+	if overlay.Command != nil {
 		container.Command = nil
 	}
-	if len(overlay.Args) > 0 {
+	if overlay.Args != nil {
 		container.Args = nil
 	}
+	container.Ports = slices.DeleteFunc(container.Ports, func(port v1.ContainerPort) bool {
+		return port.Name != "" && slices.ContainsFunc(overlay.Ports, func(p v1.ContainerPort) bool { return p.Name == port.Name })
+	})
 	if err := mergeOverlay(container, overlay); err != nil {
 		return err
 	}

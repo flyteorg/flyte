@@ -5355,6 +5355,51 @@ func TestMergeOverlayPodSpecOntoBase_ConflictingContainerFields(t *testing.T) {
 	}
 }
 
+func TestMergeOverlayPodSpecOntoBase_EmptyCommandAndArgs(t *testing.T) {
+	base := v1.Container{Name: "shared", Command: []string{"platform"}, Args: []string{"--platform"}}
+	for name, tc := range map[string]struct {
+		overlay       string
+		command, args []string
+	}{
+		"omitted keeps the inherited values": {`{"name": "shared"}`, base.Command, base.Args},
+		"empty command":                      {`{"name": "shared", "command": []}`, nil, base.Args},
+		"empty args":                         {`{"name": "shared", "args": []}`, base.Command, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var overlay v1.Container
+			require.NoError(t, json.Unmarshal([]byte(tc.overlay), &overlay))
+			merged, err := MergeOverlayPodSpecOntoBase(
+				&v1.PodSpec{Containers: []v1.Container{base}, InitContainers: []v1.Container{base}},
+				&v1.PodSpec{Containers: []v1.Container{overlay}, InitContainers: []v1.Container{overlay}},
+			)
+			require.NoError(t, err)
+			for _, c := range []v1.Container{merged.Containers[0], merged.InitContainers[0]} {
+				assert.Equal(t, tc.command, c.Command)
+				assert.Equal(t, tc.args, c.Args)
+			}
+		})
+	}
+}
+
+func TestMergeOverlayPodSpecOntoBase_NamedPorts(t *testing.T) {
+	base := v1.Container{Name: "shared", Ports: []v1.ContainerPort{
+		{Name: "metrics", ContainerPort: 9090}, {Name: "http", ContainerPort: 80}, {ContainerPort: 7000},
+	}}
+	overlay := v1.Container{Name: "shared", Ports: []v1.ContainerPort{
+		{Name: "metrics", ContainerPort: 9191}, {ContainerPort: 7001},
+	}}
+	merged, err := MergeOverlayPodSpecOntoBase(
+		&v1.PodSpec{Containers: []v1.Container{base}, InitContainers: []v1.Container{base}},
+		&v1.PodSpec{Containers: []v1.Container{overlay}, InitContainers: []v1.Container{overlay}},
+	)
+	require.NoError(t, err)
+	want := []v1.ContainerPort{
+		{Name: "http", ContainerPort: 80}, {ContainerPort: 7000}, {Name: "metrics", ContainerPort: 9191}, {ContainerPort: 7001},
+	}
+	assert.Equal(t, want, merged.Containers[0].Ports)
+	assert.Equal(t, want, merged.InitContainers[0].Ports)
+}
+
 func TestReconcileOverlayResources(t *testing.T) {
 	const (
 		storage   = v1.ResourceEphemeralStorage
