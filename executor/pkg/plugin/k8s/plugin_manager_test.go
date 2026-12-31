@@ -1781,18 +1781,26 @@ func TestCheckResourcePhase_OutputsOverTheDownloadLimitFailPermanently(t *testin
 	assert.Equal(t, "OutputsTooLarge", transition.Info().Err().GetCode())
 }
 
-type presentMetadata struct{ absentMetadata }
+type presentMetadata struct {
+	absentMetadata
+	size int64
+}
 
-func (presentMetadata) Exists() bool { return true }
+func (presentMetadata) Exists() bool  { return true }
+func (m presentMetadata) Size() int64 { return m.size }
 
 // An error file over the store's download limit fails the task permanently; other read errors are retried.
 func TestCheckResourcePhase_UnreadableErrorFile(t *testing.T) {
+	limit := storage.GetConfig().Limits.GetLimitMegabytes * 1024 * 1024
+	require.Positive(t, limit)
 	for name, tt := range map[string]struct {
-		readErr       error
+		size          int64
+		readErr       error // nil if the file must not be read
 		wantPermanent bool
 	}{
-		"over the limit": {stdErrors.Errorf(storage.ErrExceedsLimit, "limit exceeded. 3.6mb > 2mb."), true},
-		"transient":      {fmt.Errorf("connection reset"), false},
+		"size over the limit":     {size: limit + 1, wantPermanent: true},
+		"download over the limit": {readErr: stdErrors.Errorf(storage.ErrExceedsLimit, "limit exceeded. 3.6mb > 2mb."), wantPermanent: true},
+		"transient":               {readErr: fmt.Errorf("connection reset")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pod := failedPod()
@@ -1805,8 +1813,10 @@ func TestCheckResourcePhase_UnreadableErrorFile(t *testing.T) {
 			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
 
 			store := &storageMocks.ComposedProtobufStore{}
-			store.EXPECT().Head(mock.Anything, mock.Anything).Return(presentMetadata{}, nil)
-			store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).Return(tt.readErr)
+			store.EXPECT().Head(mock.Anything, mock.Anything).Return(presentMetadata{size: tt.size}, nil)
+			if tt.readErr != nil {
+				store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).Return(tt.readErr)
+			}
 			ow := &ioMocks.OutputWriter{}
 			ow.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
 			tCtx := &pluginsCoreMock.TaskExecutionContext{}
