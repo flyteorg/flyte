@@ -999,6 +999,36 @@ func TestBuildResourceMPIV1WithOnlyWorkerReplica(t *testing.T) {
 	}
 }
 
+func TestBuildResourceMPIV1Slots(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		slots         int32
+		expectedSlots int32
+	}{
+		{name: "explicit slots", slots: 4, expectedSlots: 4},
+		{name: "unset slots default to 1", slots: 0, expectedSlots: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			taskConfig := &kfplugins.DistributedMPITrainingTask{
+				WorkerReplicas: &kfplugins.DistributedMPITrainingReplicaSpec{
+					Common: &plugins.CommonReplicaSpec{Replicas: 2},
+				},
+				Slots: tc.slots,
+			}
+
+			taskTemplate := dummyMPITaskTemplate(mpiID2, taskConfig)
+			taskTemplate.TaskTypeVersion = 1
+
+			resource, err := mpiOperatorResourceHandler{}.BuildResource(context.TODO(), dummyMPITaskContext(taskTemplate, resourceRequirements, nil))
+			assert.NoError(t, err)
+
+			mpiJob, ok := resource.(*kubeflowv1.MPIJob)
+			assert.True(t, ok)
+			assert.Equal(t, tc.expectedSlots, *mpiJob.Spec.SlotsPerWorker)
+		})
+	}
+}
+
 func TestBuildResourceMPIV1ResourceTolerations(t *testing.T) {
 	gpuToleration := corev1.Toleration{
 		Key:      "nvidia.com/gpu",
