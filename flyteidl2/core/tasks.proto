@@ -451,6 +451,11 @@ enum WorkerKind {
   // task: a retry would start a fresh sandbox at a new address while callers still hold the
   // old one.
   WORKER_KIND_GVISOR = 4;
+
+  // Hosts many long-lived actor sessions in one replica of an app, one for each slot it offers. The
+  // replica's resources belong to the app, so a scheduler must count slots only. It must fail such
+  // an action when its lease is lost, never lease it again: the next call starts a new session.
+  WORKER_KIND_ACTOR_HOST = 5;
 }
 
 // ----------------- First class Plugins
