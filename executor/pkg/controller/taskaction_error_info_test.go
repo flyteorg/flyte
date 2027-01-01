@@ -56,6 +56,17 @@ func TestToActionErrorInfo(t *testing.T) {
 				Kind: workflow.ErrorInfo_KIND_SYSTEM, GpuFault: fault,
 			},
 		},
+		{
+			name: "compute resource category travels with the error",
+			err: &core.ExecutionError{
+				Code: "OOMKilled", Message: "container was oom killed", Kind: core.ExecutionError_USER,
+				Category: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
+			},
+			want: &workflow.ErrorInfo{
+				Code: "OOMKilled", Message: "container was oom killed", Kind: workflow.ErrorInfo_KIND_USER,
+				Category: core.ExecutionError_CATEGORY_COMPUTE_RESOURCE,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -70,6 +81,7 @@ func TestToActionErrorInfo(t *testing.T) {
 			assert.Equal(t, tt.want.GetMessage(), got.GetMessage())
 			assert.Equal(t, tt.want.GetKind(), got.GetKind())
 			assert.Equal(t, tt.want.GetGpuFault(), got.GetGpuFault())
+			assert.Equal(t, tt.want.GetCategory(), got.GetCategory())
 		})
 	}
 }
