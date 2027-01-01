@@ -168,7 +168,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 				return err
 			}
-			return fmt.Errorf("failed to create TaskAction CR %s: %w", taskAction.Name, err)
+			return createTaskActionError("TaskAction CR", taskAction.Name, err)
 		}
 
 		logger.Infof(ctx, "Created TaskAction CR: %s", taskAction.Name)
@@ -214,7 +214,7 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 				return err
 			}
-			return fmt.Errorf("failed to create condition TaskAction CR %s: %w", taskAction.Name, err)
+			return createTaskActionError("condition TaskAction CR", taskAction.Name, err)
 		}
 
 		logger.Infof(ctx, "Created condition TaskAction CR: %s", taskAction.Name)
@@ -1175,6 +1175,17 @@ func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) e
 // remembered, the namespace is forgotten; a root action in a namespace Flyte manages
 // is then created again in a fresh namespace, otherwise the error is FailedPrecondition
 // so CreateRun fails the run instead of leaving it queued.
+// createTaskActionError wraps a TaskAction create failure. The API server
+// rejecting the object (e.g. labels that are not valid Kubernetes labels) maps
+// to InvalidArgument so callers fail the action instead of leaving it queued.
+func createTaskActionError(kind, name string, err error) error {
+	wrapped := fmt.Errorf("failed to create %s %s: %w", kind, name, err)
+	if apierrors.IsInvalid(err) {
+		return connect.NewError(connect.CodeInvalidArgument, wrapped)
+	}
+	return wrapped
+}
+
 func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *executorv1.TaskAction, isRoot bool) error {
 	err := c.k8sClient.Create(ctx, taskAction)
 	if err == nil || !namespaceGone(err) {
