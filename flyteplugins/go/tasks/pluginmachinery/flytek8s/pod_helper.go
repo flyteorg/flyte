@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1339,17 +1341,103 @@ func MergeBasePodSpecOntoTemplate(templatePodSpec *v1.PodSpec, basePodSpec *v1.P
 	return mergedPodSpec, nil
 }
 
+// overlayTransformer adjusts how mergo merges an overlay onto a base where its defaults give the wrong result.
+type overlayTransformer struct{}
+
+func (overlayTransformer) Transformer(typ reflect.Type) func(dst, src reflect.Value) error {
+	replace := func(dst, src reflect.Value) error {
+		if !src.IsZero() && dst.CanSet() {
+			dst.Set(src)
+		}
+		return nil
+	}
+
+	// Only one member of these may be set, or its type decides which other fields may be. Merging the base's
+	// choice with a different one from the overlay gives a pod Kubernetes rejects.
+	switch typ {
+	case reflect.TypeOf(v1.ProbeHandler{}), reflect.TypeOf(v1.LifecycleHandler{}),
+		reflect.TypeOf(v1.SeccompProfile{}), reflect.TypeOf(v1.AppArmorProfile{}):
+		return replace
+	}
+
+	// mergo treats a pointer to a zero value as unset and keeps the base's value.
+	if typ.Kind() == reflect.Ptr {
+		switch typ.Elem().Kind() {
+		case reflect.Bool, reflect.Int32, reflect.Int64, reflect.String:
+			return replace
+		}
+	}
+	return nil
+}
+
+func mergeOverlay(dst, overlay interface{}) error {
+	return mergo.Merge(dst, overlay, mergo.WithOverride, mergo.WithAppendSlice, mergo.WithTransformers(overlayTransformer{}))
+}
+
+// mergeOverlayContainer merges overlay onto container. A command or args set in the overlay, even to an empty list,
+// replace the ones in container instead of being appended to them. So do named ports, whose names must be unique.
+func mergeOverlayContainer(container *v1.Container, overlay v1.Container) error {
+	if overlay.Command != nil {
+		container.Command = nil
+	}
+	if overlay.Args != nil {
+		container.Args = nil
+	}
+	container.Ports = slices.DeleteFunc(container.Ports, func(port v1.ContainerPort) bool {
+		return port.Name != "" && slices.ContainsFunc(overlay.Ports, func(p v1.ContainerPort) bool { return p.Name == port.Name })
+	})
+	if err := mergeOverlay(container, overlay); err != nil {
+		return err
+	}
+	reconcileOverlayResources(&container.Resources, overlay.Resources)
+	return nil
+}
+
+// reconcileOverlayResources keeps merged valid when overlay sets only the request or only the limit of a resource
+// and the inherited counterpart conflicts with it: Kubernetes rejects a request above its limit, and for resources
+// that can't be overcommitted, such as GPUs, any request that differs from its limit. The value set in the overlay
+// wins.
+func reconcileOverlayResources(merged *v1.ResourceRequirements, overlay v1.ResourceRequirements) {
+	for name, request := range merged.Requests {
+		limit, ok := merged.Limits[name]
+		if cmp := request.Cmp(limit); !ok || cmp == 0 || (cmp < 0 && allowsOvercommit(name)) {
+			continue
+		}
+		_, overlayRequest := overlay.Requests[name]
+		_, overlayLimit := overlay.Limits[name]
+		if overlayRequest && !overlayLimit {
+			merged.Limits[name] = request
+		} else if overlayLimit && !overlayRequest {
+			merged.Requests[name] = limit
+		}
+	}
+}
+
+// allowsOvercommit reports whether Kubernetes accepts a request below the limit for the resource. It doesn't for
+// hugepages and extended resources, i.e. those with a domain other than kubernetes.io.
+func allowsOvercommit(name v1.ResourceName) bool {
+	if strings.HasPrefix(string(name), v1.ResourceHugePagesPrefix) {
+		return false
+	}
+	return !strings.Contains(string(name), "/") || strings.Contains(string(name), v1.ResourceDefaultNamespacePrefix)
+}
+
 // MergeOverlayPodSpecOntoBase merges a customized pod spec onto a base pod spec. At a container level it will
-// merge containers that have matching names.
+// merge containers that have matching names. An optional field the overlay sets to its zero value, such as
+// enableServiceLinks: false, overrides the base.
 func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.PodSpec) (*v1.PodSpec, error) {
 	if basePodSpec == nil || overlayPodSpec == nil {
 		return nil, errors.New("neither the basePodSpec or the overlayPodSpec can be nil")
 	}
 
 	mergedPodSpec := basePodSpec.DeepCopy()
-	if err := mergo.Merge(mergedPodSpec, overlayPodSpec, mergo.WithOverride, mergo.WithAppendSlice); err != nil {
+	if err := mergeOverlay(mergedPodSpec, overlayPodSpec); err != nil {
 		return nil, err
 	}
+	// Kubernetes rejects two constraints with the same topology key and action.
+	mergedPodSpec.TopologySpreadConstraints = keepLast(mergedPodSpec.TopologySpreadConstraints, func(c v1.TopologySpreadConstraint) string {
+		return c.TopologyKey + " " + string(c.WhenUnsatisfiable)
+	})
 
 	// merge PodTemplate containers
 	var mergedContainers []v1.Container
@@ -1359,8 +1447,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 
 		for _, overlayContainer := range overlayPodSpec.Containers {
 			if mergedContainer.Name == overlayContainer.Name {
-				err := mergo.Merge(mergedContainer, overlayContainer, mergo.WithOverride, mergo.WithAppendSlice)
-				if err != nil {
+				if err := mergeOverlayContainer(mergedContainer, overlayContainer); err != nil {
 					return nil, err
 				}
 			}
@@ -1378,8 +1465,7 @@ func MergeOverlayPodSpecOntoBase(basePodSpec *v1.PodSpec, overlayPodSpec *v1.Pod
 
 		for _, overlayInitContainer := range overlayPodSpec.InitContainers {
 			if mergedInitContainer.Name == overlayInitContainer.Name {
-				err := mergo.Merge(mergedInitContainer, overlayInitContainer, mergo.WithOverride, mergo.WithAppendSlice)
-				if err != nil {
+				if err := mergeOverlayContainer(mergedInitContainer, overlayInitContainer); err != nil {
 					return nil, err
 				}
 			}
