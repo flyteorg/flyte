@@ -71,6 +71,25 @@ On `taskaction.k8s_event.creates`, `reason` is set only for `failed` and `droppe
 panels plot the counter itself and not `rate()`, because a series does not exist before its first
 failure and `rate()` would show that failure as zero.
 
+## Controller metrics
+
+The executor also serves controller-runtime's own metrics for Prometheus to scrape directly,
+without a collector: reconcile counts, errors and latency (`controller_runtime_*`), work queue
+depth (`workqueue_*`), Kubernetes API client calls (`rest_client_*`), and the Go runtime and
+process (`go_*`, `process_*`). None of the metrics above are on this endpoint. In the
+`flyte-binary` chart, create a Prometheus Operator `ServiceMonitor` for it with:
+
+```yaml
+serviceMonitor:
+  enabled: true
+  labels:
+    release: kube-prometheus-stack   # whatever your Prometheus selects ServiceMonitors by
+```
+
+This serves the metrics over plain HTTP inside the cluster. If the chart uses
+`configuration.externalConfigMap` or `configuration.externalSecretRef`, set
+`executor.metricsSecure: false` there yourself.
+
 ## Using it
 
 **Devbox** — bundled, nothing to do:

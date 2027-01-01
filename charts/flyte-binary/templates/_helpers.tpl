@@ -285,6 +285,13 @@ Get the Flyte HTTP service name
 {{- end -}}
 
 {{/*
+Get the Flyte metrics service name
+*/}}
+{{- define "flyte-binary.service.metrics.name" -}}
+{{- printf "%s-metrics" (include "flyte-binary.fullname" .) -}}
+{{- end -}}
+
+{{/*
 Get the Flyte service HTTP port.
 */}}
 {{- define "flyte-binary.service.http.port" -}}

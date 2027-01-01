@@ -369,6 +369,18 @@ service:
   # extraPorts Additional ports to add to Flyte service
   extraPorts: []
 
+# serviceMonitor Scrape the executor's controller metrics (reconciles, work queue, Go runtime) with the Prometheus Operator.
+# Flyte's own service metrics are exported over OpenTelemetry instead, see monitoring/README.md.
+serviceMonitor:
+  # -- Create a ServiceMonitor and a ClusterIP metrics Service. Requires the ServiceMonitor CRD. Serves the metrics over plain HTTP by setting `executor.metricsSecure: false`; with an external configuration, set that yourself.
+  enabled: false
+  # -- How often Prometheus scrapes the metrics
+  interval: 60s
+  # -- Timeout of each scrape. Must not be greater than `interval`
+  scrapeTimeout: 30s
+  # -- Labels to add to the ServiceMonitor, e.g. those your Prometheus selects ServiceMonitors by
+  labels: {}
+
 # telemetry Crash reports and usage counts Flyte sends to its maintainers, and the console's analytics tags.
 telemetry:
   # -- Set to false to opt out. Sets DO_NOT_TRACK=1 (https://donottrack.sh) on the backend and the console; the backend passes it on to the task and app pods it creates.

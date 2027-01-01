@@ -201,5 +201,9 @@ Chart for basic single Flyte executable deployment
 | serviceAccount.imagePullSecrets | list | `[]` |  |
 | serviceAccount.labels | object | `{}` |  |
 | serviceAccount.name | string | `""` |  |
+| serviceMonitor.enabled | bool | `false` | Create a ServiceMonitor and a ClusterIP metrics Service. Requires the ServiceMonitor CRD. Serves the metrics over plain HTTP by setting `executor.metricsSecure: false`; with an external configuration, set that yourself. |
+| serviceMonitor.interval | string | `"60s"` | How often Prometheus scrapes the metrics |
+| serviceMonitor.labels | object | `{}` | Labels to add to the ServiceMonitor, e.g. those your Prometheus selects ServiceMonitors by |
+| serviceMonitor.scrapeTimeout | string | `"30s"` | Timeout of each scrape. Must not be greater than `interval` |
 | telemetry.enabled | bool | `true` | Set to false to opt out. Sets DO_NOT_TRACK=1 (https://donottrack.sh) on the backend and the console; the backend passes it on to the task and app pods it creates. |
 

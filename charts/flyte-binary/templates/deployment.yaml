@@ -148,6 +148,11 @@ spec:
             - name: cache-internal
               containerPort: 9444
               protocol: TCP
+            {{- if .Values.serviceMonitor.enabled }}
+            - name: metrics
+              containerPort: 10254
+              protocol: TCP
+            {{- end }}
           {{- if .Values.deployment.startupProbe }}
           startupProbe: {{- tpl ( .Values.deployment.startupProbe | toYaml ) . | nindent 12 }}
           {{- end }}
