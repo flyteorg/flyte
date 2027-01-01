@@ -20,12 +20,14 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	k8swatch "k8s.io/apimachinery/pkg/watch"
 	duckv1 "knative.dev/pkg/apis/duck/v1"
 	servingv1 "knative.dev/serving/pkg/apis/serving/v1"
 	"sigs.k8s.io/controller-runtime/pkg/cache/informertest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	appconfig "github.com/flyteorg/flyte/v2/app/config"
 	"github.com/flyteorg/flyte/v2/app/internal/config"
@@ -548,6 +550,247 @@ func TestDelete_NotFound(t *testing.T) {
 	require.NoError(t, c.Delete(context.Background(), id))
 }
 
+// collidingApps returns two apps whose identities differ but whose KService names
+// are both svc-team-prod-x.
+func collidingApps() (*flyteapp.App, *flyteapp.App) {
+	return testApp("team", "prod-x", "svc", "owner:v1"), testApp("team-prod", "x", "svc", "intruder:v1")
+}
+
+func TestDeploy_RefusesKServiceOfAnotherApp(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.Equal(t, KServiceName(a.Metadata.Id), KServiceName(b.Metadata.Id))
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	err := c.Deploy(ctx, b, b.Spec)
+	require.ErrorIs(t, err, ErrAppNameConflict)
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, "owner:v1", ksvc.Spec.Template.Spec.Containers[0].Image)
+	assert.Equal(t, "team/prod-x/svc", ksvc.Annotations[annotationAppID])
+
+	got, err := c.GetApp(ctx, a.Metadata.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "prod-x", got.Metadata.Id.Domain)
+}
+
+func TestGetApp_KServiceOfAnotherAppIsNotFound(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	got, err := c.GetApp(ctx, b.Metadata.Id)
+	require.Error(t, err)
+	assert.True(t, k8serrors.IsNotFound(err))
+	assert.Nil(t, got)
+}
+
+func TestStopAndDelete_LeaveKServiceOfAnotherApp(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	a, b := collidingApps()
+	require.NoError(t, c.Deploy(ctx, a, a.Spec))
+
+	require.NoError(t, c.Stop(ctx, b.Metadata.Id))
+	require.NoError(t, c.Delete(ctx, b.Metadata.Id))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc))
+	_, stopped := ksvc.Labels[labelAppStopped]
+	assert.False(t, stopped, "Stop of another app must not stop this one")
+
+	require.NoError(t, c.Delete(ctx, a.Metadata.Id))
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Name: "svc-team-prod-x", Namespace: AppNamespace}, ksvc)
+	assert.True(t, k8serrors.IsNotFound(err), "the owner can still delete its KService")
+}
+
+// recreatedKService returns the KService of app with the given UID and a ready Revision
+// that Knative labeled as belonging to it. Both instances get the same Revision name.
+func recreatedKService(app *flyteapp.App, uid types.UID) (*servingv1.Service, *servingv1.Revision) {
+	id := app.Metadata.Id
+	ksvc := &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      KServiceName(id),
+			Namespace: AppNamespace,
+			UID:       uid,
+			Labels:    map[string]string{labelProject: id.Project, labelDomain: id.Domain, labelAppName: id.Name},
+		},
+	}
+	ksvc.Status.LatestReadyRevisionName = ksvc.Name + "-00001"
+	rev := testRevision(ksvc.Status.LatestReadyRevisionName, AppNamespace, 1)
+	rev.UID = uid + "-rev"
+	rev.Labels = map[string]string{labelKnativeServiceUID: string(uid)}
+	return ksvc, rev
+}
+
+func TestStop_LeavesKServiceRecreatedForAnotherApp(t *testing.T) {
+	a, b := collidingApps()
+	oldKsvc, oldRev := recreatedKService(a, "old")
+	newKsvc, newRev := recreatedKService(b, "new")
+
+	for name, tc := range map[string]struct {
+		replaceBeforePatch bool
+		wantErr            bool
+	}{
+		"replaced before the patch":           {replaceBeforePatch: true, wantErr: true},
+		"replaced before the revision delete": {replaceBeforePatch: false, wantErr: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			replace := func(cl client.WithWatch) {
+				require.NoError(t, cl.Delete(ctx, oldKsvc.DeepCopy()))
+				require.NoError(t, cl.Delete(ctx, oldRev.DeepCopy()))
+				require.NoError(t, cl.Create(ctx, newKsvc.DeepCopy()))
+				require.NoError(t, cl.Create(ctx, newRev.DeepCopy()))
+			}
+			fc := fake.NewClientBuilder().
+				WithScheme(testScheme(t)).
+				WithObjects(oldKsvc.DeepCopy(), oldRev.DeepCopy()).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+						if tc.replaceBeforePatch {
+							replace(cl)
+						}
+						// The fake client does not enforce that metadata.uid is immutable.
+						data, err := patch.Data(obj)
+						require.NoError(t, err)
+						var sent metav1.PartialObjectMetadata
+						require.NoError(t, json.Unmarshal(data, &sent))
+						current := &servingv1.Service{}
+						require.NoError(t, cl.Get(ctx, client.ObjectKeyFromObject(obj), current))
+						if sent.UID != "" && sent.UID != current.UID {
+							return k8serrors.NewInvalid(servingv1.Kind("Service"), obj.GetName(), nil)
+						}
+						if err := cl.Patch(ctx, obj, patch, opts...); err != nil {
+							return err
+						}
+						if !tc.replaceBeforePatch {
+							replace(cl)
+						}
+						return nil
+					},
+				}).
+				Build()
+			c := NewAppK8sClient(fc, nil, AppNamespace, &config.InternalAppConfig{})
+
+			err := c.Stop(ctx, a.Metadata.Id)
+			assert.Equal(t, tc.wantErr, err != nil, "err: %v", err)
+
+			got := &servingv1.Service{}
+			require.NoError(t, fc.Get(ctx, client.ObjectKeyFromObject(newKsvc), got))
+			assert.NotContains(t, got.Labels, labelAppStopped)
+			assert.NoError(t, fc.Get(ctx, client.ObjectKeyFromObject(newRev), &servingv1.Revision{}))
+		})
+	}
+}
+
+func TestStop_IgnoresOrg(t *testing.T) {
+	c := testClient(t)
+	ctx := context.Background()
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+	app.Metadata.Id.Org = "flyte-prod"
+	require.NoError(t, c.Deploy(ctx, app, app.Spec))
+
+	require.NoError(t, c.Stop(ctx, &flyteapp.Identifier{Org: "localhost", Project: "proj", Domain: "dev", Name: "myapp"}))
+
+	ksvc := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, ksvc))
+	assert.Equal(t, "true", ksvc.Labels[labelAppStopped])
+}
+
+func TestGetReplicas_KServiceOfAnotherAppHasNone(t *testing.T) {
+	s := testScheme(t)
+	ksvc := &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "svc-team-prod-x",
+			Namespace: AppNamespace,
+			Labels:    map[string]string{labelProject: "team", labelDomain: "prod-x", labelAppName: "svc"},
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "svc-abc",
+			Namespace: AppNamespace,
+			Labels:    map[string]string{labelKnativeService: "svc-team-prod-x"},
+		},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(ksvc, pod).Build()
+	c := &AppK8sClient{k8sClient: fc, namespace: AppNamespace, cfg: &config.InternalAppConfig{}}
+
+	_, b := collidingApps()
+	replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+	require.NoError(t, err)
+	assert.Empty(t, replicas)
+}
+
+func TestGetReplicas_SkipsPodsOfDeletedKServiceWithSameName(t *testing.T) {
+	_, b := collidingApps()
+	ksvc, _ := recreatedKService(b, "new")
+	pod := func(name string, labels map[string]string) *corev1.Pod {
+		labels[labelKnativeService] = ksvc.Name
+		labels[labelKnativeRevision] = ksvc.Name + "-00001"
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: AppNamespace, Labels: labels}}
+	}
+
+	for name, readyRevision := range map[string]string{"no ready revision": "", "ready revision": ksvc.Name + "-00001"} {
+		t.Run(name, func(t *testing.T) {
+			current := ksvc.DeepCopy()
+			current.Status.LatestReadyRevisionName = readyRevision
+			fc := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(
+				current,
+				pod("old-pod", map[string]string{labelKnativeServiceUID: "old"}),
+				pod("new-pod", map[string]string{labelKnativeServiceUID: "new"}),
+				pod("unlabeled-pod", map[string]string{}),
+			).Build()
+			c := NewAppK8sClient(fc, nil, AppNamespace, &config.InternalAppConfig{})
+
+			replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+			require.NoError(t, err)
+			names := make([]string, 0, len(replicas))
+			for _, r := range replicas {
+				names = append(names, r.GetMetadata().GetId().GetName())
+			}
+			assert.ElementsMatch(t, []string{"new-pod", "unlabeled-pod"}, names)
+		})
+	}
+}
+
+func TestGetReplicas_LeftoverPodsWithoutKService(t *testing.T) {
+	_, b := collidingApps()
+	leftover := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "old-pod", Namespace: AppNamespace,
+		Labels: map[string]string{labelKnativeService: KServiceName(b.Metadata.Id), labelKnativeServiceUID: "old"},
+	}}
+	fc := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(leftover).Build()
+	c := NewAppK8sClient(fc, nil, AppNamespace, &config.InternalAppConfig{})
+
+	replicas, err := c.GetReplicas(context.Background(), b.Metadata.Id)
+	require.NoError(t, err)
+	assert.Empty(t, replicas)
+}
+
+func TestDeploy_UpdatesKServiceWithoutIdentityLabels(t *testing.T) {
+	ksvc := &servingv1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        "myapp-proj-dev",
+			Namespace:   AppNamespace,
+			Annotations: map[string]string{annotationAppID: "proj/dev/myapp"},
+		},
+	}
+	c := testClient(t, ksvc)
+	app := testApp("proj", "dev", "myapp", "nginx:latest")
+
+	require.NoError(t, c.Deploy(context.Background(), app, app.Spec))
+
+	got := &servingv1.Service{}
+	require.NoError(t, c.k8sClient.Get(context.Background(), client.ObjectKey{Name: "myapp-proj-dev", Namespace: AppNamespace}, got))
+	assert.Equal(t, "myapp", got.Labels[labelAppName])
+}
+
 func TestGetApp_NotFound(t *testing.T) {
 	c := testClient(t)
 	id := &flyteapp.Identifier{Project: "proj", Domain: "dev", Name: "missing"}
@@ -841,7 +1084,8 @@ func TestGetReplicas(t *testing.T) {
 			},
 		},
 	}
-	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(pod).Build()
+	ksvc := &servingv1.Service{ObjectMeta: metav1.ObjectMeta{Name: "myapp-proj-dev", Namespace: AppNamespace}}
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(ksvc, pod).Build()
 	c := &AppK8sClient{
 		k8sClient: fc,
 		namespace: AppNamespace,

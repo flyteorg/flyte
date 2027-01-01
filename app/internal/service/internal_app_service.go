@@ -276,6 +276,9 @@ func deployErrorCode(err error) connect.Code {
 	if stdErrors.IsCausedBy(err, pluginserrors.AppleSiliconNotAvailable) {
 		return connect.CodeFailedPrecondition
 	}
+	if errors.Is(err, appk8s.ErrAppNameConflict) {
+		return connect.CodeAlreadyExists
+	}
 	if errors.Is(err, appk8s.ErrInvalidAppSpec) || k8serrors.IsInvalid(err) || k8serrors.IsBadRequest(err) {
 		return connect.CodeInvalidArgument
 	}
