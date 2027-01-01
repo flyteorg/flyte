@@ -60,12 +60,14 @@ class ListArtifactsResponse(_message.Message):
     def __init__(self, artifacts: _Optional[_Iterable[_Union[_artifact_pb2.Artifact, _Mapping]]] = ..., token: _Optional[str] = ...) -> None: ...
 
 class ListArtifactNamesRequest(_message.Message):
-    __slots__ = ["request", "project_id"]
+    __slots__ = ["request", "project_id", "org"]
     REQUEST_FIELD_NUMBER: _ClassVar[int]
     PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    ORG_FIELD_NUMBER: _ClassVar[int]
     request: _list_pb2.ListRequest
     project_id: _identifier_pb2.ProjectIdentifier
-    def __init__(self, request: _Optional[_Union[_list_pb2.ListRequest, _Mapping]] = ..., project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ...) -> None: ...
+    org: str
+    def __init__(self, request: _Optional[_Union[_list_pb2.ListRequest, _Mapping]] = ..., project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ..., org: _Optional[str] = ...) -> None: ...
 
 class ArtifactGroup(_message.Message):
     __slots__ = ["latest", "versions", "partition_schema", "latest_time_partition", "latest_partitions"]
@@ -90,12 +92,14 @@ class ListArtifactNamesResponse(_message.Message):
     def __init__(self, groups: _Optional[_Iterable[_Union[ArtifactGroup, _Mapping]]] = ..., token: _Optional[str] = ...) -> None: ...
 
 class ListArtifactMetadataKeysRequest(_message.Message):
-    __slots__ = ["project_id", "name"]
+    __slots__ = ["project_id", "name", "org"]
     PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
+    ORG_FIELD_NUMBER: _ClassVar[int]
     project_id: _identifier_pb2.ProjectIdentifier
     name: str
-    def __init__(self, project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ..., name: _Optional[str] = ...) -> None: ...
+    org: str
+    def __init__(self, project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ..., name: _Optional[str] = ..., org: _Optional[str] = ...) -> None: ...
 
 class ListArtifactMetadataKeysResponse(_message.Message):
     __slots__ = ["keys"]

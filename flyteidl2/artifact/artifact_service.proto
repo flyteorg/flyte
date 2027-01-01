@@ -27,16 +27,18 @@ service ArtifactService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  // List distinct artifact names within a project, one entry per name carrying
-  // the latest version's full record and the total version count. Ordered by
-  // the latest version's creation time, newest first.
+  // List distinct artifact names within a project, or across every project
+  // and domain of the organization, one entry per name carrying the latest
+  // version's full record and the total version count. Ordered by the latest
+  // version's creation time, newest first.
   rpc ListArtifactNames(ListArtifactNamesRequest) returns (ListArtifactNamesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
   // List the distinct user_metadata keys seen on recently created artifacts
-  // within a project, for filter suggestions. Keys only, never values; the
-  // set is sorted, capped, and may be served from a short-lived cache.
+  // within a project, or across the organization, for filter suggestions.
+  // Keys only, never values; the set is sorted, capped, and may be served
+  // from a short-lived cache.
   rpc ListArtifactMetadataKeys(ListArtifactMetadataKeysRequest) returns (ListArtifactMetadataKeysResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -149,6 +151,12 @@ message ListArtifactsResponse {
 
 // request message for listing distinct artifact names.
 message ListArtifactNamesRequest {
+  option (buf.validate.message).cel = {
+    id: "list_artifact_names.scope"
+    message: "exactly one of project_id or org must be set"
+    expression: "has(this.project_id) != (this.org != '')"
+  };
+
   // Common list request parameters (limit, token, filters, sort).
   // Supported sort keys (sort_by_fields, at most one): "created_at" (the
   // latest version's creation time), "name" and "created_by"; the default is
@@ -157,7 +165,14 @@ message ListArtifactNamesRequest {
   common.ListRequest request = 1;
 
   // Project scope for the listing. organization is stamped by the server.
-  common.ProjectIdentifier project_id = 2 [(buf.validate.field).required = true];
+  // Exactly one of project_id and org is set.
+  common.ProjectIdentifier project_id = 2;
+
+  // Organization scope: list across every project and domain in the
+  // organization, one entry per (project, domain, name). Needs permission to
+  // view the whole organization's inventory. Each group's
+  // latest.artifact_id carries the project and domain it belongs to.
+  string org = 3;
 }
 
 // One distinct artifact name: the latest version's full record plus the
@@ -192,12 +207,29 @@ message ListArtifactNamesResponse {
 
 // request message for listing distinct user_metadata keys.
 message ListArtifactMetadataKeysRequest {
+  option (buf.validate.message).cel = {
+    id: "list_artifact_metadata_keys.scope"
+    message: "exactly one of project_id or org must be set"
+    expression: "has(this.project_id) != (this.org != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "list_artifact_metadata_keys.org_without_name"
+    message: "name requires project_id"
+    expression: "this.org == '' || !has(this.name)"
+  };
+
   // Project scope for the listing. organization is stamped by the server.
-  common.ProjectIdentifier project_id = 1 [(buf.validate.field).required = true];
+  // Exactly one of project_id and org is set.
+  common.ProjectIdentifier project_id = 1;
 
   // Optional exact artifact name; when set, only keys present on that
-  // artifact's versions are returned.
+  // artifact's versions are returned. Requires project_id.
   optional string name = 2 [(buf.validate.field).string.max_len = 255];
+
+  // Organization scope: keys present on artifacts in any project and domain
+  // of the organization. Needs permission to view the whole organization's
+  // inventory.
+  string org = 3;
 }
 
 // response message for listing distinct user_metadata keys.

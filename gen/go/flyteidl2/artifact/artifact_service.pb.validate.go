@@ -976,6 +976,8 @@ func (m *ListArtifactNamesRequest) validate(all bool) error {
 		}
 	}
 
+	// no validation rules for Org
+
 	if len(errors) > 0 {
 		return ListArtifactNamesRequestMultiError(errors)
 	}
@@ -1467,6 +1469,8 @@ func (m *ListArtifactMetadataKeysRequest) validate(all bool) error {
 			}
 		}
 	}
+
+	// no validation rules for Org
 
 	if m.Name != nil {
 		// no validation rules for Name

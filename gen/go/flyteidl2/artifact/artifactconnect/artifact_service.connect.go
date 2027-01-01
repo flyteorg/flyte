@@ -84,13 +84,15 @@ type ArtifactServiceClient interface {
 	GetArtifact(context.Context, *connect.Request[artifact.GetArtifactRequest]) (*connect.Response[artifact.GetArtifactResponse], error)
 	// List artifacts within a project, optionally filtered by name.
 	ListArtifacts(context.Context, *connect.Request[artifact.ListArtifactsRequest]) (*connect.Response[artifact.ListArtifactsResponse], error)
-	// List distinct artifact names within a project, one entry per name carrying
-	// the latest version's full record and the total version count. Ordered by
-	// the latest version's creation time, newest first.
+	// List distinct artifact names within a project, or across every project
+	// and domain of the organization, one entry per name carrying the latest
+	// version's full record and the total version count. Ordered by the latest
+	// version's creation time, newest first.
 	ListArtifactNames(context.Context, *connect.Request[artifact.ListArtifactNamesRequest]) (*connect.Response[artifact.ListArtifactNamesResponse], error)
 	// List the distinct user_metadata keys seen on recently created artifacts
-	// within a project, for filter suggestions. Keys only, never values; the
-	// set is sorted, capped, and may be served from a short-lived cache.
+	// within a project, or across the organization, for filter suggestions.
+	// Keys only, never values; the set is sorted, capped, and may be served
+	// from a short-lived cache.
 	ListArtifactMetadataKeys(context.Context, *connect.Request[artifact.ListArtifactMetadataKeysRequest]) (*connect.Response[artifact.ListArtifactMetadataKeysResponse], error)
 	// Delete one artifact version. The version is required and must be
 	// explicit: the "latest" alias is rejected so a caller can never delete a
@@ -252,13 +254,15 @@ type ArtifactServiceHandler interface {
 	GetArtifact(context.Context, *connect.Request[artifact.GetArtifactRequest]) (*connect.Response[artifact.GetArtifactResponse], error)
 	// List artifacts within a project, optionally filtered by name.
 	ListArtifacts(context.Context, *connect.Request[artifact.ListArtifactsRequest]) (*connect.Response[artifact.ListArtifactsResponse], error)
-	// List distinct artifact names within a project, one entry per name carrying
-	// the latest version's full record and the total version count. Ordered by
-	// the latest version's creation time, newest first.
+	// List distinct artifact names within a project, or across every project
+	// and domain of the organization, one entry per name carrying the latest
+	// version's full record and the total version count. Ordered by the latest
+	// version's creation time, newest first.
 	ListArtifactNames(context.Context, *connect.Request[artifact.ListArtifactNamesRequest]) (*connect.Response[artifact.ListArtifactNamesResponse], error)
 	// List the distinct user_metadata keys seen on recently created artifacts
-	// within a project, for filter suggestions. Keys only, never values; the
-	// set is sorted, capped, and may be served from a short-lived cache.
+	// within a project, or across the organization, for filter suggestions.
+	// Keys only, never values; the set is sorted, capped, and may be served
+	// from a short-lived cache.
 	ListArtifactMetadataKeys(context.Context, *connect.Request[artifact.ListArtifactMetadataKeysRequest]) (*connect.Response[artifact.ListArtifactMetadataKeysResponse], error)
 	// Delete one artifact version. The version is required and must be
 	// explicit: the "latest" alias is rejected so a caller can never delete a

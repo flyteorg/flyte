@@ -90,9 +90,10 @@ class ArtifactServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def ListArtifactNames(self, request, context):
-        """List distinct artifact names within a project, one entry per name carrying
-        the latest version's full record and the total version count. Ordered by
-        the latest version's creation time, newest first.
+        """List distinct artifact names within a project, or across every project
+        and domain of the organization, one entry per name carrying the latest
+        version's full record and the total version count. Ordered by the latest
+        version's creation time, newest first.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -100,8 +101,9 @@ class ArtifactServiceServicer(object):
 
     def ListArtifactMetadataKeys(self, request, context):
         """List the distinct user_metadata keys seen on recently created artifacts
-        within a project, for filter suggestions. Keys only, never values; the
-        set is sorted, capped, and may be served from a short-lived cache.
+        within a project, or across the organization, for filter suggestions.
+        Keys only, never values; the set is sorted, capped, and may be served
+        from a short-lived cache.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
