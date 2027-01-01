@@ -1810,6 +1810,62 @@ func TestCheckResourcePhase_OutputsOverTheDownloadLimitFailPermanently(t *testin
 	assert.Equal(t, "OutputsTooLarge", transition.Info().Err().GetCode())
 }
 
+type presentMetadata struct {
+	absentMetadata
+	size int64
+}
+
+func (presentMetadata) Exists() bool  { return true }
+func (m presentMetadata) Size() int64 { return m.size }
+
+// An error file over the store's download limit fails the task permanently; other read errors are retried.
+func TestCheckResourcePhase_UnreadableErrorFile(t *testing.T) {
+	limit := storage.GetConfig().Limits.GetLimitMegabytes * 1024 * 1024
+	require.Positive(t, limit)
+	for name, tt := range map[string]struct {
+		size          int64
+		readErr       error // nil if the file must not be read
+		wantPermanent bool
+	}{
+		"size over the limit":     {size: limit + 1, wantPermanent: true},
+		"download over the limit": {readErr: stdErrors.Errorf(storage.ErrExceedsLimit, "limit exceeded. 3.6mb > 2mb."), wantPermanent: true},
+		"transient":               {readErr: fmt.Errorf("connection reset")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pod := failedPod()
+			pod.Status.Phase = v1.PodSucceeded
+			fakeClient := fake.NewClientBuilder().WithScheme(k8sscheme.Scheme).WithObjects(pod).Build()
+			kubeClient := &pluginsCoreMock.KubeClient{}
+			kubeClient.EXPECT().GetClient().Return(fakeClient)
+			plugin := &k8sMocks.Plugin{}
+			plugin.EXPECT().GetTaskPhase(mock.Anything, mock.Anything, mock.Anything).Return(pluginsCore.PhaseInfoSuccess(nil), nil)
+			pm := NewPluginManager("test-plugin", plugin, kubeClient, nil)
+
+			store := &storageMocks.ComposedProtobufStore{}
+			store.EXPECT().Head(mock.Anything, mock.Anything).Return(presentMetadata{size: tt.size}, nil)
+			if tt.readErr != nil {
+				store.EXPECT().ReadProtobuf(mock.Anything, mock.Anything, mock.Anything).Return(tt.readErr)
+			}
+			ow := &ioMocks.OutputWriter{}
+			ow.EXPECT().GetErrorPath().Return("s3://bucket/error.pb")
+			tCtx := &pluginsCoreMock.TaskExecutionContext{}
+			tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock(pod.Name))
+			tCtx.EXPECT().DataStore().Return(storage.NewCompositeDataStore(storage.NewURLPathConstructor(), store))
+			tCtx.EXPECT().OutputWriter().Return(ow)
+			queryObj := &v1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: pod.Namespace, Name: pod.Name}}
+
+			transition, err := pm.checkResourcePhase(context.Background(), tCtx, queryObj, &k8s.PluginState{})
+			if !tt.wantPermanent {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, pluginsCore.PhasePermanentFailure, transition.Info().Phase())
+			assert.Equal(t, "ErrorFileTooLarge", transition.Info().Err().GetCode())
+		})
+	}
+}
+
 // A succeeded task without outputs.pb succeeds only if it declares no outputs.
 func TestCheckResourcePhase_MissingOutputs(t *testing.T) {
 	tests := []struct {

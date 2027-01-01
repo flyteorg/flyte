@@ -381,14 +381,21 @@ func (pm *PluginManager) checkResourcePhase(ctx context.Context, tCtx pluginsCor
 		} else {
 			opReader = pCtx.ow.GetReader()
 		}
+		// An error file over the size limit stays over it, so retrying can't help.
+		errorFileFailure := func(err error) (pluginsCore.Transition, error) {
+			if storage.IsExceedsLimit(err) {
+				return pluginsCore.DoTransition(pluginsCore.PhaseInfoSystemFailure("ErrorFileTooLarge", err.Error(), p.Info())), nil
+			}
+			return pluginsCore.UnknownTransition, err
+		}
 		y, err := opReader.IsError(ctx)
 		if err != nil {
-			return pluginsCore.UnknownTransition, err
+			return errorFileFailure(err)
 		}
 		if y {
 			taskErr, err := opReader.ReadError(ctx)
 			if err != nil {
-				return pluginsCore.UnknownTransition, err
+				return errorFileFailure(err)
 			}
 
 			if taskErr.ExecutionError == nil {
