@@ -13,7 +13,7 @@ ARG NODE_VERSION=20.18.3
 ARG RUST_VERSION=1.85.0
 ARG UV_VERSION=0.8.4
 ARG BUF_VERSION=1.58.0
-ARG MOCKERY_VERSION=3.7.0
+ARG MOCKERY_VERSION=3.9.2
 
 # Stage 1: Download Go (parallel)
 FROM golang:${GO_VERSION}-alpine AS go-source
@@ -124,7 +124,7 @@ RUN echo "=== Tool Versions ===" && \
     echo "Rust: $(rustc --version)" && \
     echo "Cargo: $(cargo --version)" && \
     echo "Buf: $(buf --version)" && \
-    echo "Mockery: $(mockery --version)"
+    echo "Mockery: $(mockery version)"
 
 # Set default command
 CMD ["/bin/bash"]
