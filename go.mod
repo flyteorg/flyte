@@ -34,7 +34,7 @@ require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/ghodss/yaml v1.0.0
 	github.com/go-test/deep v1.2.0
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/golang/protobuf v1.5.4
 	github.com/googleapis/gax-go/v2 v2.27.1
 	github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus v1.1.1
