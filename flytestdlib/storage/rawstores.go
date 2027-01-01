@@ -92,6 +92,15 @@ func NewDataStore(cfg *Config, scope promutils.Scope) (s *DataStore, err error) 
 	return NewDataStoreWithContext(context.Background(), cfg, scope)
 }
 
+// NewDataStoreWithoutInitialContainerLookup creates a store for clients that use
+// explicit object URIs and may not have access to the configured default bucket.
+// The configured bucket remains available by URI and is loaded on first use.
+func NewDataStoreWithoutInitialContainerLookup(cfg *Config, scope promutils.Scope) (*DataStore, error) {
+	copy := *cfg
+	copy.skipInitialContainerLookup = true
+	return NewDataStore(&copy, scope)
+}
+
 // NewDataStoreWithContext creates a new Data Store with the supplied config and context.
 func NewDataStoreWithContext(ctx context.Context, cfg *Config, scope promutils.Scope) (s *DataStore, err error) {
 	ds := &DataStore{metrics: newDataStoreMetrics(scope)}

@@ -324,8 +324,16 @@ func (s *StowStore) getContainer(ctx context.Context, locID locationID, containe
 	}
 
 	if !s.enableDynamicContainerLoading && locID == locationIDMain {
-		s.metrics.BadContainer.Inc(ctx)
-		return nil, errs.Wrapf(stow.ErrNotFound, "Conf container:%v != Passed Container:%v. Dynamic loading is disabled", s.baseContainer.Name(), container)
+		// The initial container may not have been loaded at construction time.
+		// Allow it to be resolved on first use, but still reject other containers.
+		_, configuredContainer, _, err := s.baseContainerFQN.Split()
+		if err != nil {
+			return nil, err
+		}
+		if container != configuredContainer {
+			s.metrics.BadContainer.Inc(ctx)
+			return nil, errs.Wrapf(stow.ErrNotFound, "Conf container:%v != Passed Container:%v. Dynamic loading is disabled", s.baseContainerFQN, container)
+		}
 	}
 
 	containerID := locID.String() + container
@@ -669,6 +677,10 @@ func (s *StowStore) getLocation(id locationID) stow.Location {
 }
 
 func NewStowRawStore(baseContainerFQN DataReference, loc, signedURLLoc stow.Location, enableDynamicContainerLoading bool, metrics *dataStoreMetrics) (*StowStore, error) {
+	return newStowRawStoreWithLookup(baseContainerFQN, loc, signedURLLoc, enableDynamicContainerLoading, metrics, true)
+}
+
+func newStowRawStoreWithLookup(baseContainerFQN DataReference, loc, signedURLLoc stow.Location, enableDynamicContainerLoading bool, metrics *dataStoreMetrics, lookupInitialContainer bool) (*StowStore, error) {
 	self := &StowStore{
 		loc:                           loc,
 		signedURLLoc:                  signedURLLoc,
@@ -687,7 +699,7 @@ func NewStowRawStore(baseContainerFQN DataReference, loc, signedURLLoc stow.Loca
 	// A secondary (non-primary) scheme has no configured InitContainer, so there is no base container
 	// to eagerly create. Such stores must load every container dynamically; the caller is expected to
 	// pass enableDynamicContainerLoading=true alongside an empty container.
-	if c == "" {
+	if c == "" || !lookupInitialContainer {
 		return self, nil
 	}
 
@@ -770,7 +782,7 @@ func newStowRawStore(_ context.Context, cfg *Config, metrics *dataStoreMetrics) 
 		}
 	}
 
-	return NewStowRawStore(fn(cfg.InitContainer), loc, signedURLLoc, cfg.MultiContainerEnabled, metrics)
+	return newStowRawStoreWithLookup(fn(cfg.InitContainer), loc, signedURLLoc, cfg.MultiContainerEnabled, metrics, !cfg.skipInitialContainerLookup)
 }
 
 // stowFactory lazily builds a stow-backed RawStore for a secondary scheme (any scheme that is not
