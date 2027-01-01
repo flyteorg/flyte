@@ -17,10 +17,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	k8sErrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sRuntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/uuid"
 	k8sFake "k8s.io/client-go/kubernetes/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/flyteorg/flyte/v2/executor/pkg/webhook"
 	flytesecret "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
@@ -230,6 +234,111 @@ func TestK8sSecretWrittenByServiceIsReadableByWebhookFetcher(t *testing.T) {
 			}
 			assert.Equal(t, expectedID, foundID, "secret created at %s scope was not found at the expected lookup scope", tc.scope)
 		})
+	}
+}
+
+// getWebhookImagePullSecret reads the Secret the pod webhook looks up in its reference namespace
+// (findAndAddImagePullSecret) for an org-scoped secret requested by a task pod.
+func getWebhookImagePullSecret(ctx context.Context, k client.Client, name string) (*corev1.Secret, error) {
+	ref := &corev1.Secret{}
+	err := k.Get(ctx, client.ObjectKey{
+		Name:      flytesecret.ToImagePullK8sName(flytesecret.SecretNameComponents{Org: defaultOrganization, Name: name}),
+		Namespace: secretNamespace(),
+	}, ref)
+	return ref, err
+}
+
+func TestSecretService_ImagePullSecretLifecycle(t *testing.T) {
+	ctx := context.Background()
+	k := newInterceptedTestClient(t, interceptor.Funcs{})
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	dockerConfig := []byte(`{"auths":{"ghcr.io":{"auth":"dXNlcjpwYXNz"}}}`)
+
+	_, err := s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id: id,
+		SecretSpec: &secretpb.SecretSpec{
+			Type:  secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET,
+			Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: dockerConfig},
+		},
+	}))
+	require.NoError(t, err)
+
+	ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err, "the webhook has no image pull secret to attach to task pods")
+	assert.Equal(t, corev1.SecretTypeDockerConfigJson, ref.Type)
+	assert.Equal(t, dockerConfig, ref.Data[corev1.DockerConfigJsonKey])
+	for key, value := range flytesecret.ImagePullLabels {
+		assert.Equal(t, value, ref.Labels[key])
+	}
+	requireOwnedByManagedSecret(t, k, id)
+
+	got, err := s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	require.NoError(t, err)
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET, got.Msg.GetSecret().GetSecretMetadata().GetType())
+
+	list, err := s.ListSecrets(ctx, connect.NewRequest(&secretpb.ListSecretsRequest{}))
+	require.NoError(t, err)
+	require.Len(t, list.Msg.GetSecrets(), 1, "the image pull reference secret must not be listed as a separate secret")
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET, list.Msg.GetSecrets()[0].GetSecretMetadata().GetType())
+
+	// flyte-sdk's Secret.update always sends SECRET_TYPE_GENERIC; the stored type decides.
+	rotated := []byte(`{"auths":{"ghcr.io":{"auth":"dXNlcjpuZXc="}}}`)
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: rotated}},
+	}))
+	require.NoError(t, err)
+	ref, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, rotated, ref.Data[corev1.DockerConfigJsonKey])
+
+	// The fake client runs no garbage collector, so the old image pull secret is still there when
+	// the secret is recreated. It must move to the new owner, or it would be collected with the old one.
+	_, err = s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+	require.NoError(t, err)
+	_, err = s.CreateSecret(ctx, imagePullCreateRequest(id, dockerConfig))
+	require.NoError(t, err)
+	requireOwnedByManagedSecret(t, k, id)
+	ref, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, dockerConfig, ref.Data[corev1.DockerConfigJsonKey])
+}
+
+func TestSecretService_GenericSecretHasNoImagePullSecret(t *testing.T) {
+	ctx := context.Background()
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "token"}
+
+	_, err := s.CreateSecret(ctx, connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_StringValue{StringValue: "{}"}},
+	}))
+	require.NoError(t, err)
+
+	_, err = getWebhookImagePullSecret(ctx, k, id.GetName())
+	assert.True(t, k8sErrors.IsNotFound(err), "a generic secret must not be attached as an image pull secret, got %v", err)
+
+	got, err := s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	require.NoError(t, err)
+	assert.Equal(t, secretpb.SecretType_SECRET_TYPE_GENERIC, got.Msg.GetSecret().GetSecretMetadata().GetType())
+}
+
+func TestSecretService_ImagePullSecretRejectsInvalidDockerConfig(t *testing.T) {
+	ctx := context.Background()
+	k := newTestClient(t)
+	s := NewSecretService(k, "")
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+
+	// Kubernetes only accepts a JSON object, not just any JSON.
+	for _, value := range []string{"not json", "[]", `"text"`, "null"} {
+		_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(value)))
+		require.Error(t, err, value)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), value)
+
+		_, err = s.GetSecret(ctx, connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+		assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "a rejected image pull secret must not be stored")
 	}
 }
 
@@ -479,4 +588,340 @@ func TestSecretService_InvalidatesWithAlreadyCancelledContext(t *testing.T) {
 	default:
 		t.Fatal("invalidation was not sent: a cancelled caller context suppressed it")
 	}
+}
+
+// newInterceptedTestClient returns a fake client that, unlike the plain one, gives every created
+// object a UID and honors UID preconditions on delete, like the API server does.
+func newInterceptedTestClient(t *testing.T, funcs interceptor.Funcs) client.Client {
+	t.Helper()
+	scheme := k8sRuntime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	create := funcs.Create
+	funcs.Create = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		obj.SetUID(uuid.NewUUID())
+		if create != nil {
+			return create(ctx, c, obj, opts...)
+		}
+		return c.Create(ctx, obj, opts...)
+	}
+	del := funcs.Delete
+	funcs.Delete = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+		if want := (&client.DeleteOptions{}).ApplyOptions(opts).Preconditions; want != nil && want.UID != nil {
+			current := &corev1.Secret{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(obj), current); err != nil {
+				return err
+			}
+			if current.UID != *want.UID {
+				return k8sErrors.NewConflict(corev1.Resource("secrets"), obj.GetName(), fmt.Errorf("UID precondition failed"))
+			}
+		}
+		if del != nil {
+			return del(ctx, c, obj, opts...)
+		}
+		return c.Delete(ctx, obj, opts...)
+	}
+	return fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(funcs).Build()
+}
+
+func imagePullCompanionKey(id *secretpb.SecretIdentifier) client.ObjectKey {
+	return client.ObjectKey{
+		Name:      flytesecret.ToImagePullK8sName(imagePullSecretComponents(id)),
+		Namespace: secretNamespace(),
+	}
+}
+
+func getManagedSecret(t *testing.T, k client.Client, id *secretpb.SecretIdentifier) (*corev1.Secret, error) {
+	t.Helper()
+	_, k8sSecretName, err := getK8sSecretName(context.Background(), id)
+	require.NoError(t, err)
+	managed := &corev1.Secret{}
+	return managed, k.Get(context.Background(), client.ObjectKey{Name: k8sSecretName, Namespace: secretNamespace()}, managed)
+}
+
+func requireOwnedByManagedSecret(t *testing.T, k client.Client, id *secretpb.SecretIdentifier) {
+	t.Helper()
+	managed, err := getManagedSecret(t, k, id)
+	require.NoError(t, err)
+	companion := &corev1.Secret{}
+	require.NoError(t, k.Get(context.Background(), imagePullCompanionKey(id), companion))
+	require.Len(t, companion.OwnerReferences, 1)
+	owner := companion.OwnerReferences[0]
+	assert.Equal(t, []string{"v1", "Secret", managed.Name}, []string{owner.APIVersion, owner.Kind, owner.Name})
+	assert.NotEmpty(t, owner.UID)
+	assert.Equal(t, managed.UID, owner.UID)
+}
+
+func imagePullCreateRequest(id *secretpb.SecretIdentifier, value []byte) *connect.Request[secretpb.CreateSecretRequest] {
+	return connect.NewRequest(&secretpb.CreateSecretRequest{
+		Id: id,
+		SecretSpec: &secretpb.SecretSpec{
+			Type:  secretpb.SecretType_SECRET_TYPE_IMAGE_PULL_SECRET,
+			Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: value},
+		},
+	})
+}
+
+// Two rotations racing: the second one lands entirely between the first one reading the value it
+// copies and writing the image pull Secret. The image pull Secret must still end on the value the
+// managed Secret holds, otherwise pods pull with credentials the user already replaced.
+func TestSecretService_ConcurrentImagePullRotationsConverge(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	first := []byte(`{"auths":{"ghcr.io":{"auth":"Zmlyc3Q="}}}`)
+	second := []byte(`{"auths":{"ghcr.io":{"auth":"c2Vjb25k"}}}`)
+
+	var s *SecretService
+	var armed, fired bool
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if armed && !fired && key == companion {
+				fired = true
+				_, err := s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+					Id:         id,
+					SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: second}},
+				}))
+				require.NoError(t, err)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+	s = NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+
+	armed = true
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: first}},
+	}))
+	require.NoError(t, err)
+	require.True(t, fired)
+
+	encodedName, k8sSecretName, err := getK8sSecretName(ctx, id)
+	require.NoError(t, err)
+	managed := &corev1.Secret{}
+	require.NoError(t, k.Get(ctx, client.ObjectKey{Name: k8sSecretName, Namespace: secretNamespace()}, managed))
+	ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, managed.Data[encodedName], ref.Data[corev1.DockerConfigJsonKey],
+		"the image pull secret must hold the managed secret's final value")
+}
+
+// The image pull Secret write can fail because the caller hung up; the rollback must still run,
+// otherwise the managed Secret is left half-created and every retry hits AlreadyExists.
+func TestSecretService_CreateRollbackSurvivesCancelledContext(t *testing.T) {
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if client.ObjectKeyFromObject(obj) == companion {
+				cancel()
+				return ctx.Err()
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return c.Delete(ctx, obj, opts...)
+		},
+	})
+	s := NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+
+	_, err = s.GetSecret(context.Background(), connect.NewRequest(&secretpb.GetSecretRequest{Id: id}))
+	assert.Equal(t, connect.CodeNotFound, connect.CodeOf(err), "the half-created secret must be rolled back")
+}
+
+// A failed image pull Secret write after the managed Secret was updated still has to invalidate:
+// the new value is committed, so the webhook must stop serving the old one from cache.
+func TestSecretService_UpdateImagePullFailureInvalidatesCache(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+
+	var got []webhook.InvalidateRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var req webhook.InvalidateRequest
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		got = append(got, req)
+	}))
+	defer srv.Close()
+
+	var failCompanion bool
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			if failCompanion && client.ObjectKeyFromObject(obj) == companion {
+				return fmt.Errorf("api server unavailable")
+			}
+			return c.Update(ctx, obj, opts...)
+		},
+	})
+	s := NewSecretService(k, srv.URL)
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+	got = nil
+
+	failCompanion = true
+	_, err = s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+		Id:         id,
+		SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: []byte(`{"auths":{"a":{}}}`)}},
+	}))
+	require.Error(t, err)
+	assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+	assert.Equal(t, []webhook.InvalidateRequest{{Org: defaultOrganization, Name: "registry"}}, got)
+}
+
+// A create whose image pull Secret write fails must only roll back what it created: another caller
+// may have rotated or recreated the secret by then, and that write already reported success.
+func TestSecretService_CreateRollbackKeepsNewerSecret(t *testing.T) {
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	newer := []byte(`{"auths":{"ghcr.io":{"auth":"bmV3ZXI="}}}`)
+
+	for name, write := range map[string]func(ctx context.Context, s *SecretService) error{
+		"updated": func(ctx context.Context, s *SecretService) error {
+			_, err := s.UpdateSecret(ctx, connect.NewRequest(&secretpb.UpdateSecretRequest{
+				Id:         id,
+				SecretSpec: &secretpb.SecretSpec{Value: &secretpb.SecretSpec_BinaryValue{BinaryValue: newer}},
+			}))
+			return err
+		},
+		"recreated": func(ctx context.Context, s *SecretService) error {
+			if _, err := s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id})); err != nil {
+				return err
+			}
+			_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, newer))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			var s *SecretService
+			fired := false
+			k := newInterceptedTestClient(t, interceptor.Funcs{
+				Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+					if !fired && client.ObjectKeyFromObject(obj) == companion {
+						fired = true
+						require.NoError(t, write(ctx, s))
+						return fmt.Errorf("api server unavailable")
+					}
+					return c.Create(ctx, obj, opts...)
+				},
+			})
+			s = NewSecretService(k, "")
+
+			_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+			require.Error(t, err)
+
+			_, err = getManagedSecret(t, k, id)
+			require.NoError(t, err, "the newer secret must survive the rollback")
+			requireOwnedByManagedSecret(t, k, id)
+			ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+			require.NoError(t, err)
+			assert.Equal(t, newer, ref.Data[corev1.DockerConfigJsonKey])
+		})
+	}
+}
+
+// A delete and recreate can land while an older create is still writing the image pull Secret. The
+// older write must not leave its own stale copy, owned by the deleted secret, in place.
+func TestSecretService_ImagePullSecretFollowsRecreatedSecret(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	newer := []byte(`{"auths":{"ghcr.io":{"auth":"bmV3ZXI="}}}`)
+
+	var s *SecretService
+	fired := false
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if !fired && key == companion {
+				fired = true
+				_, err := s.DeleteSecret(ctx, connect.NewRequest(&secretpb.DeleteSecretRequest{Id: id}))
+				require.NoError(t, err)
+				_, err = s.CreateSecret(ctx, imagePullCreateRequest(id, newer))
+				require.NoError(t, err)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+	s = NewSecretService(k, "")
+
+	_, err := s.CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+	require.True(t, fired)
+
+	requireOwnedByManagedSecret(t, k, id)
+	ref, err := getWebhookImagePullSecret(ctx, k, id.GetName())
+	require.NoError(t, err)
+	assert.Equal(t, newer, ref.Data[corev1.DockerConfigJsonKey])
+}
+
+// A webhook may have cached the value of a secret whose create is then rolled back.
+func TestSecretService_CreateRollbackInvalidatesCache(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	var got atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { got.Add(1) }))
+	defer srv.Close()
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if client.ObjectKeyFromObject(obj) == companion {
+				return fmt.Errorf("api server unavailable")
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+
+	_, err := NewSecretService(k, srv.URL).CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.Error(t, err)
+	assert.Equal(t, int32(1), got.Load())
+}
+
+// Replacing a leftover Secret of the wrong type must not delete one that another call has just put
+// in its place.
+func TestSecretService_WrongTypeReplacementKeepsConcurrentSecret(t *testing.T) {
+	ctx := context.Background()
+	id := &secretpb.SecretIdentifier{Name: "registry"}
+	companion := imagePullCompanionKey(id)
+	var replacedUID string
+	k := newInterceptedTestClient(t, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if err := c.Get(ctx, key, obj, opts...); err != nil || key != companion || replacedUID != "" {
+				return err
+			}
+			// Right after the wrong-type Secret is read, another call replaces it.
+			replacement := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace, UID: uuid.NewUUID()},
+				Type:       corev1.SecretTypeDockerConfigJson,
+				Data:       map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{}`)},
+			}
+			replacedUID = string(replacement.UID)
+			require.NoError(t, c.Delete(ctx, obj.DeepCopyObject().(client.Object)))
+			return c.Create(ctx, replacement)
+		},
+	})
+	require.NoError(t, k.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: companion.Name, Namespace: companion.Namespace},
+		Type:       corev1.SecretTypeOpaque,
+	}))
+
+	_, err := NewSecretService(k, "").CreateSecret(ctx, imagePullCreateRequest(id, []byte(`{"auths":{}}`)))
+	require.NoError(t, err)
+	ref := &corev1.Secret{}
+	require.NoError(t, k.Get(ctx, companion, ref))
+	assert.Equal(t, replacedUID, string(ref.UID), "the concurrent Secret must be updated, not deleted")
+	assert.JSONEq(t, `{"auths":{}}`, string(ref.Data[corev1.DockerConfigJsonKey]))
 }
