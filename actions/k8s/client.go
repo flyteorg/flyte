@@ -73,6 +73,12 @@ type ActionsClient struct {
 	namespace                 string
 	namespaceTemplate         string
 	requireExistingNamespaces bool
+	// mirroredSecrets are Secrets in namespace that task pods mount from their own
+	// namespace, such as co-pilot's storage configuration. ensureMirroredSecrets copies
+	// them into every mapped namespace an action is placed in.
+	mirroredSecrets []string
+	// mirroredNamespaces caches mapped namespaces whose Secrets were copied by this process.
+	mirroredNamespaces sync.Map
 	// knownNamespaces caches namespaces seen to exist, saving an API call per enqueue.
 	knownNamespaces sync.Map
 	bufferSize      int
@@ -126,6 +132,18 @@ func NewActionsClient(k8sClient client.WithWatch, sharedCache ctrlcache.Cache, n
 		recordedFilter:            recordedFilter,
 		subscribers:               make(map[string]map[chan *ActionUpdate]*subscription),
 	}, nil
+}
+
+// MirrorSecrets sets the Secrets in the default namespace that are copied into each
+// mapped namespace, since a pod can mount a Secret only from its own namespace. Empty
+// names are ignored. Call it before the client is used.
+func (c *ActionsClient) MirrorSecrets(names ...string) {
+	c.mirroredSecrets = nil
+	for _, name := range names {
+		if name != "" {
+			c.mirroredSecrets = append(c.mirroredSecrets, name)
+		}
+	}
 }
 
 // Enqueue creates a TaskAction CR in etcd (via the K8s API).
@@ -1148,6 +1166,7 @@ func (c *ActionsClient) placeRootAction(ctx context.Context, taskAction *executo
 // take minutes to go away.
 func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) error {
 	if _, ok := c.knownNamespaces.Load(namespace); ok {
+		c.ensureMirroredSecrets(ctx, namespace)
 		return nil
 	}
 	ns := &corev1.Namespace{}
@@ -1168,6 +1187,79 @@ func (c *ActionsClient) ensureNamespace(ctx context.Context, namespace string) e
 		}
 	}
 	c.knownNamespaces.Store(namespace, struct{}{})
+	c.ensureMirroredSecrets(ctx, namespace)
+	return nil
+}
+
+// ensureMirroredSecrets copies mirroredSecrets into a mapped namespace once per process.
+// Only tasks that mount these Secrets need them, so a failed copy is logged rather than
+// failing the action, and the namespace is not remembered so the next action placed there,
+// root or child, retries.
+func (c *ActionsClient) ensureMirroredSecrets(ctx context.Context, namespace string) {
+	if namespace == c.namespace || len(c.mirroredSecrets) == 0 {
+		return
+	}
+	if _, ok := c.mirroredNamespaces.Load(namespace); ok {
+		return
+	}
+	if err := c.mirrorSecrets(ctx, namespace); err != nil {
+		logger.Warnf(ctx, "Failed to copy Secrets into namespace %s: %v", namespace, err)
+		return
+	}
+	c.mirroredNamespaces.Store(namespace, struct{}{})
+}
+
+// mirroredSecretAnnotation marks a Secret copied into a mapped namespace with the namespace
+// it was copied from. Only Secrets carrying it are updated, so a Secret an operator created
+// in that namespace under the same name is left alone.
+const mirroredSecretAnnotation = "flyte.org/mirrored-from"
+
+// mirrorSecrets copies mirroredSecrets from the default namespace into namespace,
+// updating copies whose data has since changed.
+func (c *ActionsClient) mirrorSecrets(ctx context.Context, namespace string) error {
+	var errs []error
+	for _, name := range c.mirroredSecrets {
+		if err := c.mirrorSecret(ctx, namespace, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *ActionsClient) mirrorSecret(ctx context.Context, namespace, name string) error {
+	src := &corev1.Secret{}
+	if err := c.k8sClient.Get(ctx, client.ObjectKey{Namespace: c.namespace, Name: name}, src); err != nil {
+		return fmt.Errorf("failed to read Secret %s/%s: %w", c.namespace, name, err)
+	}
+	dst := &corev1.Secret{}
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, dst)
+	switch {
+	case apierrors.IsNotFound(err):
+		err = c.k8sClient.Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:        name,
+				Namespace:   namespace,
+				Annotations: map[string]string{mirroredSecretAnnotation: c.namespace},
+			},
+			Type: src.Type,
+			Data: src.Data,
+		})
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("failed to create Secret %s/%s: %w", namespace, name, err)
+		}
+		return nil
+	case err != nil:
+		return fmt.Errorf("failed to read Secret %s/%s: %w", namespace, name, err)
+	case dst.Annotations[mirroredSecretAnnotation] != c.namespace:
+		logger.Infof(ctx, "Secret %s/%s was not copied by Flyte; leaving it unchanged", namespace, name)
+		return nil
+	case equality.Semantic.DeepEqual(dst.Data, src.Data):
+		return nil
+	}
+	dst.Data = src.Data
+	if err := c.k8sClient.Update(ctx, dst); err != nil {
+		return fmt.Errorf("failed to update Secret %s/%s: %w", namespace, name, err)
+	}
 	return nil
 }
 
@@ -1194,6 +1286,7 @@ func (c *ActionsClient) createTaskAction(ctx context.Context, taskAction *execut
 		namespaceMissing = nsErr != nil
 	}
 	c.knownNamespaces.Delete(taskAction.Namespace)
+	c.mirroredNamespaces.Delete(taskAction.Namespace)
 	if isRoot && !c.requireExistingNamespaces && namespaceMissing {
 		if err := c.ensureNamespace(ctx, taskAction.Namespace); err != nil {
 			return err
@@ -1392,6 +1485,9 @@ func (c *ActionsClient) applyRunContext(
 	}
 	// child actions inherit run context from parent
 	inheritRunContextFromParentTaskAction(taskAction, parentTaskAction)
+	// Children run in their parent's namespace, so a copy that failed when the root was
+	// placed, or one from before a restart, is retried or refreshed here.
+	c.ensureMirroredSecrets(ctx, taskAction.Namespace)
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/flyteorg/flyte/v2/actions/config"
 	actionsk8s "github.com/flyteorg/flyte/v2/actions/k8s"
 	"github.com/flyteorg/flyte/v2/actions/service"
+	k8sconfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s/config"
 	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
@@ -83,6 +84,9 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	if err != nil {
 		return fmt.Errorf("actions: failed to create actions client: %w", err)
 	}
+	// Co-pilot mounts its storage Secret from the task pod's namespace, which the chart
+	// creates only in the default namespace.
+	actionsClient.MirrorSecrets(k8sconfig.GetK8sPluginConfig().CoPilot.StorageConfigSecretName)
 	logger.Infof(ctx, "Actions K8s client initialized")
 
 	if err := actionsClient.RegisterWatchMetrics(otelutils.GetMeterProvider(otelServiceName)); err != nil {

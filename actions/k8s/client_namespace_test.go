@@ -462,3 +462,132 @@ func TestSharedNamespace_SameRunNameInAnotherProjectIsNotFound(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, children, 1)
 }
+
+const copilotSecret = "flyte-binary-copilot-storage-config-secret"
+
+func copilotSecretObj(namespace, data string) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: copilotSecret, Namespace: namespace},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{"copilot-storage-config.yaml": []byte(data)},
+	}
+}
+
+func getCopilotSecret(t *testing.T, c *ActionsClient, namespace string) *corev1.Secret {
+	t.Helper()
+	s := &corev1.Secret{}
+	require.NoError(t, c.k8sClient.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: copilotSecret}, s))
+	return s
+}
+
+// Co-pilot mounts its storage Secret from the task pod's namespace, so a run mapped to
+// another namespace gets a copy of it there.
+func TestEnqueue_MirrorsSecretsIntoMappedNamespace(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true, copilotSecretObj("flyte", "v1"))
+	c.MirrorSecrets(copilotSecret, "")
+	runID := mappedRunID("flytesnacks")
+
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	mirrored := getCopilotSecret(t, c, "flytesnacks-development")
+	assert.Equal(t, []byte("v1"), mirrored.Data["copilot-storage-config.yaml"])
+	assert.Equal(t, corev1.SecretTypeOpaque, mirrored.Type)
+	assert.Equal(t, "flyte", mirrored.Annotations[mirroredSecretAnnotation])
+
+	// A later process (both caches are empty again) refreshes a copy whose source changed.
+	src := getCopilotSecret(t, c, "flyte")
+	src.Data["copilot-storage-config.yaml"] = []byte("v2")
+	require.NoError(t, c.k8sClient.Update(ctx, src))
+	c.knownNamespaces.Clear()
+	c.mirroredNamespaces.Clear()
+	runID2 := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: "run2"}
+	require.NoError(t, c.Enqueue(ctx, newTask(runID2, runID2.Name, nil), nil))
+	assert.Equal(t, []byte("v2"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// A Secret of the same name that Flyte did not copy is the operator's, and is kept.
+func TestEnqueue_KeepsSecretFlyteDidNotMirror(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, false, namespaceObj("flytesnacks-development"),
+		copilotSecretObj("flyte", "flyte"), copilotSecretObj("flytesnacks-development", "operator"))
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	kept := getCopilotSecret(t, c, "flytesnacks-development")
+	assert.Equal(t, []byte("operator"), kept.Data["copilot-storage-config.yaml"])
+	assert.NotContains(t, kept.Annotations, mirroredSecretAnnotation)
+}
+
+// Failing to copy a Secret does not fail the action, and the copy is retried for the
+// next action placed in that namespace.
+func TestEnqueue_MirrorFailureIsRetried(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true)
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+	err := c.k8sClient.Get(ctx, client.ObjectKey{Namespace: "flytesnacks-development", Name: copilotSecret}, &corev1.Secret{})
+	assert.True(t, apierrors.IsNotFound(err), "nothing to copy yet: %v", err)
+
+	require.NoError(t, c.k8sClient.Create(ctx, copilotSecretObj("flyte", "v1")))
+	runID2 := &common.RunIdentifier{Project: "flytesnacks", Domain: "development", Name: "run2"}
+	require.NoError(t, c.Enqueue(ctx, newTask(runID2, runID2.Name, nil), nil))
+	assert.Equal(t, []byte("v1"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// Children run in their parent's namespace, so a child enqueued after the root's copy
+// failed retries it, before a raw container child would mount the missing Secret.
+func TestEnqueue_ChildRetriesFailedMirror(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true)
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	require.NoError(t, c.k8sClient.Create(ctx, copilotSecretObj("flyte", "v1")))
+	parent := runID.Name
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, "a1", &parent), nil))
+	assert.Equal(t, []byte("v1"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// After a restart, a child of a run started before it refreshes a copy whose source changed.
+func TestEnqueue_ChildRefreshesMirrorAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	c := newMappedClient(t, true, copilotSecretObj("flyte", "v1"))
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+
+	src := getCopilotSecret(t, c, "flyte")
+	src.Data["copilot-storage-config.yaml"] = []byte("v2")
+	require.NoError(t, c.k8sClient.Update(ctx, src))
+	c.knownNamespaces.Clear()
+	c.mirroredNamespaces.Clear()
+	parent := runID.Name
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, "a1", &parent), nil))
+	assert.Equal(t, []byte("v2"), getCopilotSecret(t, c, "flytesnacks-development").Data["copilot-storage-config.yaml"])
+}
+
+// Runs in the default namespace already have the Secret, so nothing is copied.
+func TestEnqueue_DoesNotMirrorIntoDefaultNamespace(t *testing.T) {
+	ctx := context.Background()
+	creates := 0
+	c := newMappedClientWithFuncs(t, true, interceptor.Funcs{
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*corev1.Secret); ok {
+				creates++
+			}
+			return cl.Create(ctx, obj, opts...)
+		},
+	}, copilotSecretObj("flyte", "v1"))
+	c.namespaceTemplate = ""
+	c.MirrorSecrets(copilotSecret)
+	runID := mappedRunID("flytesnacks")
+
+	require.NoError(t, c.Enqueue(ctx, newTask(runID, runID.Name, nil), nil))
+	assert.Zero(t, creates)
+}
