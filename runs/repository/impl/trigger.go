@@ -196,13 +196,42 @@ func (r *triggerRepo) ListTriggers(ctx context.Context, input interfaces.ListRes
 }
 
 func (r *triggerRepo) ListTriggerRevisions(ctx context.Context, project, domain, taskName, name string, input interfaces.ListResourceInput) ([]*models.TriggerRevision, error) {
+	var queryBuilder strings.Builder
+	args := []interface{}{project, domain, taskName, name}
+	argIdx := len(args) + 1
+
+	queryBuilder.WriteString(`SELECT * FROM trigger_revisions
+		 WHERE project = $1 AND domain = $2 AND task_name = $3 AND name = $4`)
+
+	if input.Filter != nil {
+		expr, err := input.Filter.QueryExpression("")
+		if err != nil {
+			return nil, fmt.Errorf("failed to build filter: %w", err)
+		}
+		rewritten, rewrittenArgs := rewritePlaceholders(expr.Query, expr.Args, argIdx)
+		queryBuilder.WriteString(" AND ")
+		queryBuilder.WriteString(rewritten)
+		args = append(args, rewrittenArgs...)
+		argIdx += len(rewrittenArgs)
+	}
+
+	if len(input.SortParameters) > 0 {
+		queryBuilder.WriteString(" ORDER BY ")
+		for i, sp := range input.SortParameters {
+			if i > 0 {
+				queryBuilder.WriteString(", ")
+			}
+			queryBuilder.WriteString(sp.GetOrderExpr())
+		}
+	} else {
+		queryBuilder.WriteString(" ORDER BY revision DESC")
+	}
+
+	queryBuilder.WriteString(fmt.Sprintf(" LIMIT $%d OFFSET $%d", argIdx, argIdx+1)) //nolint: staticcheck
+	args = append(args, input.Limit, input.Offset)
+
 	var revisions []*models.TriggerRevision
-	err := sqlx.SelectContext(ctx, r.db, &revisions,
-		`SELECT * FROM trigger_revisions
-		 WHERE project = $1 AND domain = $2 AND task_name = $3 AND name = $4
-		 ORDER BY revision DESC
-		 LIMIT $5 OFFSET $6`,
-		project, domain, taskName, name, input.Limit, input.Offset)
+	err := sqlx.SelectContext(ctx, r.db, &revisions, queryBuilder.String(), args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list trigger revisions: %w", err)
 	}
