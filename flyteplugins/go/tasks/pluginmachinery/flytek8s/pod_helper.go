@@ -1182,6 +1182,10 @@ func MergeBasePodSpecOntoTemplate(templatePodSpec *v1.PodSpec, basePodSpec *v1.P
 		return nil, errors.New("neither the templatePodSpec or the basePodSpec can be nil")
 	}
 
+	// Every task that uses the template shares it, so work on a copy. mergo writes into the container it merges
+	// onto and takes over pointers, such as SecurityContext, that are unset there.
+	templatePodSpec = templatePodSpec.DeepCopy()
+
 	// extract primaryContainerTemplate. The base should always contain the primary container.
 	var defaultContainerTemplate, primaryContainerTemplate *v1.Container
 

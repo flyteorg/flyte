@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	pluginsCoreMock "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
@@ -5328,4 +5330,154 @@ func TestMergePodSpecs_KeepOneVolumePerNameAndMountPerPath(t *testing.T) {
 		vols := []v1.Volume{tokenVolume("a"), shared}
 		assert.Equal(t, vols, keepLast(vols, func(v v1.Volume) string { return v.Name }))
 	})
+}
+
+// templateTask returns the pod of a task whose values, all derived from its name, reach every part
+// of a template that a merge could write to.
+func templateTask(name string, runAsUser int64) (*v1.PodSpec, *metav1.ObjectMeta) {
+	limits := v1.ResourceList{v1.ResourceName("example.com/" + name): resource.MustParse("1")}
+	container := func(containerName string) v1.Container {
+		return v1.Container{
+			Name:            containerName,
+			Image:           name,
+			Args:            []string{name},
+			Env:             []v1.EnvVar{{Name: "SECRET_" + name, Value: name}},
+			VolumeMounts:    []v1.VolumeMount{{Name: name, MountPath: "/" + name}},
+			Resources:       v1.ResourceRequirements{Limits: limits.DeepCopy()},
+			SecurityContext: &v1.SecurityContext{RunAsUser: ptr.To(runAsUser)},
+		}
+	}
+	podSpec := &v1.PodSpec{
+		Containers:      []v1.Container{container("main"), container("sidecar")},
+		InitContainers:  []v1.Container{container("setup"), container("other-setup")},
+		Volumes:         []v1.Volume{{Name: name}},
+		NodeSelector:    map[string]string{name: name},
+		Tolerations:     []v1.Toleration{{Key: name, Operator: v1.TolerationOpExists}},
+		SecurityContext: &v1.PodSecurityContext{RunAsUser: ptr.To(runAsUser)},
+	}
+	return podSpec, &metav1.ObjectMeta{
+		Labels:      map[string]string{name: name},
+		Annotations: map[string]string{name: name},
+	}
+}
+
+// sharedPodTemplate returns a template with the given containers. The default ones have no security
+// context, so a merge has to take it from the primary or same-name container.
+func sharedPodTemplate(containers, initContainers []string) *v1.PodTemplate {
+	const runAsUser, value = int64(1), "template"
+	build := func(names []string) []v1.Container {
+		out := make([]v1.Container, 0, len(names))
+		for _, name := range names {
+			container := v1.Container{
+				Name:         name,
+				Image:        value,
+				Env:          []v1.EnvVar{{Name: "FROM_TEMPLATE", Value: name}},
+				VolumeMounts: []v1.VolumeMount{{Name: value, MountPath: "/template"}},
+				Resources:    v1.ResourceRequirements{Limits: v1.ResourceList{v1.ResourceCPU: resource.MustParse("1")}},
+			}
+			if name != defaultContainerTemplateName && name != defaultInitContainerTemplateName {
+				container.SecurityContext = &v1.SecurityContext{RunAsUser: ptr.To(runAsUser)}
+			}
+			out = append(out, container)
+		}
+		return out
+	}
+	return &v1.PodTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "shared-template", Namespace: "test-namespace"},
+		Template: v1.PodTemplateSpec{
+			ObjectMeta: metav1.ObjectMeta{
+				Labels:      map[string]string{value: value},
+				Annotations: map[string]string{value: value},
+			},
+			Spec: v1.PodSpec{
+				Containers:      build(containers),
+				InitContainers:  build(initContainers),
+				Volumes:         []v1.Volume{{Name: value}},
+				NodeSelector:    map[string]string{value: value},
+				Tolerations:     []v1.Toleration{{Key: value, Operator: v1.TolerationOpExists}},
+				SecurityContext: &v1.PodSecurityContext{RunAsUser: ptr.To(runAsUser)},
+			},
+		},
+	}
+}
+
+// Every task that names a PodTemplate, or uses an accelerator device class that has one, shares the
+// same object. Building a pod must leave it unchanged, or the next pod gets the previous task's values.
+func TestMergeDoesNotChangeSharedPodTemplate(t *testing.T) {
+	type buildPod func(podSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta) (*v1.PodSpec, error)
+
+	sources := map[string]func(t *testing.T, podTemplate *v1.PodTemplate) buildPod{
+		"PodTemplateStore": func(t *testing.T, podTemplate *v1.PodTemplate) buildPod {
+			DefaultPodTemplateStore.Store(podTemplate)
+			t.Cleanup(func() { DefaultPodTemplateStore.Delete(podTemplate) })
+			taskTemplate := dummyTaskTemplate()
+			taskTemplate.Metadata = &core.TaskMetadata{PodTemplateName: podTemplate.Name}
+			tCtx := dummyExecContext(taskTemplate, &v1.ResourceRequirements{}, nil, "", nil)
+			return func(podSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta) (*v1.PodSpec, error) {
+				merged, _, err := MergeWithBasePodTemplate(context.TODO(), tCtx, podSpec, objectMeta, "main", "setup")
+				return merged, err
+			}
+		},
+		"accelerator device class": func(t *testing.T, podTemplate *v1.PodTemplate) buildPod {
+			previous := *config.GetK8sPluginConfig()
+			t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&previous)) })
+			assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+				AcceleratorDeviceClasses: map[string]config.AcceleratorDeviceClassConfig{
+					core.GPUAccelerator_NVIDIA_GPU.String(): {PodTemplate: podTemplate},
+				},
+			}))
+			extendedResources := &core.ExtendedResources{
+				GpuAccelerator: &core.GPUAccelerator{DeviceClass: core.GPUAccelerator_NVIDIA_GPU},
+			}
+			return func(podSpec *v1.PodSpec, _ *metav1.ObjectMeta) (*v1.PodSpec, error) {
+				return applyAcceleratorDeviceClassPodTemplate(context.TODO(), podSpec, extendedResources, "main", "setup")
+			}
+		},
+	}
+
+	for _, tt := range []struct {
+		name           string
+		containers     []string
+		initContainers []string
+	}{
+		{"same name as the task's", []string{"main", "sidecar"}, []string{"setup", "other-setup"}},
+		{"default", []string{"default"}, []string{"default-init"}},
+		{"primary", []string{"primary"}, []string{"primary-init"}},
+		{"default and primary", []string{"default", "primary"}, []string{"default-init", "primary-init"}},
+		{"default and same name", []string{"default", "main"}, []string{"default-init", "setup"}},
+	} {
+		for source, setup := range sources {
+			t.Run(source+"/"+tt.name, func(t *testing.T) {
+				podTemplate := sharedPodTemplate(tt.containers, tt.initContainers)
+				original := podTemplate.DeepCopy()
+				build := setup(t, podTemplate)
+
+				_, err := build(templateTask("task-a", 1000))
+				assert.NoError(t, err)
+				assert.Equal(t, original, podTemplate)
+
+				got, err := build(templateTask("task-b", 2000))
+				assert.NoError(t, err)
+				assert.Equal(t, original, podTemplate)
+
+				taskB, _ := templateTask("task-b", 2000)
+				want, err := MergeBasePodSpecOntoTemplate(&original.Template.Spec, taskB, "main", "setup")
+				assert.NoError(t, err)
+				assert.Equal(t, want, got)
+			})
+
+			// Meant for go test -race.
+			t.Run(source+"/"+tt.name+"/concurrent", func(t *testing.T) {
+				build := setup(t, sharedPodTemplate(tt.containers, tt.initContainers))
+				var wg sync.WaitGroup
+				for i := range 8 {
+					wg.Go(func() {
+						_, err := build(templateTask(fmt.Sprintf("task-%d", i), int64(i)))
+						assert.NoError(t, err)
+					})
+				}
+				wg.Wait()
+			})
+		}
+	}
 }
