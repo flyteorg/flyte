@@ -37,6 +37,11 @@ func (r *tasksRepo) CreateTask(ctx context.Context, newTask *models.Task, trigge
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Take the task's lock before any row lock so this can't interleave with other trigger writers.
+	if err := lockTaskTriggers(ctx, tx, newTask.Project, newTask.Domain, newTask.Name); err != nil {
+		return err
+	}
+
 	now := time.Now()
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO tasks (
