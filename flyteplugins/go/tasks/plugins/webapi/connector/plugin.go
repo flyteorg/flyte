@@ -412,6 +412,13 @@ func (p *Plugin) getFinalConnector(taskCategory *connectorPb.TaskCategory, cfg *
 	}
 	logger.Debugf(context.Background(), "No connector found for task type [%s] and version [%d] in project [%s] domain [%s].", taskTypeName, taskTypeVersion, project, domain)
 
+	// Fall back to a connector registered for the project across all domains.
+	registryKey = RegistryKey{project: project, domain: "", taskTypeName: taskTypeName, taskTypeVersion: taskTypeVersion}
+	if connector, exists := p.registry[registryKey]; exists {
+		return connector, nil
+	}
+	logger.Debugf(context.Background(), "No connector found for task type [%s] and version [%d] in project [%s].", taskTypeName, taskTypeVersion, project)
+
 	// Fall back to a connector registered for the domain across all projects.
 	registryKey = RegistryKey{project: "", domain: domain, taskTypeName: taskTypeName, taskTypeVersion: taskTypeVersion}
 	if connector, exists := p.registry[registryKey]; exists {
