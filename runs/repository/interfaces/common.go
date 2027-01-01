@@ -27,6 +27,10 @@ type ListResourceInput struct {
 	KeysetAfterName      string
 
 	Filter Filter
+	// LatestVersionFilter is applied after a versioned list has picked the latest version of
+	// each resource, so it matches on that version's values instead of selecting an older
+	// version that matches. Only TaskRepo.ListTasks reads it.
+	LatestVersionFilter Filter
 	// The filter set by scopeBy in the query
 	ScopeByFilter  Filter
 	SortParameters []SortParameter

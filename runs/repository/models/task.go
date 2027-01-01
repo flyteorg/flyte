@@ -68,6 +68,9 @@ type Task struct {
 	TriggerTypes          pgtype.Bits    `db:"trigger_types"`
 	EnvDescription        sql.NullString `db:"env_description" json:"env_description,omitempty"`
 	ShortDescription      sql.NullString `db:"short_description" json:"short_description,omitempty"`
+	// Copied from TaskTemplate.metadata.is_entrypoint so ListTasks can filter on it. NULL only
+	// until a row written without the column is backfilled.
+	IsEntrypoint sql.NullBool `db:"is_entrypoint"`
 
 	// Spec
 	TaskSpec []byte `db:"task_spec"`
