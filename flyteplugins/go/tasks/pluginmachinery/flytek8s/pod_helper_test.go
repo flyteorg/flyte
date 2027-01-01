@@ -3526,11 +3526,8 @@ func TestDemystifyPending_ReasonCode(t *testing.T) {
 		{"task image pull failed, then sidecar creating", twoWaiting("ErrImagePull", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
 		{"sidecar creating, then task config error", twoWaiting("ContainerCreating", "CreateContainerConfigError", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
 		{"two containers creating", twoWaiting("ContainerCreating", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
-		// The first waiting container decides the phase. Behind a sidecar that is being created the
-		// task keeps initializing, and the failing container stays the cause past its grace period.
+		// Within its grace period a failing container is the reason for the wait, wherever it is listed.
 		{"sidecar creating, then task image pull backing off", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Minute), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
-		{"sidecar creating, then task image pull past its grace period", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Hour), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
-		{"task image pull past its grace period, then sidecar creating", twoWaiting("ImagePullBackOff", "ContainerCreating", time.Hour), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
 		// Once the wait is over the phase is a failure, which carries an error code instead.
 		{"image pull past its grace period", containerWaiting("ImagePullBackOff", time.Hour, false), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
 		{"config error past its grace period", containerWaiting("CreateContainerConfigError", time.Hour, false), pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified},
@@ -3544,6 +3541,116 @@ func TestDemystifyPending_ReasonCode(t *testing.T) {
 			assert.Equal(t, tt.wantCode, phaseInfo.ReasonCode())
 		})
 	}
+}
+
+// The result for a pending pod does not depend on the order its containers are listed in: every
+// waiting container is classified and the worst result is the pod's.
+func TestDemystifyPending_WorstWaitingContainer(t *testing.T) {
+	// The plugin config is shared by the tests in this package, and later ones read these periods.
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		CreateContainerErrorGracePeriod:       config1.Duration{Duration: 3 * time.Minute},
+		CreateContainerConfigErrorGracePeriod: config1.Duration{Duration: 3 * time.Minute},
+		ImagePullBackoffGracePeriod:           config1.Duration{Duration: 3 * time.Minute},
+	}))
+
+	const (
+		withinGrace = time.Minute
+		pastGrace   = time.Hour
+	)
+	waiting := func(reason string) v1.ContainerStatus {
+		return v1.ContainerStatus{
+			Name:  reason,
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: "detail of " + reason}},
+		}
+	}
+	// since is how long ago the pod stopped being ready, which the grace periods count from.
+	pod := func(since time.Duration, init, regular []v1.ContainerStatus) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:               v1.PodReady,
+				Status:             v1.ConditionFalse,
+				Reason:             "ContainersNotReady",
+				LastTransitionTime: metav1.NewTime(time.Now().Add(-since)),
+			}},
+			InitContainerStatuses: init,
+			ContainerStatuses:     regular,
+		}
+	}
+
+	// Each case names two waiting reasons and the result the worse of them gives. It runs in
+	// both orders, as regular containers and as init containers.
+	tests := []struct {
+		name      string
+		a, b      string
+		since     time.Duration
+		wantPhase pluginsCore.Phase
+		wantCode  pluginsCore.ReasonCode
+		// wantErr is the waiting reason the failure must name; empty when the pod still waits.
+		wantErr string
+	}{
+		{"creating and an invalid image name", "ContainerCreating", "InvalidImageName", withinGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"creating and an image pull past its grace period", "ContainerCreating", "ImagePullBackOff", pastGrace, pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified, "ImagePullBackOff"},
+		{"creating and a create error past its grace period", "ContainerCreating", "CreateContainerError", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "CreateContainerError"},
+		{"creating and a config error past its grace period", "ContainerCreating", "CreateContainerConfigError", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "CreateContainerConfigError"},
+		{"creating and an unknown waiting reason", "ContainerCreating", "SomethingNew", withinGrace, pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified, "SomethingNew"},
+		{"a failure that is not retried wins over one that is", "ImagePullBackOff", "InvalidImageName", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"a failure wins over a failing container still within its grace period", "ImagePullBackOff", "InvalidImageName", withinGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"creating and an image pull within its grace period", "ContainerCreating", "ImagePullBackOff", withinGrace, pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError, ""},
+		{"creating and a config error within its grace period", "ContainerCreating", "CreateContainerConfigError", withinGrace, pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError, ""},
+	}
+
+	for _, tt := range tests {
+		orders := map[string][]v1.ContainerStatus{
+			"worse listed last":  {waiting(tt.a), waiting(tt.b)},
+			"worse listed first": {waiting(tt.b), waiting(tt.a)},
+		}
+		for order, statuses := range orders {
+			pods := map[string]v1.PodStatus{
+				"regular containers": pod(tt.since, nil, statuses),
+				"init containers":    pod(tt.since, statuses, []v1.ContainerStatus{waiting("PodInitializing")}),
+			}
+			for kind, status := range pods {
+				t.Run(tt.name+"/"+order+"/"+kind, func(t *testing.T) {
+					phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+					assert.NoError(t, err)
+					assert.Equal(t, tt.wantPhase, phaseInfo.Phase())
+					assert.Equal(t, tt.wantCode, phaseInfo.ReasonCode())
+					if tt.wantErr != "" {
+						assert.True(t, phaseInfo.CleanupOnFailure())
+						assert.Contains(t, phaseInfo.Err().Code, tt.wantErr)
+						assert.Contains(t, phaseInfo.Err().Message, "detail of "+tt.wantErr)
+					}
+				})
+			}
+		}
+	}
+
+	t.Run("a regular container that cannot start is found behind a running init container", func(t *testing.T) {
+		status := pod(withinGrace, []v1.ContainerStatus{waiting("ContainerCreating")}, []v1.ContainerStatus{waiting("PodInitializing"), waiting("InvalidImageName")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhasePermanentFailure, phaseInfo.Phase())
+		assert.Contains(t, phaseInfo.Err().Code, "InvalidImageName")
+	})
+
+	t.Run("among equals the init container is reported, not the containers waiting behind it", func(t *testing.T) {
+		status := pod(withinGrace, []v1.ContainerStatus{waiting("ContainerCreating")}, []v1.ContainerStatus{waiting("PodInitializing")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhaseInitializing, phaseInfo.Phase())
+		assert.Equal(t, pluginsCore.ReasonCodeContainerCreating, phaseInfo.ReasonCode())
+	})
+
+	t.Run("a ready container is not classified", func(t *testing.T) {
+		ready := waiting("InvalidImageName")
+		ready.Ready = true
+		status := pod(withinGrace, nil, []v1.ContainerStatus{ready, waiting("ContainerCreating")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhaseInitializing, phaseInfo.Phase())
+		assert.Equal(t, pluginsCore.ReasonCodeContainerCreating, phaseInfo.ReasonCode())
+	})
 }
 
 func TestDemystifyPending_testcases(t *testing.T) {

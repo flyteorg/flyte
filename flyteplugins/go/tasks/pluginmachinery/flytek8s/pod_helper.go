@@ -1566,43 +1566,12 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 				//          message: Back-off pulling image "blah"
 				//          reason: ImagePullBackOff
 
-				// Init containers run before regular containers; a stuck init container is
-				// the causal signal when main containers are merely reporting PodInitializing.
-				// Inspect init container statuses first so failures like ImagePullBackOff on
-				// an init container surface with the correct reason/classification rather
-				// than being masked by the downstream PodInitializing wait on the main container.
-				for _, containerStatus := range status.InitContainerStatuses {
-					if containerStatus.State.Waiting != nil {
-						return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
-					}
-				}
-				// Several containers can wait at once, for different reasons. The first
-				// waiting container decides the phase, and so when the task fails. When
-				// that leaves the task initializing because the container is merely
-				// being created, a later one that is failing to start is the cause to
-				// report: it stays the cause for as long as it fails, also past its
-				// grace period, which only the first waiting container is held to.
-				var first *pluginsCore.PhaseInfo
-				var firstAt time.Time
-				for _, containerStatus := range status.ContainerStatuses {
-					waiting := containerStatus.State.Waiting
-					if containerStatus.Ready || waiting == nil {
-						continue
-					}
-					if first == nil {
-						info, at := classifyWaitingContainer(waiting, c, t)
-						if info.Phase() != pluginsCore.PhaseInitializing || isErrorReasonCode(info.ReasonCode()) {
-							return info, at
-						}
-						first, firstAt = &info, at
-						continue
-					}
-					if isErrorReasonCode(waitingContainerReasonCodes[waiting.Reason]) {
-						return initializingForWaitingContainer(waiting, c, t), t
-					}
-				}
-				if first != nil {
-					return *first, firstAt
+				// Several containers can wait at once, for different reasons, and the pod
+				// cannot run until all of them have started. So every waiting container is
+				// classified and the worst result is the pod's, wherever that container is
+				// listed.
+				if worst, at, ok := classifyWaitingContainers(status, c, t); ok {
+					return worst, at
 				}
 			}
 		}
@@ -1654,6 +1623,44 @@ func initializingForWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.Pod
 		fmt.Sprintf("[%s|%s]: %s|%s", c.Reason, waiting.Reason, c.Message, waiting.Message),
 		&pluginsCore.TaskInfo{OccurredAt: &t},
 	).WithReasonCode(waitingContainerReasonCodes[waiting.Reason])
+}
+
+// classifyWaitingContainers classifies every waiting container of a pending pod and returns the
+// worst result by waitSeverity. ok is false when no container is waiting.
+//
+// Init containers are looked at before regular ones, and among equally bad results the first
+// wins. So while an init container is being created it is the one reported, not the regular
+// containers that wait behind it with PodInitializing.
+func classifyWaitingContainers(status v1.PodStatus, c v1.PodCondition, t time.Time) (worst pluginsCore.PhaseInfo, at time.Time, ok bool) {
+	for _, statuses := range [][]v1.ContainerStatus{status.InitContainerStatuses, status.ContainerStatuses} {
+		for _, containerStatus := range statuses {
+			waiting := containerStatus.State.Waiting
+			if containerStatus.Ready || waiting == nil {
+				continue
+			}
+			info, infoAt := classifyWaitingContainer(waiting, c, t)
+			if !ok || waitSeverity(info) > waitSeverity(worst) {
+				worst, at, ok = info, infoAt, true
+			}
+		}
+	}
+	return worst, at, ok
+}
+
+// waitSeverity orders the results of classifyWaitingContainer: a failure that is not retried is
+// worse than one that is, any failure is worse than a wait, and a wait in which the container
+// failed to start is worse than one in which it is still being created.
+func waitSeverity(info pluginsCore.PhaseInfo) int {
+	switch {
+	case info.Phase() == pluginsCore.PhasePermanentFailure:
+		return 3
+	case info.Phase() == pluginsCore.PhaseRetryableFailure:
+		return 2
+	case isErrorReasonCode(info.ReasonCode()):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // classifyWaitingContainer maps a container's Waiting state (from either ContainerStatuses or
