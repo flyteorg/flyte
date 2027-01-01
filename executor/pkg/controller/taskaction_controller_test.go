@@ -2817,6 +2817,65 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(persisted.Status.NextAttemptAt).To(BeNil())
 		})
 
+		It("renews a serializable cache reservation while a retry waits out a backoff longer than the lease", func() {
+			base := time.Date(2026, time.August, 25, 0, 0, 0, 0, time.UTC)
+			fakeClock := testingclock.NewFakeClock(base)
+			failed := pluginsCore.DoTransition(pluginsCore.PhaseInfoRetryableFailure("UserError", "task raised", nil))
+			fake := &fakePlugin{id: "timeout-plugin", transitions: []pluginsCore.Transition{failed}}
+			r := newReconciler(fake, fakeClock, &fakeEventsClient{}, nil)
+			extends, released := 0, false
+			r.Catalog = &stubCatalogClient{
+				getFunc: func(context.Context, catalog.Key) (catalog.Entry, error) {
+					return catalog.Entry{}, grpcstatus.Error(codes.NotFound, "miss")
+				},
+				getOrExtendReservationFunc: func(
+					_ context.Context, _ catalog.Key, owner string, _ time.Duration,
+				) (*cacheservice.Reservation, error) {
+					extends++
+					return &cacheservice.Reservation{OwnerId: owner}, nil
+				},
+				releaseReservationFunc: func(context.Context, catalog.Key, string) error {
+					released = true
+					return nil
+				},
+			}
+			template := &core.TaskTemplate{}
+			Expect(proto.Unmarshal(withRetryBackoff(
+				buildTaskTemplateBytesWithTimeoutAndRetries("timeout-test", "busybox", 0, 1),
+				&core.Backoff{Base: durationpb.New(time.Minute)},
+			), template)).To(Succeed())
+			template.Id = &core.Identifier{
+				ResourceType: core.ResourceType_TASK,
+				Name:         "retry-backoff-reservation",
+				Project:      "timeout-project",
+				Domain:       "timeout-domain",
+				Version:      "v1",
+			}
+			template.Metadata.Discoverable, template.Metadata.CacheSerializable = true, true
+			data, err := proto.Marshal(template)
+			Expect(err).NotTo(HaveOccurred())
+			nn := createTaskAction("retry-backoff-reservation", data)
+			request := reconcile.Request{NamespacedName: nn}
+
+			// The attempt fails and its retry waits a minute, but it keeps the reservation and
+			// comes back within the lease instead of sleeping through the whole backoff.
+			result, err := r.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(getTaskAction(nn).Status.Attempts).To(Equal(uint32(2)))
+			Expect(result.RequeueAfter).To(Equal(TaskActionDefaultRequeueDuration))
+			Expect(released).To(BeFalse())
+
+			// Each reconcile during the backoff renews the reservation without launching the retry.
+			renewed := extends
+			fakeClock.Step(TaskActionDefaultRequeueDuration)
+			result, err = r.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(TaskActionDefaultRequeueDuration))
+			Expect(extends).To(Equal(renewed + 1))
+			Expect(fake.handleCalls).To(Equal(1))
+			Expect(released).To(BeFalse())
+		})
+
 		It("waits out the retry backoff after a max-runtime timeout", func() {
 			const timeout = time.Second
 			base := time.Date(2026, time.August, 25, 0, 0, 0, 0, time.UTC)

@@ -130,13 +130,31 @@ func (r *TaskActionReconciler) finalizeCacheAfterExecution(
 		appendCacheStatus(transition.Info().Info(), corepb.CatalogCacheStatus_CACHE_SKIPPED)
 	}
 
-	if cacheCfg.serializable && (phase.IsFailure() || phase.IsAborted()) {
+	// A failure the attempt is relaunched from is not terminal: keep the reservation so another
+	// owner cannot take the key between this attempt and the next, as the timeout retry does.
+	if cacheCfg.serializable && (phase.IsFailure() || phase.IsAborted()) && !r.relaunchesAfter(taskAction, tCtx, transition.Info()) {
 		if err := r.releaseCacheReservation(ctx, cacheCfg); err != nil {
 			log.FromContext(ctx).Error(err, "failed to release cache reservation after terminal failure")
 		}
 	}
 
 	return transition, nil
+}
+
+// relaunchesAfter reports whether reconcileTask retries the attempt after phaseInfo, either as a
+// system relaunch within the system-failure budget or as an in-place restart with attempts left.
+func (r *TaskActionReconciler) relaunchesAfter(
+	taskAction *flyteorgv1.TaskAction,
+	tCtx pluginsCore.TaskExecutionContext,
+	phaseInfo pluginsCore.PhaseInfo,
+) bool {
+	if phaseInfo.Phase() != pluginsCore.PhaseRetryableFailure {
+		return false
+	}
+	if isSystemRetryableFailure(phaseInfo) {
+		return taskAction.Status.SystemFailures < r.maxSystemFailures()
+	}
+	return observedAttempts(taskAction) < tCtx.TaskExecutionMetadata().GetMaxAttempts()
 }
 
 func buildTaskCacheConfig(
@@ -202,6 +220,31 @@ func (r *TaskActionReconciler) releaseCacheReservation(ctx context.Context, cach
 	}
 
 	return r.Catalog.ReleaseReservation(ctx, cacheCfg.key, cacheCfg.ownerID)
+}
+
+// backoffWait is how long a retry waiting out remaining of its backoff sleeps before the
+// next reconcile. A retry keeps its serializable cache reservation between attempts, and
+// only a reconcile renews it, so it wakes within the heartbeat rather than let the lease
+// lapse and another action take the key.
+func (r *TaskActionReconciler) backoffWait(taskAction *flyteorgv1.TaskAction, remaining time.Duration) time.Duration {
+	if heartbeat := r.cacheReservationHeartbeat(); remaining > heartbeat && r.holdsCacheReservation(taskAction) {
+		return heartbeat
+	}
+	return remaining
+}
+
+// holdsCacheReservation reports whether taskAction's task serializes cache population, and
+// so holds a cache reservation while it runs and between its attempts.
+func (r *TaskActionReconciler) holdsCacheReservation(taskAction *flyteorgv1.TaskAction) bool {
+	if r.Catalog == nil || taskAction.Spec.OverwriteCache || len(taskAction.Spec.TaskTemplate) == 0 {
+		return false
+	}
+	taskTemplate := &corepb.TaskTemplate{}
+	if err := proto.Unmarshal(taskAction.Spec.TaskTemplate, taskTemplate); err != nil {
+		return false
+	}
+	metadata := taskTemplate.GetMetadata()
+	return metadata.GetDiscoverable() && metadata.GetCacheSerializable()
 }
 
 func (r *TaskActionReconciler) maintainCacheReservation(

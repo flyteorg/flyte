@@ -367,6 +367,71 @@ func TestHandleCacheAfterExecutionReleasesReservationOnFailure(t *testing.T) {
 	assert.True(t, released)
 }
 
+func TestHandleCacheAfterExecutionKeepsReservationWhileAttemptIsRetried(t *testing.T) {
+	tests := []struct {
+		name           string
+		phase          pluginsCore.PhaseInfo
+		attempts       uint32
+		systemFailures uint32
+		wantReleased   bool
+	}{
+		{
+			name:     "user retryable failure with attempts left",
+			phase:    pluginsCore.PhaseInfoRetryableFailure("User", "boom", &pluginsCore.TaskInfo{}),
+			attempts: 1,
+		},
+		{
+			name:     "system retryable failure within budget",
+			phase:    pluginsCore.PhaseInfoSystemRetryableFailure("System", "boom", &pluginsCore.TaskInfo{}),
+			attempts: 1,
+		},
+		{
+			name:         "user retryable failure on the last attempt",
+			phase:        pluginsCore.PhaseInfoRetryableFailure("User", "boom", &pluginsCore.TaskInfo{}),
+			attempts:     2,
+			wantReleased: true,
+		},
+		{
+			name:           "system retryable failure past the budget",
+			phase:          pluginsCore.PhaseInfoSystemRetryableFailure("System", "boom", &pluginsCore.TaskInfo{}),
+			attempts:       1,
+			systemFailures: DefaultMaxSystemFailures,
+			wantReleased:   true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ensureTestMetricKeys()
+			ctx := context.Background()
+			taskAction, dataStore := newCacheableTaskAction(t, true, true)
+			taskTemplate := &corepb.TaskTemplate{}
+			require.NoError(t, proto.Unmarshal(taskAction.Spec.TaskTemplate, taskTemplate))
+			taskTemplate.GetMetadata().Retries = &corepb.RetryStrategy{Retries: 1}
+			templateBytes, err := proto.Marshal(taskTemplate)
+			require.NoError(t, err)
+			taskAction.Spec.TaskTemplate = templateBytes
+			taskAction.Status.Attempts = tt.attempts
+			taskAction.Status.SystemFailures = tt.systemFailures
+			tCtx := newTaskExecutionContext(t, taskAction, dataStore)
+
+			released := false
+			r := &TaskActionReconciler{
+				DataStore: dataStore,
+				Catalog: &stubCatalogClient{
+					releaseReservationFunc: func(context.Context, catalog.Key, string) error {
+						released = true
+						return nil
+					},
+				},
+			}
+
+			_, err = r.finalizeCacheAfterExecution(ctx, taskAction, tCtx, pluginsCore.DoTransition(tt.phase), false)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantReleased, released)
+		})
+	}
+}
+
 func TestHandleCacheBeforeExecutionOverwriteSkipsLookupAndReservation(t *testing.T) {
 	ensureTestMetricKeys()
 	ctx := context.Background()
