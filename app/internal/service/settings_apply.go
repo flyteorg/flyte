@@ -1,10 +1,29 @@
 package service
 
 import (
+	"fmt"
+	"strings"
+
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings"
 )
+
+// checkAppPolicy rejects a spec that breaks a policy in the resolved settings. A policy
+// overrides the request, so the app is not deployed with a changed spec that its owner
+// did not ask for.
+func checkAppPolicy(spec *flyteapp.Spec, resolved *settings.Settings) error {
+	disallow := resolved.GetApp().GetDisallowAnonymous()
+	if disallow.GetState() != settings.SettingState_SETTING_STATE_VALUE || !disallow.GetBoolValue() {
+		return nil
+	}
+	if !spec.GetSecurityContext().GetAllowAnonymous() {
+		return nil
+	}
+	scope := strings.ToLower(strings.TrimPrefix(disallow.GetScopeLevel().String(), "SCOPE_LEVEL_"))
+	return fmt.Errorf("anonymous access to apps is disallowed by the app.disallow_anonymous setting (%s scope): "+
+		"deploy the app with authentication required", scope)
+}
 
 // applyAppSettings fills spec fields the request left unset with values resolved from
 // settings. A value in the request always wins, and settings win over the static app

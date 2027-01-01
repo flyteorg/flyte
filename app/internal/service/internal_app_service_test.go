@@ -458,3 +458,29 @@ func TestSettingsLookupFailure_DoesNotDeploy(t *testing.T) {
 		})
 	}
 }
+
+func TestDisallowAnonymous_BlocksDeployButNotStop(t *testing.T) {
+	anonymousApp := func() *flyteapp.App {
+		app := testApp()
+		app.Spec.SecurityContext = &flyteapp.SecurityContext{AllowAnonymous: true}
+		return app
+	}
+	k8s := &mockAppK8sClient{}
+	k8s.On("Stop", mock.Anything, mock.Anything).Return(nil).Once()
+	k8s.On("GetApp", mock.Anything, mock.Anything).Return(testAppWithStatus(flyteapp.Status_DEPLOYMENT_STATUS_STOPPED), nil)
+	resolved := disallowAnonymousSettings(settings.SettingState_SETTING_STATE_VALUE, true)
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, resolved))
+
+	_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: anonymousApp()}))
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	_, err = svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{App: anonymousApp()}))
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
+	k8s.AssertNotCalled(t, "Deploy", mock.Anything, mock.Anything, mock.Anything)
+
+	// An app deployed before the policy was set can still be stopped.
+	stopped := anonymousApp()
+	stopped.Spec.DesiredState = flyteapp.Spec_DESIRED_STATE_STOPPED
+	_, err = svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{App: stopped}))
+	require.NoError(t, err)
+	k8s.AssertExpectations(t)
+}
