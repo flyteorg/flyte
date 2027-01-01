@@ -244,6 +244,7 @@ func TestUpdateActionPhase_ReplayKeepsShortDuration(t *testing.T) {
 		action, err := actionRepo.GetAction(ctx, actionID)
 		require.NoError(t, err)
 		assert.WithinDuration(t, startTime, action.CreatedAt, time.Millisecond)
+		require.True(t, action.DurationMs.Valid)
 		assert.InDelta(t, 200, action.DurationMs.Int64, 1)
 	}
 }

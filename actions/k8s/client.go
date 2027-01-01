@@ -918,12 +918,12 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 			Attempts:    reportedAttempts(taskAction),
 			CacheStatus: taskAction.Status.CacheStatus,
 		}
-		// Carry the action's true start (its CRD creationTimestamp) so the run service
+		// Carry the action's true start (its CRD acceptedAt or creationTimestamp) so the run service
 		// computes duration from it. Otherwise created_at is stamped whenever this event
 		// is recorded, which — under coalesced/backlogged events — can collapse to the
 		// terminal time and report a near-zero duration for a long-held action.
-		if !taskAction.CreationTimestamp.IsZero() {
-			status.StartTime = timestamppb.New(taskAction.CreationTimestamp.Time)
+		if start := actionStartTime(taskAction); !start.IsZero() {
+			status.StartTime = timestamppb.New(start)
 		}
 		statusReq := &workflow.UpdateActionStatusRequest{
 			ActionId: update.ActionID,
@@ -1059,9 +1059,18 @@ func injectTraceAnnotations(ctx context.Context, taskAction *executorv1.TaskActi
 	}
 }
 
+// actionStartTime returns AcceptedAt, falling back to creationTimestamp for older records.
+func actionStartTime(taskAction *executorv1.TaskAction) time.Time {
+	if !taskAction.Spec.AcceptedAt.IsZero() {
+		return taskAction.Spec.AcceptedAt.Time
+	}
+	return taskAction.CreationTimestamp.Time
+}
+
 // newTaskActionCR builds the CR skeleton (name, labels) shared by all action
 // types. Its namespace is set by placeRootAction or setParentOwnership.
 func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actionType string, isRoot bool) *executorv1.TaskAction {
+	acceptedAt := metav1.NewMicroTime(time.Now())
 	taskAction := &executorv1.TaskAction{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: buildTaskActionName(actionID),
@@ -1074,7 +1083,7 @@ func (c *ActionsClient) newTaskActionCR(actionID *common.ActionIdentifier, actio
 				"flyte.org/is-root":     fmt.Sprintf("%t", isRoot),
 			},
 		},
-		Spec: executorv1.TaskActionSpec{},
+		Spec: executorv1.TaskActionSpec{AcceptedAt: &acceptedAt},
 	}
 	// Only set when known, so a child without an org inherits its parent's label.
 	if org := actionID.Run.GetOrg(); org != "" {

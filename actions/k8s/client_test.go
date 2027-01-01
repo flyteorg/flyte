@@ -1096,9 +1096,10 @@ func TestNotifyRunService_StartTimeKeepsFraction(t *testing.T) {
 			}).
 			Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Once()
 
-		// The first update arrives when the action finishes at 1.100.
+		// The action finishes at 1.100, and the first update arrives a second later.
 		synctest.Sleep(200 * time.Millisecond)
 		end := time.Now()
+		synctest.Sleep(time.Second)
 		c.notifyRunService(ctx, ta, update, watch.Modified)
 
 		assert.Equal(t, 1100*time.Millisecond, end.Sub(ta.CreationTimestamp.Time)) // .000 to 1.100
