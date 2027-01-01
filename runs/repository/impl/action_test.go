@@ -2449,17 +2449,25 @@ func TestAbortRun_RepeatAbortReRequestsTermination(t *testing.T) {
 	require.NoError(t, err)
 
 	// While the first abort is still pending, a repeat keeps its attempt count.
-	_, err = repo.MarkAbortAttempt(ctx, rootID)
+	_, requestedAt, err := repo.MarkAbortAttempt(ctx, rootID)
 	require.NoError(t, err)
+	require.NotNil(t, requestedAt)
 	assert.ErrorIs(t, repo.AbortRun(ctx, runID, "second abort", nil), interfaces.ErrActionAborted)
 	pending, err := repo.GetRun(ctx, runID)
 	require.NoError(t, err)
 	assert.Equal(t, 1, pending.AbortAttemptCount)
 	require.NotNil(t, pending.AbortRequestedAt)
-	assert.True(t, first.AbortRequestedAt.Equal(*pending.AbortRequestedAt), "a pending abort request is kept as is")
+	assert.True(t, pending.AbortRequestedAt.After(*first.AbortRequestedAt), "the request time is renewed")
+
+	// The attempt that began before the repeat must not clear the newer request.
+	cleared, err := repo.ClearAbortRequest(ctx, rootID, requestedAt)
+	require.NoError(t, err)
+	assert.False(t, cleared)
 
 	// After the reconciler gave up (request cleared), a repeat re-arms it.
-	require.NoError(t, repo.ClearAbortRequest(ctx, rootID))
+	cleared, err = repo.ClearAbortRequest(ctx, rootID, pending.AbortRequestedAt)
+	require.NoError(t, err)
+	assert.True(t, cleared)
 	assert.ErrorIs(t, repo.AbortRun(ctx, runID, "third abort", nil), interfaces.ErrActionAborted)
 	got, err := repo.GetRun(ctx, runID)
 	require.NoError(t, err)
@@ -2535,7 +2543,10 @@ func TestAbortAction_FinalPhaseIsNoOp(t *testing.T) {
 	_, err = repo.CreateAction(ctx, abortedModel, false)
 	require.NoError(t, err)
 	require.NoError(t, repo.AbortAction(ctx, aborted, "first abort", nil))
-	require.NoError(t, repo.ClearAbortRequest(ctx, aborted))
+	_, requestedAt, err := repo.MarkAbortAttempt(ctx, aborted)
+	require.NoError(t, err)
+	_, err = repo.ClearAbortRequest(ctx, aborted, requestedAt)
+	require.NoError(t, err)
 	assert.ErrorIs(t, repo.AbortAction(ctx, aborted, "second abort", nil), interfaces.ErrActionAborted)
 	got, err = repo.GetAction(ctx, aborted)
 	require.NoError(t, err)

@@ -49,8 +49,10 @@ type ActionRepo interface {
 
 	// Abort reconciliation — used by the background AbortReconciler.
 	ListPendingAborts(ctx context.Context) ([]*models.Action, error)
-	MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (attemptCount int, err error)
-	ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier) error
+	// MarkAbortAttempt also returns when the abort was last requested, to pass to ClearAbortRequest.
+	MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (attemptCount int, requestedAt *time.Time, err error)
+	// ClearAbortRequest does nothing and returns false if the abort was requested again after requestedAt.
+	ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier, requestedAt *time.Time) (cleared bool, err error)
 
 	// Watch operations (for streaming)
 	WatchRunUpdates(ctx context.Context, runID *common.RunIdentifier, updates chan<- *models.Run, errs chan<- error)

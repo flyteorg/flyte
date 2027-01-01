@@ -25,6 +25,11 @@ class TriggerAutomationSpecType(int, metaclass=_enum_type_wrapper.EnumTypeWrappe
     TYPE_NONE: _ClassVar[TriggerAutomationSpecType]
     TYPE_SCHEDULE: _ClassVar[TriggerAutomationSpecType]
     TYPE_ARTIFACT: _ClassVar[TriggerAutomationSpecType]
+
+class ConcurrencyLimitBehavior(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+    CONCURRENCY_LIMIT_BEHAVIOR_UNSPECIFIED: _ClassVar[ConcurrencyLimitBehavior]
+    CONCURRENCY_LIMIT_BEHAVIOR_SKIP: _ClassVar[ConcurrencyLimitBehavior]
 FIXED_RATE_UNIT_UNSPECIFIED: FixedRateUnit
 FIXED_RATE_UNIT_MINUTE: FixedRateUnit
 FIXED_RATE_UNIT_HOUR: FixedRateUnit
@@ -33,6 +38,8 @@ TYPE_UNSPECIFIED: TriggerAutomationSpecType
 TYPE_NONE: TriggerAutomationSpecType
 TYPE_SCHEDULE: TriggerAutomationSpecType
 TYPE_ARTIFACT: TriggerAutomationSpecType
+CONCURRENCY_LIMIT_BEHAVIOR_UNSPECIFIED: ConcurrencyLimitBehavior
+CONCURRENCY_LIMIT_BEHAVIOR_SKIP: ConcurrencyLimitBehavior
 
 class NamedParameter(_message.Message):
     __slots__ = ["name", "parameter"]
@@ -105,14 +112,24 @@ class ArtifactTrigger(_message.Message):
     def __init__(self, artifact_name: _Optional[str] = ..., version: _Optional[str] = ..., input_arg: _Optional[str] = ..., partitions: _Optional[_Mapping[str, str]] = ..., partition_input_args: _Optional[_Mapping[str, str]] = ..., project: _Optional[str] = ..., domain: _Optional[str] = ...) -> None: ...
 
 class TriggerAutomationSpec(_message.Message):
-    __slots__ = ["type", "schedule", "artifact"]
+    __slots__ = ["type", "schedule", "artifact", "concurrency_policy"]
     TYPE_FIELD_NUMBER: _ClassVar[int]
     SCHEDULE_FIELD_NUMBER: _ClassVar[int]
     ARTIFACT_FIELD_NUMBER: _ClassVar[int]
+    CONCURRENCY_POLICY_FIELD_NUMBER: _ClassVar[int]
     type: TriggerAutomationSpecType
     schedule: Schedule
     artifact: ArtifactTrigger
-    def __init__(self, type: _Optional[_Union[TriggerAutomationSpecType, str]] = ..., schedule: _Optional[_Union[Schedule, _Mapping]] = ..., artifact: _Optional[_Union[ArtifactTrigger, _Mapping]] = ...) -> None: ...
+    concurrency_policy: ConcurrencyPolicy
+    def __init__(self, type: _Optional[_Union[TriggerAutomationSpecType, str]] = ..., schedule: _Optional[_Union[Schedule, _Mapping]] = ..., artifact: _Optional[_Union[ArtifactTrigger, _Mapping]] = ..., concurrency_policy: _Optional[_Union[ConcurrencyPolicy, _Mapping]] = ...) -> None: ...
+
+class ConcurrencyPolicy(_message.Message):
+    __slots__ = ["max", "behavior"]
+    MAX_FIELD_NUMBER: _ClassVar[int]
+    BEHAVIOR_FIELD_NUMBER: _ClassVar[int]
+    max: int
+    behavior: ConcurrencyLimitBehavior
+    def __init__(self, max: _Optional[int] = ..., behavior: _Optional[_Union[ConcurrencyLimitBehavior, str]] = ...) -> None: ...
 
 class NamedLiteral(_message.Message):
     __slots__ = ["name", "value"]

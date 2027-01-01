@@ -265,6 +265,11 @@ func (s *RunService) CreateRun(
 		taskSpec = request.GetTaskSpec()
 		taskID = taskIdFromTaskSpec(taskSpec)
 	case *workflow.CreateRunRequest_TriggerName:
+		// The trigger may since have moved to a task version that cannot be found. That must not
+		// keep an existing run, which has its own stored spec, from being resumed.
+		if err := s.rejectExistingRun(ctx, runId); err != nil {
+			return nil, err
+		}
 		tn := request.GetTriggerName()
 		triggerModel, triggerErr := s.repo.TriggerRepo().GetTrigger(ctx, transformers.ToTriggerKey(tn))
 		if triggerErr != nil {
@@ -372,18 +377,8 @@ func (s *RunService) CreateRun(
 	// or garbage-collected after it finished), executing the run a second time and
 	// replacing its outputs. Callers already expect AlreadyExists here (the SDK's
 	// RunAlreadyExistsError, and the trigger executor's skip-if-fired path).
-	if existing, err := s.repo.ActionRepo().GetRun(ctx, runId); err == nil {
-		// A run still QUEUED may have been persisted by a CreateRun that was interrupted
-		// before it enqueued. Enqueue it again from its own stored spec, so a retry can
-		// still start it without ever running this request's inputs.
-		if existing.Phase == int32(common.ActionPhase_ACTION_PHASE_QUEUED) {
-			s.resumeQueuedRun(ctx, existing)
-		}
-		return nil, connect.NewError(connect.CodeAlreadyExists,
-			fmt.Errorf("run %s/%s/%s already exists", runId.GetProject(), runId.GetDomain(), runId.GetName()))
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		logger.Errorf(ctx, "Failed to check for existing run: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
+	if err := s.rejectExistingRun(ctx, runId); err != nil {
+		return nil, err
 	}
 
 	// Compute storage URIs before DB insert so they're persisted in the ActionSpec.
@@ -489,6 +484,25 @@ func (s *RunService) CreateRun(
 	}), nil
 }
 
+// rejectExistingRun returns an AlreadyExists error if the run exists. A run still QUEUED may have
+// been persisted by a CreateRun that was interrupted before it enqueued. It is enqueued again from
+// its own stored spec, so a retry can still start it without ever running this request's inputs.
+func (s *RunService) rejectExistingRun(ctx context.Context, runId *common.RunIdentifier) error {
+	existing, err := s.repo.ActionRepo().GetRun(ctx, runId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		logger.Errorf(ctx, "Failed to check for existing run: %v", err)
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	if existing.Phase == int32(common.ActionPhase_ACTION_PHASE_QUEUED) {
+		s.resumeQueuedRun(ctx, existing)
+	}
+	return connect.NewError(connect.CodeAlreadyExists,
+		fmt.Errorf("run %s/%s/%s already exists", runId.GetProject(), runId.GetDomain(), runId.GetName()))
+}
+
 // failUnstartedAction fails an action whose enqueue was rejected. Nothing retries the
 // enqueue, so otherwise the run would stay queued forever.
 func (s *RunService) failUnstartedAction(ctx context.Context, actionID *common.ActionIdentifier, cause error) {
@@ -541,13 +555,86 @@ func (s *RunService) resumeQueuedRun(ctx context.Context, run *models.Run) {
 	switch {
 	case err == nil:
 		logger.Infof(ctx, "CreateRun: re-enqueued queued run %s from its stored spec", run.RunName)
+		s.abortIfAborted(ctx, spec.GetActionId(), true)
 	case connect.CodeOf(err) == connect.CodeAlreadyExists:
-		// Already enqueued: nothing to resume.
+		// Already enqueued, possibly by an earlier attempt that reported an error.
+		s.abortIfAborted(ctx, spec.GetActionId(), true)
 	case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeInvalidArgument:
 		logger.Warnf(ctx, "CreateRun: queued run %s can never start: %v", run.RunName, err)
 		s.failUnstartedAction(ctx, spec.GetActionId(), err)
 	default:
+		// The action may have been created even so, for example if the call timed out.
 		logger.Warnf(ctx, "CreateRun: failed to re-enqueue queued run %s: %v", run.RunName, err)
+		s.abortIfAborted(ctx, spec.GetActionId(), false)
+	}
+}
+
+// abortCheckTimeout bounds the check for an abort, and separately storing the abort again. Both
+// outlive the request that resumed the run. A variable so tests need not wait for it.
+var abortCheckTimeout = 5 * time.Second
+
+// abortCheckRetryDelay is the wait between attempts to read the run and to terminate it.
+const abortCheckRetryDelay = 200 * time.Millisecond
+
+// abortIfAborted terminates a just resumed action whose run was aborted meanwhile. The abort may
+// have been carried out before the action was enqueued, when there was nothing to terminate yet.
+// It does not depend on the request's context: a request that timed out may still have enqueued.
+// created is whether the action is known to exist; if not, it may still be about to be created, so
+// finding nothing to terminate is not final.
+func (s *RunService) abortIfAborted(ctx context.Context, actionID *common.ActionIdentifier, created bool) {
+	ctx = context.WithoutCancel(ctx)
+	checkCtx, cancel := context.WithTimeout(ctx, abortCheckTimeout)
+	defer cancel()
+
+	var run *models.Run
+	if err := retryUntilDone(checkCtx, func() (err error) {
+		run, err = s.repo.ActionRepo().GetRun(checkCtx, actionID.GetRun())
+		return err
+	}); err != nil {
+		logger.Errorf(ctx, "CreateRun: failed to check whether resumed run %s was aborted: %v", actionID.GetRun().GetName(), err)
+		return
+	}
+	if run.Phase != int32(common.ActionPhase_ACTION_PHASE_ABORTED) {
+		return
+	}
+
+	reason := "run was aborted while it was being resumed"
+	err := retryUntilDone(checkCtx, func() error {
+		_, err := s.actionsClient.Abort(checkCtx, connect.NewRequest(&actions.AbortRequest{ActionId: actionID, Reason: &reason}))
+		if created && isAlreadyTerminated(err) {
+			return nil
+		}
+		return err
+	})
+	if err == nil {
+		return
+	}
+	logger.Warnf(ctx, "CreateRun: failed to terminate aborted run %s: %v", actionID.GetRun().GetName(), err)
+
+	// Hand over to the reconciler the way a repeated AbortRun does: the original abort request may
+	// have been cleared already, so store it again for the retries to survive a restart.
+	storeCtx, cancelStore := context.WithTimeout(ctx, abortCheckTimeout)
+	defer cancelStore()
+	if err := s.repo.ActionRepo().AbortRun(storeCtx, actionID.GetRun(), reason, nil); err != nil && !errors.Is(err, interfaces.ErrActionAborted) {
+		logger.Errorf(ctx, "CreateRun: failed to store the abort request of run %s: %v", actionID.GetRun().GetName(), err)
+	}
+	if s.abortReconciler != nil {
+		s.abortReconciler.Push(storeCtx, actionID, reason)
+	}
+}
+
+// retryUntilDone calls f until it succeeds or ctx is done, and returns its last error.
+func retryUntilDone(ctx context.Context, f func() error) error {
+	for {
+		err := f()
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(abortCheckRetryDelay):
+		}
 	}
 }
 

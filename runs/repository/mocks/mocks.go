@@ -181,20 +181,29 @@ func (_c *ActionRepo_AbortRun_Call) RunAndReturn(run func(ctx context.Context, r
 }
 
 // ClearAbortRequest provides a mock function for the type ActionRepo
-func (_mock *ActionRepo) ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier) error {
-	ret := _mock.Called(ctx, actionID)
+func (_mock *ActionRepo) ClearAbortRequest(ctx context.Context, actionID *common.ActionIdentifier, requestedAt *time.Time) (bool, error) {
+	ret := _mock.Called(ctx, actionID, requestedAt)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ClearAbortRequest")
 	}
 
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) error); ok {
-		r0 = returnFunc(ctx, actionID)
-	} else {
-		r0 = ret.Error(0)
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier, *time.Time) (bool, error)); ok {
+		return returnFunc(ctx, actionID, requestedAt)
 	}
-	return r0
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier, *time.Time) bool); ok {
+		r0 = returnFunc(ctx, actionID, requestedAt)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *common.ActionIdentifier, *time.Time) error); ok {
+		r1 = returnFunc(ctx, actionID, requestedAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
 }
 
 // ActionRepo_ClearAbortRequest_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClearAbortRequest'
@@ -205,11 +214,12 @@ type ActionRepo_ClearAbortRequest_Call struct {
 // ClearAbortRequest is a helper method to define mock.On call
 //   - ctx context.Context
 //   - actionID *common.ActionIdentifier
-func (_e *ActionRepo_Expecter) ClearAbortRequest(ctx interface{}, actionID interface{}) *ActionRepo_ClearAbortRequest_Call {
-	return &ActionRepo_ClearAbortRequest_Call{Call: _e.mock.On("ClearAbortRequest", ctx, actionID)}
+//   - requestedAt *time.Time
+func (_e *ActionRepo_Expecter) ClearAbortRequest(ctx interface{}, actionID interface{}, requestedAt interface{}) *ActionRepo_ClearAbortRequest_Call {
+	return &ActionRepo_ClearAbortRequest_Call{Call: _e.mock.On("ClearAbortRequest", ctx, actionID, requestedAt)}
 }
 
-func (_c *ActionRepo_ClearAbortRequest_Call) Run(run func(ctx context.Context, actionID *common.ActionIdentifier)) *ActionRepo_ClearAbortRequest_Call {
+func (_c *ActionRepo_ClearAbortRequest_Call) Run(run func(ctx context.Context, actionID *common.ActionIdentifier, requestedAt *time.Time)) *ActionRepo_ClearAbortRequest_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -219,20 +229,25 @@ func (_c *ActionRepo_ClearAbortRequest_Call) Run(run func(ctx context.Context, a
 		if args[1] != nil {
 			arg1 = args[1].(*common.ActionIdentifier)
 		}
+		var arg2 *time.Time
+		if args[2] != nil {
+			arg2 = args[2].(*time.Time)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
 }
 
-func (_c *ActionRepo_ClearAbortRequest_Call) Return(err error) *ActionRepo_ClearAbortRequest_Call {
-	_c.Call.Return(err)
+func (_c *ActionRepo_ClearAbortRequest_Call) Return(cleared bool, err error) *ActionRepo_ClearAbortRequest_Call {
+	_c.Call.Return(cleared, err)
 	return _c
 }
 
-func (_c *ActionRepo_ClearAbortRequest_Call) RunAndReturn(run func(ctx context.Context, actionID *common.ActionIdentifier) error) *ActionRepo_ClearAbortRequest_Call {
+func (_c *ActionRepo_ClearAbortRequest_Call) RunAndReturn(run func(ctx context.Context, actionID *common.ActionIdentifier, requestedAt *time.Time) (bool, error)) *ActionRepo_ClearAbortRequest_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1095,7 +1110,7 @@ func (_c *ActionRepo_ListRootActions_Call) RunAndReturn(run func(ctx context.Con
 }
 
 // MarkAbortAttempt provides a mock function for the type ActionRepo
-func (_mock *ActionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (int, error) {
+func (_mock *ActionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.ActionIdentifier) (int, *time.Time, error) {
 	ret := _mock.Called(ctx, actionID)
 
 	if len(ret) == 0 {
@@ -1103,8 +1118,9 @@ func (_mock *ActionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.
 	}
 
 	var r0 int
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) (int, error)); ok {
+	var r1 *time.Time
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) (int, *time.Time, error)); ok {
 		return returnFunc(ctx, actionID)
 	}
 	if returnFunc, ok := ret.Get(0).(func(context.Context, *common.ActionIdentifier) int); ok {
@@ -1112,12 +1128,19 @@ func (_mock *ActionRepo) MarkAbortAttempt(ctx context.Context, actionID *common.
 	} else {
 		r0 = ret.Get(0).(int)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, *common.ActionIdentifier) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *common.ActionIdentifier) *time.Time); ok {
 		r1 = returnFunc(ctx, actionID)
 	} else {
-		r1 = ret.Error(1)
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).(*time.Time)
+		}
 	}
-	return r0, r1
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *common.ActionIdentifier) error); ok {
+		r2 = returnFunc(ctx, actionID)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
 }
 
 // ActionRepo_MarkAbortAttempt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'MarkAbortAttempt'
@@ -1150,12 +1173,12 @@ func (_c *ActionRepo_MarkAbortAttempt_Call) Run(run func(ctx context.Context, ac
 	return _c
 }
 
-func (_c *ActionRepo_MarkAbortAttempt_Call) Return(attemptCount int, err error) *ActionRepo_MarkAbortAttempt_Call {
-	_c.Call.Return(attemptCount, err)
+func (_c *ActionRepo_MarkAbortAttempt_Call) Return(attemptCount int, requestedAt *time.Time, err error) *ActionRepo_MarkAbortAttempt_Call {
+	_c.Call.Return(attemptCount, requestedAt, err)
 	return _c
 }
 
-func (_c *ActionRepo_MarkAbortAttempt_Call) RunAndReturn(run func(ctx context.Context, actionID *common.ActionIdentifier) (int, error)) *ActionRepo_MarkAbortAttempt_Call {
+func (_c *ActionRepo_MarkAbortAttempt_Call) RunAndReturn(run func(ctx context.Context, actionID *common.ActionIdentifier) (int, *time.Time, error)) *ActionRepo_MarkAbortAttempt_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -3442,7 +3442,7 @@ func TestCreateRun_QueuedRunIsResumedFromStoredSpec(t *testing.T) {
 			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
 				Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
 				Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
-			}, nil).Once()
+			}, nil)
 			var resp *connect.Response[actions.EnqueueResponse]
 			if tc.enqueueErr == nil {
 				resp = connect.NewResponse(&actions.EnqueueResponse{})
@@ -3463,6 +3463,143 @@ func TestCreateRun_QueuedRunIsResumedFromStoredSpec(t *testing.T) {
 			assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
 			store.AssertNotCalled(t, "WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			actionRepo.AssertNotCalled(t, "CreateAction", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+// The scheduler resumes a queued run by its trigger, which may since have been redeployed to a task
+// version that cannot be found. The run has its own stored spec, so it must still be resumed.
+func TestCreateRun_QueuedRunIsResumedWithoutResolvingItsTrigger(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued2"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId: &common.ActionIdentifier{Run: runID, Name: "a0"},
+		Spec:     &workflow.ActionSpec_Task{Task: &workflow.TaskAction{Id: &task.TaskIdentifier{Name: "original-task"}}},
+	})
+	require.NoError(t, err)
+
+	actionRepo := &repoMocks.ActionRepo{}
+	triggerRepo := &repoMocks.TriggerRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	repo := &repoMocks.Repository{}
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TriggerRepo").Return(triggerRepo).Maybe()
+	repo.On("TaskRepo").Return(taskRepo).Maybe()
+	triggerRepo.On("GetTrigger", mock.Anything, mock.Anything).Return(&models.Trigger{
+		Project: "myproj", Domain: "production", TaskName: "original-task", Name: "nightly", TaskVersion: "missing",
+	}, nil).Maybe()
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).Return(nil, interfaces.ErrTaskNotFound).Maybe()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(&models.Run{
+		Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+		Phase: int32(common.ActionPhase_ACTION_PHASE_QUEUED), ActionSpec: storedSpec,
+	}, nil)
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	actionsClient.On("Enqueue", mock.Anything, mock.MatchedBy(func(r *connect.Request[actions.EnqueueRequest]) bool {
+		return r.Msg.GetAction().GetTask().GetId().GetName() == "original-task"
+	})).Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
+	svc := &RunService{
+		repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+	}
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{RunId: runID},
+		Task: &workflow.CreateRunRequest_TriggerName{TriggerName: &common.TriggerName{
+			Project: "myproj", Domain: "production", TaskName: "original-task", Name: "nightly",
+		}},
+	}))
+	assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+}
+
+// An abort can be carried out between the check that a run is queued and its enqueue, when there is
+// nothing to terminate yet. The resumed action must then be terminated, or an aborted run would run.
+func TestCreateRun_ResumedRunAbortedMeanwhileIsTerminated(t *testing.T) {
+	runID := &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rqueued3"}
+	storedSpec, err := proto.Marshal(&workflow.ActionSpec{
+		ActionId: &common.ActionIdentifier{Run: runID, Name: "a0"},
+		Spec:     &workflow.ActionSpec_Task{Task: &workflow.TaskAction{Id: &task.TaskIdentifier{Name: "t"}}},
+	})
+	require.NoError(t, err)
+	run := func(phase common.ActionPhase) *models.Run {
+		return &models.Run{
+			Project: runID.Project, Domain: runID.Domain, RunName: runID.Name, Name: "a0",
+			Phase: int32(phase), ActionSpec: storedSpec,
+		}
+	}
+
+	defer func(d time.Duration) { abortCheckTimeout = d }(abortCheckTimeout)
+	abortCheckTimeout = 500 * time.Millisecond
+	timeout := connect.NewError(connect.CodeDeadlineExceeded, errors.New("timeout"))
+	notFound := connect.NewError(connect.CodeNotFound, errors.New("not found"))
+
+	for _, tc := range []struct {
+		name       string
+		enqueueErr error
+		lookupErr  error
+		abortErr   error
+		// abortErrOnce is whether only the first abort fails.
+		abortErrOnce bool
+		// rearmed is whether the abort is stored again and handed to the reconciler.
+		rearmed bool
+	}{
+		{name: "enqueued"},
+		{name: "enqueue timed out but may have created the action", enqueueErr: timeout},
+		{name: "action created after the enqueue timed out", enqueueErr: timeout, abortErr: notFound, abortErrOnce: true},
+		{name: "action not created yet after the enqueue timed out", enqueueErr: timeout, abortErr: notFound, rearmed: true},
+		{name: "enqueued by an earlier attempt", enqueueErr: connect.NewError(connect.CodeAlreadyExists, errors.New("exists"))},
+		{name: "first lookup fails", lookupErr: errors.New("connection reset")},
+		{name: "nothing to terminate", abortErr: notFound},
+		{name: "abort fails", abortErr: connect.NewError(connect.CodeUnavailable, errors.New("down")), rearmed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The request ends while the run is being enqueued; the check must still be made.
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			alive := mock.MatchedBy(func(ctx context.Context) bool { return ctx.Err() == nil })
+
+			actionRepo := repoMocks.NewActionRepo(t)
+			actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_QUEUED), nil).Once()
+			if tc.lookupErr != nil {
+				actionRepo.On("GetRun", alive, mock.Anything).Return(nil, tc.lookupErr).Once()
+			}
+			actionRepo.On("GetRun", alive, mock.Anything).Return(run(common.ActionPhase_ACTION_PHASE_ABORTED), nil).Once()
+			repo := &repoMocks.Repository{}
+			repo.On("ActionRepo").Return(actionRepo)
+
+			reconciler := NewAbortReconciler(nil, nil, AbortReconcilerConfig{})
+			if tc.rearmed {
+				actionRepo.On("AbortRun", alive, mock.Anything, mock.Anything, mock.Anything).
+					Run(func(mock.Arguments) {
+						assert.Empty(t, reconciler.queue.keys, "the abort must be stored before it is queued")
+					}).Return(interfaces.ErrActionAborted).Once()
+			}
+
+			actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+			actionsClient.On("Enqueue", mock.Anything, mock.Anything).Run(func(mock.Arguments) { cancel() }).
+				Return(connect.NewResponse(&actions.EnqueueResponse{}), tc.enqueueErr).Once()
+			isRun := mock.MatchedBy(func(r *connect.Request[actions.AbortRequest]) bool {
+				return r.Msg.GetActionId().GetName() == "a0" && r.Msg.GetActionId().GetRun().GetName() == runID.Name
+			})
+			if tc.abortErrOnce {
+				actionsClient.On("Abort", alive, isRun).Return(nil, tc.abortErr).Once()
+				actionsClient.On("Abort", alive, isRun).Return(connect.NewResponse(&actions.AbortResponse{}), nil).Once()
+			} else {
+				actionsClient.On("Abort", mock.Anything, isRun).Return(connect.NewResponse(&actions.AbortResponse{}), tc.abortErr)
+			}
+			svc := &RunService{
+				repo: repo, settingsRepo: noSettings(t), actionsClient: actionsClient, abortReconciler: reconciler,
+				projectClient: newMockProjectClientAlwaysOK(t), storagePrefix: "s3://flyte-data",
+			}
+
+			_, err := svc.CreateRun(ctx, connect.NewRequest(&workflow.CreateRunRequest{
+				Id:   &workflow.CreateRunRequest_RunId{RunId: runID},
+				Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+			}))
+			assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			if tc.rearmed {
+				assert.Contains(t, reconciler.queue.keys, "myproj/production/rqueued3/a0")
+			} else {
+				assert.Empty(t, reconciler.queue.keys)
+			}
 		})
 	}
 }

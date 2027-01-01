@@ -218,7 +218,7 @@ func (r *AbortReconciler) runWorker(ctx context.Context) {
 // processTask increments the attempt counter then calls actionsClient.Abort.
 // On success it clears the DB flag. On failure it schedules a retry or gives up.
 func (r *AbortReconciler) processTask(ctx context.Context, task abortTask) {
-	attemptCount, err := r.repo.ActionRepo().MarkAbortAttempt(ctx, task.actionID)
+	attemptCount, requestedAt, err := r.repo.ActionRepo().MarkAbortAttempt(ctx, task.actionID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			// Action no longer exists in the DB — nothing to abort, drop it.
@@ -240,10 +240,9 @@ func (r *AbortReconciler) processTask(ctx context.Context, task abortTask) {
 
 	if abortErr == nil || isAlreadyTerminated(abortErr) {
 		// Success (or already gone — treat as success).
-		if clearErr := r.repo.ActionRepo().ClearAbortRequest(ctx, task.actionID); clearErr != nil {
-			logger.Errorf(ctx, "AbortReconciler: failed to clear abort request for %s: %v", task.key, clearErr)
+		if !r.finishTask(ctx, task, requestedAt) {
+			return
 		}
-		r.queue.remove(task.key)
 		logger.Infof(ctx, "AbortReconciler: successfully aborted %s (attempt %d)", task.key, attemptCount)
 		return
 	}
@@ -254,10 +253,7 @@ func (r *AbortReconciler) processTask(ctx context.Context, task abortTask) {
 	if attemptCount >= r.cfg.MaxAttempts {
 		logger.Errorf(ctx, "AbortReconciler: giving up on %s after %d attempts — manual intervention may be required",
 			task.key, attemptCount)
-		if clearErr := r.repo.ActionRepo().ClearAbortRequest(ctx, task.actionID); clearErr != nil {
-			logger.Errorf(ctx, "AbortReconciler: failed to clear abort request for %s: %v", task.key, clearErr)
-		}
-		r.queue.remove(task.key)
+		r.finishTask(ctx, task, requestedAt)
 		return
 	}
 
@@ -270,6 +266,24 @@ func (r *AbortReconciler) processTask(ctx context.Context, task abortTask) {
 	delay := time.Duration(rand.Int63n(int64(ceiling) + 1))
 	logger.Infof(ctx, "AbortReconciler: scheduling retry for %s in %s", task.key, delay)
 	r.queue.scheduleRequeue(ctx, task, delay)
+}
+
+// finishTask clears the abort request made at requestedAt and drops the task. If the abort was
+// requested again meanwhile, it tries again instead and returns false: the action may only have been
+// created after this attempt, and the push that came with the new request was dropped as a duplicate.
+// The key is released first, so a push for a request stored after the clear is not dropped.
+func (r *AbortReconciler) finishTask(ctx context.Context, task abortTask, requestedAt *time.Time) bool {
+	r.queue.remove(task.key)
+	cleared, err := r.repo.ActionRepo().ClearAbortRequest(ctx, task.actionID, requestedAt)
+	if err != nil {
+		logger.Errorf(ctx, "AbortReconciler: failed to clear abort request for %s: %v", task.key, err)
+	} else if !cleared {
+		logger.Infof(ctx, "AbortReconciler: %s was requested again; retrying", task.key)
+		// Not scheduleRequeue: the key is free, so by then it can belong to a newer task.
+		time.AfterFunc(r.cfg.InitialDelay, func() { r.queue.push(ctx, task) })
+		return false
+	}
+	return true
 }
 
 // isAlreadyTerminated returns true for errors that indicate the action is already gone.
