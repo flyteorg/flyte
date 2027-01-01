@@ -6,7 +6,9 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
@@ -77,6 +79,48 @@ func NewObjectEventWatcher(ctx context.Context, cache ctrlcache.Cache) (ObjectEv
 	}
 
 	return watcher, nil
+}
+
+// TrimEvent is the cache transform for Events. The Event informer holds every Event in the
+// cluster, so it keeps only what the watcher reads plus the metadata the informer needs, and
+// drops the rest: managed fields, annotations, the related object and so on. A field the
+// watcher starts reading has to be kept here too.
+//
+// The events are trimmed rather than filtered with a field selector because the watcher looks
+// up events for whatever object a plugin tracks, which can be a custom resource and not a Pod.
+func TrimEvent(obj interface{}) (interface{}, error) {
+	event, ok := obj.(*eventsv1.Event)
+	if !ok || event == nil {
+		return obj, nil
+	}
+
+	trimmed := &eventsv1.Event{
+		TypeMeta: event.TypeMeta,
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:         event.Namespace,
+			Name:              event.Name,
+			UID:               event.UID,
+			ResourceVersion:   event.ResourceVersion,
+			CreationTimestamp: event.CreationTimestamp,
+		},
+		EventTime:         event.EventTime,
+		ReportingInstance: event.ReportingInstance,
+		Reason:            event.Reason,
+		Note:              event.Note,
+		Regarding: corev1.ObjectReference{
+			Kind:      event.Regarding.Kind,
+			Namespace: event.Regarding.Namespace,
+			Name:      event.Regarding.Name,
+			UID:       event.Regarding.UID,
+		},
+		DeprecatedSource:         corev1.EventSource{Host: event.DeprecatedSource.Host},
+		DeprecatedFirstTimestamp: event.DeprecatedFirstTimestamp,
+		DeprecatedLastTimestamp:  event.DeprecatedLastTimestamp,
+	}
+	if event.Series != nil {
+		trimmed.Series = &eventsv1.EventSeries{LastObservedTime: event.Series.LastObservedTime}
+	}
+	return trimmed, nil
 }
 
 func (w *controllerRuntimeEventWatcher) OnAdd(obj interface{}, _ bool) {

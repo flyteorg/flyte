@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
 	corev1 "k8s.io/api/core/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -32,6 +33,7 @@ import (
 	"github.com/flyteorg/flyte/v2/executor/pkg/config"
 	"github.com/flyteorg/flyte/v2/executor/pkg/controller"
 	"github.com/flyteorg/flyte/v2/executor/pkg/plugin"
+	executorK8s "github.com/flyteorg/flyte/v2/executor/pkg/plugin/k8s"
 	webhookPkg "github.com/flyteorg/flyte/v2/executor/pkg/webhook"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
@@ -94,6 +96,33 @@ func newCacheWithoutTimeout(config *rest.Config, opts cache.Options) (cache.Cach
 	return cache.New(config, opts)
 }
 
+// managerCacheOptions limits what the manager's cache holds. controller-runtime caches every
+// watched object across all namespaces, so the manager would otherwise hold every Pod in the
+// cluster. On a large multi-tenant cluster that costs several GB of resident memory and
+// OOMKills the executor.
+//
+// Pods are restricted to the ones belonging to this executor. NewTaskExecutionMetadata puts
+// the label on every task's execution labels, which each plugin merges into the object it
+// builds, so both the Pods the executor creates directly and the ones an operator derives
+// from a plugin's CRD (Ray head/worker, Kubeflow replicas, Dask scheduler/worker) carry it.
+//
+// Events do not carry that label, so every Event in the cluster is still cached, trimmed to
+// the fields the event watcher reads.
+func managerCacheOptions() cache.Options {
+	return cache.Options{
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.Pod{}: {
+				Label: labels.SelectorFromSet(labels.Set{
+					flytek8s.ManagedLabelKey: flytek8s.ManagedLabelValue,
+				}),
+			},
+			&eventsv1.Event{}: {
+				Transform: executorK8s.TrimEvent,
+			},
+		},
+	}
+}
+
 // Setup registers the executor as a background worker on the SetupContext.
 // Requires sc.K8sConfig and sc.DataStore to be set.
 func Setup(ctx context.Context, sc *app.SetupContext) error {
@@ -144,30 +173,11 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		metricsServerOptions.KeyName = cfg.MetricsCertKey
 	}
 
-	// controller-runtime caches every watched object across all namespaces, so the
-	// manager would otherwise hold every Pod in the cluster. On a large multi-tenant
-	// cluster that costs several GB of resident memory and OOMKills the executor.
-	//
-	// Restrict the cache to the Pods belonging to this executor. NewTaskExecutionMetadata
-	// puts the label on every task's execution labels, which each plugin merges into the
-	// object it builds, so both the Pods the executor creates directly and the ones an
-	// operator derives from a plugin's CRD (Ray head/worker, Kubeflow replicas, Dask
-	// scheduler/worker) carry it.
-	cacheOptions := cache.Options{
-		ByObject: map[client.Object]cache.ByObject{
-			&corev1.Pod{}: {
-				Label: labels.SelectorFromSet(labels.Set{
-					flytek8s.ManagedLabelKey: flytek8s.ManagedLabelValue,
-				}),
-			},
-		},
-	}
-
 	mgr, err := ctrl.NewManager(sc.K8sConfig, ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsServerOptions,
 		PprofBindAddress:       cfg.PprofBindAddress,
-		Cache:                  cacheOptions,
+		Cache:                  managerCacheOptions(),
 		NewCache:               newCacheWithoutTimeout,
 		WebhookServer:          webhook.NewServer(webhookServerOptions),
 		HealthProbeBindAddress: cfg.HealthProbeBindAddress,
