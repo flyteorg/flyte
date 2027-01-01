@@ -14,9 +14,11 @@ import (
 
 	flyteorgv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/template"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/encoding"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	flytesecret "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
+	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 )
@@ -538,6 +540,147 @@ func TestNewTaskExecutionMetadata_DefaultAccelerator(t *testing.T) {
 			_, generic := meta.GetPlatformResources().Limits["gpu"]
 			require.False(t, generic)
 			require.Contains(t, meta.GetPlatformResources().Limits, v1.ResourceName("nvidia.com/gpu"))
+		})
+	}
+}
+
+func TestMirrorLimitsRequest(t *testing.T) {
+	cpu := func(value string) []*core.Resources_ResourceEntry {
+		if value == "" {
+			return nil
+		}
+		return []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: value}}
+	}
+	for _, tt := range []struct {
+		name                               string
+		request, limit, min, max           string
+		wantRequest, wantFalse, wantMirror string
+	}{
+		{"plugin default", "", "", "", "", "1", "1", "1"},
+		{"min only", "", "", "500m", "", "500m", "500m", "500m"},
+		{"request only", "2", "", "", "", "2", "2", "2"},
+		{"limit only", "", "4", "500m", "", "4", "4", "4"},
+		{"explicit pair", "2", "4", "", "", "2", "4", "4"},
+		{"request and max", "2", "", "", "4", "2", "4", "2"},
+		{"zero limit", "2", "0", "", "4", "2", "4", "2"},
+		{"max only", "", "", "", "4", "1", "4", "1"},
+		{"min and max", "", "", "500m", "4", "500m", "4", "500m"},
+		{"explicit pair below max", "2", "3", "", "4", "2", "3", "3"},
+		{"limit below max", "", "3", "", "4", "3", "3", "3"},
+		{"above max", "5", "", "", "4", "4", "4", "4"},
+	} {
+		for _, mode := range []struct {
+			name      string
+			flag      *bool
+			wantLimit string
+		}{
+			{"legacy", nil, tt.wantMirror},
+			{"false", proto.Bool(false), tt.wantFalse},
+			{"true", proto.Bool(true), tt.wantMirror},
+		} {
+			t.Run(tt.name+"/"+mode.name, func(t *testing.T) {
+				tmpl := &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{
+					Resources: &core.Resources{Requests: cpu(tt.request), Limits: cpu(tt.limit)},
+				}}}
+				meta := metadataWithDefaults(t, tmpl, &task.TaskResourceDefaults{
+					Requests: cpu(tt.min), Max: cpu(tt.max), MirrorLimitsRequest: mode.flag,
+				})
+				got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true)
+				require.Equal(t, tt.wantRequest, got.Requests.Cpu().String())
+				require.Equal(t, mode.wantLimit, got.Limits.Cpu().String())
+			})
+		}
+	}
+}
+
+func metadataWithDefaults(t *testing.T, tmpl *core.TaskTemplate, defaults *task.TaskResourceDefaults) pluginsCore.TaskExecutionMetadata {
+	t.Helper()
+	data, err := proto.Marshal(tmpl)
+	require.NoError(t, err)
+	settings, err := proto.Marshal(defaults)
+	require.NoError(t, err)
+	meta, err := NewTaskExecutionMetadata(&flyteorgv1.TaskAction{Spec: flyteorgv1.TaskActionSpec{
+		TaskTemplate: data, TaskResourceDefaults: settings,
+	}})
+	require.NoError(t, err)
+	return meta
+}
+
+func TestMirrorLimitsRequestPod(t *testing.T) {
+	pod := &v1.PodSpec{Containers: []v1.Container{
+		{Name: "sidecar", Resources: v1.ResourceRequirements{Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("100m")}}},
+		{Name: "main", Resources: v1.ResourceRequirements{
+			Requests: v1.ResourceList{v1.ResourceCPU: resource.MustParse("2"), v1.ResourceEphemeralStorage: resource.MustParse("1Gi")},
+			Limits:   v1.ResourceList{v1.ResourceMemory: resource.MustParse("3Gi"), v1.ResourceCPU: resource.MustParse("0")},
+		}},
+	}}
+	spec, err := utils.MarshalObjToStruct(pod)
+	require.NoError(t, err)
+	tmpl := &core.TaskTemplate{Config: map[string]string{flytek8s.PrimaryContainerKey: "main"},
+		Target: &core.TaskTemplate_K8SPod{K8SPod: &core.K8SPod{PodSpec: spec}}}
+	meta := metadataWithDefaults(t, tmpl, &task.TaskResourceDefaults{
+		MirrorLimitsRequest: proto.Bool(false),
+		Max: []*core.Resources_ResourceEntry{
+			{Name: core.Resources_CPU, Value: "4"},
+			{Name: core.Resources_MEMORY, Value: "8Gi"},
+			{Name: core.Resources_EPHEMERAL_STORAGE, Value: "5Gi"},
+			{Name: core.Resources_GPU, Value: "2"},
+		},
+	})
+	params := template.Parameters{TaskExecMetadata: meta}
+	main := &pod.Containers[1]
+	require.NoError(t, flytek8s.AddFlyteCustomizationsToContainer(t.Context(), params,
+		flytek8s.ResourceCustomizationModeMergeExistingResources, main, nil))
+	require.Equal(t, "2", main.Resources.Requests.Cpu().String())
+	require.Equal(t, "4", main.Resources.Limits.Cpu().String())
+	require.Equal(t, "3Gi", main.Resources.Limits.Memory().String())
+	require.Equal(t, "1Gi", main.Resources.Requests.StorageEphemeral().String())
+	require.Equal(t, "5Gi", main.Resources.Limits.StorageEphemeral().String())
+	require.Len(t, main.Resources.Limits, 3)
+	sidecar := &pod.Containers[0]
+	require.NoError(t, flytek8s.AddFlyteCustomizationsToContainer(t.Context(), params,
+		flytek8s.ResourceCustomizationModeEnsureExistingResourcesInRange, sidecar, nil))
+	require.Equal(t, "100m", sidecar.Resources.Requests.Cpu().String())
+	require.True(t, sidecar.Resources.Limits.Cpu().IsZero())
+}
+
+func TestMirrorLimitsRequestMemory(t *testing.T) {
+	tmpl := &core.TaskTemplate{Target: &core.TaskTemplate_Container{Container: &core.Container{}}}
+	meta := metadataWithDefaults(t, tmpl, &task.TaskResourceDefaults{
+		MirrorLimitsRequest: proto.Bool(false),
+		Max: []*core.Resources_ResourceEntry{
+			{Name: core.Resources_MEMORY, Value: "8Gi"},
+			{Name: core.Resources_EPHEMERAL_STORAGE, Value: "5Gi"},
+			{Name: core.Resources_GPU, Value: "2"},
+		},
+	})
+	got := flytek8s.ApplyResourceOverrides(*meta.GetOverrides().GetResources(), *meta.GetPlatformResources(), true)
+	require.Zero(t, got.Requests.Memory().Cmp(resource.MustParse("1Gi")))
+	require.Equal(t, "8Gi", got.Limits.Memory().String())
+	require.Len(t, got.Requests, 2)
+	require.Len(t, got.Limits, 2)
+}
+
+func TestMirrorLimitsRequestDefersInvalidPodToPlugin(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec map[string]any
+	}{
+		{"missing primary", map[string]any{"containers": []any{map[string]any{"name": "other"}}}},
+		{"malformed containers", map[string]any{"containers": "invalid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, err := utils.MarshalObjToStruct(tc.spec)
+			require.NoError(t, err)
+			tmpl := &core.TaskTemplate{
+				Config: map[string]string{flytek8s.PrimaryContainerKey: "main"},
+				Target: &core.TaskTemplate_K8SPod{K8SPod: &core.K8SPod{PodSpec: spec}},
+			}
+			meta := metadataWithDefaults(t, tmpl, &task.TaskResourceDefaults{
+				MirrorLimitsRequest: proto.Bool(false),
+				Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "4"}},
+			})
+			require.Nil(t, meta.GetOverrides().GetResources())
 		})
 	}
 }

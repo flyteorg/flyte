@@ -301,6 +301,7 @@ func TestApplyRunSettingsTaskResourceDefaults(t *testing.T) {
 					{Name: core.Resources_MEMORY, Value: "256Mi"},
 					{Name: core.Resources_EPHEMERAL_STORAGE, Value: "1Gi"},
 				},
+				MirrorLimitsRequest: proto.Bool(false),
 				Max: []*core.Resources_ResourceEntry{
 					{Name: core.Resources_CPU, Value: "1"},
 					{Name: core.Resources_GPU, Value: "2"},
@@ -315,8 +316,9 @@ func TestApplyRunSettingsTaskResourceDefaults(t *testing.T) {
 				Max: &settings.TaskResourceDefaults{Cpu: quantity(stateValue, "1")},
 			}},
 			want: &task.TaskResourceDefaults{
-				Requests: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
-				Max:      []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+				Requests:            []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+				MirrorLimitsRequest: proto.Bool(false),
+				Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
 			},
 		},
 		{
@@ -337,6 +339,42 @@ func TestApplyRunSettingsTaskResourceDefaults(t *testing.T) {
 			want: &task.TaskResourceDefaults{DefaultAccelerator: &core.GPUAccelerator{Device: "nvidia-a100-80gb"}},
 		},
 		{
+			name: "mirror limits request is carried over",
+			spec: &task.RunSpec{},
+			resolved: &settings.Settings{TaskResource: &settings.TaskResourceSettings{
+				MirrorLimitsRequest: &settings.BoolSetting{State: stateValue, BoolValue: true},
+			}},
+			want: &task.TaskResourceDefaults{MirrorLimitsRequest: proto.Bool(true)},
+		},
+		{
+			name: "explicit false is preserved",
+			spec: &task.RunSpec{},
+			resolved: &settings.Settings{TaskResource: &settings.TaskResourceSettings{
+				MirrorLimitsRequest: &settings.BoolSetting{State: stateValue, BoolValue: false},
+			}},
+			want: &task.TaskResourceDefaults{MirrorLimitsRequest: proto.Bool(false)},
+		},
+		{
+			name: "INHERIT mirror limits request is ignored",
+			spec: &task.RunSpec{},
+			resolved: &settings.Settings{TaskResource: &settings.TaskResourceSettings{
+				MirrorLimitsRequest: &settings.BoolSetting{State: stateInherit, BoolValue: true},
+			}},
+			want: nil,
+		},
+		{
+			name: "mirror limits request is carried over with max",
+			spec: &task.RunSpec{},
+			resolved: &settings.Settings{TaskResource: &settings.TaskResourceSettings{
+				Max:                 &settings.TaskResourceDefaults{Cpu: quantity(stateValue, "4")},
+				MirrorLimitsRequest: &settings.BoolSetting{State: stateValue, BoolValue: true},
+			}},
+			want: &task.TaskResourceDefaults{
+				Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "4"}},
+				MirrorLimitsRequest: proto.Bool(true),
+			},
+		},
+		{
 			name: "a caller-supplied value is overwritten",
 			spec: &task.RunSpec{DefaultSettings: &task.DefaultSettings{
 				PodTemplateName: "user-template",
@@ -348,7 +386,8 @@ func TestApplyRunSettingsTaskResourceDefaults(t *testing.T) {
 				Max: &settings.TaskResourceDefaults{Cpu: quantity(stateValue, "1")},
 			}},
 			want: &task.TaskResourceDefaults{
-				Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+				MirrorLimitsRequest: proto.Bool(false),
+				Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
 			},
 		},
 		{
