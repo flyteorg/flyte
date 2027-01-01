@@ -2217,9 +2217,8 @@ func TestCreateRun_StoresLabels(t *testing.T) {
 	}
 }
 
-// TestCreateRun_RejectsNULLabel verifies a label the labels column cannot store is an
-// InvalidArgument rather than a failed insert.
-func TestCreateRun_RejectsNULLabel(t *testing.T) {
+// Invalid metadata must fail before the run is written or enqueued.
+func TestCreateRun_RejectsInvalidMetadata(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{} // no expectations: any CreateAction call fails the test
 	repo := &repoMocks.Repository{}
 	repo.On("ActionRepo").Maybe().Return(actionRepo)
@@ -2227,24 +2226,43 @@ func TestCreateRun_RejectsNULLabel(t *testing.T) {
 	t.Cleanup(func() { actionRepo.AssertExpectations(t) })
 
 	svc := &RunService{
-		repo:          repo,
-		settingsRepo:  noSettings(t),
+		repo: repo,
+		settingsRepo: settingsRepoWith(t, &settings.Settings{
+			Annotations: strMap(stateValue, map[string]string{"team": "ml"}),
+		}),
 		projectClient: newMockProjectClientAlwaysOK(t),
 		storagePrefix: "s3://flyte-data",
 	}
 
-	_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
-		Id: &workflow.CreateRunRequest_RunId{
-			RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rl-nul"},
-		},
-		InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
-		RunSpec: &task.RunSpec{
-			Labels: &task.Labels{Values: map[string]string{"k": "a\x00b"}},
-		},
-		Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
-	}))
-	require.Error(t, err)
-	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	for _, tc := range []struct {
+		name        string
+		labels      map[string]string
+		annotations map[string]string
+	}{
+		{"NUL in label", map[string]string{"k": "a\x00b"}, nil},
+		{"invalid label key", map[string]string{"bad key": "v"}, nil},
+		{"long label value", map[string]string{"k": strings.Repeat("x", 64)}, nil},
+		{"reserved label", map[string]string{"flyte.org/terminal-status-recorded": "true"}, nil},
+		{"invalid annotation key", nil, map[string]string{"bad key": "v"}},
+		// The request alone fits exactly. The annotation from settings puts it over the limit.
+		{"oversized merged annotations", nil, map[string]string{"k": strings.Repeat("x", 256*1024-1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.CreateRun(context.Background(), connect.NewRequest(&workflow.CreateRunRequest{
+				Id: &workflow.CreateRunRequest_RunId{
+					RunId: &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dev", Name: "rl-meta"},
+				},
+				InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{}},
+				RunSpec: &task.RunSpec{
+					Labels:      &task.Labels{Values: tc.labels},
+					Annotations: &task.Annotations{Values: tc.annotations},
+				},
+				Task: &workflow.CreateRunRequest_TaskSpec{TaskSpec: &task.TaskSpec{}},
+			}))
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		})
+	}
 }
 
 // TestCreateRun_AppliesSettingsMaps verifies settings labels, annotations and env vars

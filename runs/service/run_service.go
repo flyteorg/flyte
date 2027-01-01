@@ -342,6 +342,10 @@ func (s *RunService) CreateRun(
 	if err := impl.ValidateLabels(runSpec.GetLabels().GetValues()); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	// Check the effective annotations: individually valid maps can exceed the size limit when merged.
+	if err := validateRunMetadata(runSpec.GetLabels().GetValues(), runSpec.GetAnnotations().GetValues()); err != nil {
+		return nil, err
+	}
 
 	// Check if this is a recovery run and validate it if yes
 	if runSpec.GetRelation().GetRelationType() == common.RelationType_RELATION_TYPE_RECOVER {

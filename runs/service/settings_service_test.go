@@ -531,7 +531,9 @@ func TestValidateSettings(t *testing.T) {
 
 	t.Run("valid settings pass", func(t *testing.T) {
 		assert.NoError(t, validateSettings(&settings.Settings{
-			Run: &settings.RunSettings{MaxActionConcurrency: concurrency(stateValue, 64)},
+			Labels:      strMap(stateValue, map[string]string{"workflows.flyte.org/job": ""}),
+			Annotations: strMap(stateValue, map[string]string{"flyte.org/note": "some text / v1"}),
+			Run:         &settings.RunSettings{MaxActionConcurrency: concurrency(stateValue, 64)},
 			TaskResource: &settings.TaskResourceSettings{
 				Min: &settings.TaskResourceDefaults{Cpu: quantity(stateValue, "500m")},
 				Max: &settings.TaskResourceDefaults{Cpu: quantity(stateValue, "16")},
@@ -555,11 +557,33 @@ func TestValidateSettings(t *testing.T) {
 		}))
 	})
 
+	t.Run("inactive metadata is ignored", func(t *testing.T) {
+		assert.NoError(t, validateSettings(&settings.Settings{
+			Labels:      strMap(stateInherit, map[string]string{"bad key": "v"}),
+			Annotations: strMap(stateUnset, map[string]string{"bad key": "v"}),
+		}))
+	})
+
 	tests := []struct {
 		name     string
 		input    *settings.Settings
 		wantPath string
 	}{
+		{
+			name:     "reserved label",
+			input:    &settings.Settings{Labels: strMap(stateValue, map[string]string{"flyte.org/run": "r"})},
+			wantPath: "flyte.org/run",
+		},
+		{
+			name:     "invalid label value",
+			input:    &settings.Settings{Labels: strMap(stateValue, map[string]string{"team": "a/b"})},
+			wantPath: "labels",
+		},
+		{
+			name:     "invalid annotation key",
+			input:    &settings.Settings{Annotations: strMap(stateValue, map[string]string{"bad key": "v"})},
+			wantPath: "annotations",
+		},
 		{
 			name: "bad min quantity names the min path",
 			input: &settings.Settings{TaskResource: &settings.TaskResourceSettings{
