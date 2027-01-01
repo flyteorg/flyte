@@ -1264,7 +1264,7 @@ services:
 
 ## References
 
-- Protocol Buffers: [queue_service.proto](flyteidl2/workflow/queue_service.proto), [run_service.proto](flyteidl2/workflow/run_service.proto), [state_service.proto](flyteidl2/workflow/state_service.proto)
+- Protocol Buffers: [queue_service.proto](../flyteidl2/workflow/queue_service.proto), [run_service.proto](../flyteidl2/workflow/run_service.proto), [state_service.proto](../flyteidl2/workflow/state_service.proto)
 - Generated Code: `gen/go/flyteidl2/workflow/workflowconnect/`
 - Database Utils: `flytestdlib/database/`
 - Config Management: `flytestdlib/config/`
