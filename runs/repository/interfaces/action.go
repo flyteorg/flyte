@@ -40,6 +40,8 @@ type ActionRepo interface {
 	GetLatestEventByAttempt(ctx context.Context, actionID *common.ActionIdentifier, attempt uint32) (*models.ActionEvent, error)
 	GetAction(ctx context.Context, actionID *common.ActionIdentifier) (*models.Action, error)
 	ListActions(ctx context.Context, input ListResourceInput) ([]*models.Action, error)
+	// CountActions counts the actions matching filter; a nil filter counts every action.
+	CountActions(ctx context.Context, filter Filter) (int64, error)
 	UpdateActionPhase(ctx context.Context, actionID *common.ActionIdentifier, phase common.ActionPhase, attempts uint32, cacheStatus core.CatalogCacheStatus, endTime *time.Time, startTime *time.Time) error
 	// UpdateActionDetailedInfo replaces the serialized RunInfo (detailed_info column).
 	UpdateActionDetailedInfo(ctx context.Context, actionID *common.ActionIdentifier, detailedInfo []byte) error

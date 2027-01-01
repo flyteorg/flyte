@@ -1171,11 +1171,21 @@ func (s *RunService) ListRuns(
 		protoRuns[i] = s.convertRunToProto(run)
 	}
 
-	logger.Debugf(ctx, "Listed %d runs", len(actions))
-	return connect.NewResponse(&workflow.ListRunsResponse{
+	resp := &workflow.ListRunsResponse{
 		Runs:  protoRuns,
 		Token: nextToken,
-	}), nil
+	}
+	if req.Msg.GetIncludeTotalCount() {
+		total, err := s.repo.ActionRepo().CountActions(ctx, listInput.Filter)
+		if err != nil {
+			logger.Errorf(ctx, "Failed to count runs: %v", err)
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		resp.TotalCount = &total
+	}
+
+	logger.Debugf(ctx, "Listed %d runs", len(actions))
+	return connect.NewResponse(resp), nil
 }
 
 // ListActions lists actions for a run

@@ -833,6 +833,42 @@ func TestListRuns(t *testing.T) {
 	}
 }
 
+func TestListRuns_TotalCount(t *testing.T) {
+	t.Run("counted with the list filter when requested", func(t *testing.T) {
+		actionRepo, _, svc := newTestService(t)
+		var listed interfaces.ListResourceInput
+		actionRepo.On("ListActions", mock.Anything, mock.MatchedBy(func(input interfaces.ListResourceInput) bool {
+			listed = input
+			return true
+		})).Return([]*models.Run{}, nil).Once()
+		actionRepo.On("CountActions", mock.Anything, mock.MatchedBy(func(filter interfaces.Filter) bool {
+			return filter == listed.Filter
+		})).Return(int64(42), nil).Once()
+
+		got, err := svc.ListRuns(context.Background(), connect.NewRequest(&workflow.ListRunsRequest{
+			ScopeBy:           &workflow.ListRunsRequest_Org{Org: "org"},
+			Request:           &common.ListRequest{Limit: 1},
+			IncludeTotalCount: true,
+		}))
+		require.NoError(t, err)
+		require.NotNil(t, got.Msg.TotalCount)
+		assert.Equal(t, int64(42), got.Msg.GetTotalCount())
+	})
+
+	t.Run("not counted by default", func(t *testing.T) {
+		actionRepo, _, svc := newTestService(t)
+		actionRepo.On("ListActions", mock.Anything, mock.Anything).Return([]*models.Run{}, nil).Once()
+
+		got, err := svc.ListRuns(context.Background(), connect.NewRequest(&workflow.ListRunsRequest{
+			ScopeBy: &workflow.ListRunsRequest_Org{Org: "org"},
+			Request: &common.ListRequest{Limit: 1},
+		}))
+		require.NoError(t, err)
+		assert.Nil(t, got.Msg.TotalCount)
+		actionRepo.AssertNotCalled(t, "CountActions", mock.Anything, mock.Anything)
+	})
+}
+
 // TestListRuns_SearchFilter verifies the console's synthetic "search" filter is resolved
 // into the run-name-or-task-name predicate before the allow-list parser sees the request,
 // that plain column filters still pass through alongside it, and that the caller's request

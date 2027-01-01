@@ -157,7 +157,7 @@ class GetActionLogContextResponse(_message.Message):
     def __init__(self, log_context: _Optional[_Union[_execution_pb2.LogContext, _Mapping]] = ..., cluster: _Optional[str] = ..., start_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., end_time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class ListRunsRequest(_message.Message):
-    __slots__ = ["request", "org", "project_id", "trigger_name", "task_name", "task_id", "paused_actions_only"]
+    __slots__ = ["request", "org", "project_id", "trigger_name", "task_name", "task_id", "paused_actions_only", "include_total_count"]
     REQUEST_FIELD_NUMBER: _ClassVar[int]
     ORG_FIELD_NUMBER: _ClassVar[int]
     PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -165,6 +165,7 @@ class ListRunsRequest(_message.Message):
     TASK_NAME_FIELD_NUMBER: _ClassVar[int]
     TASK_ID_FIELD_NUMBER: _ClassVar[int]
     PAUSED_ACTIONS_ONLY_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_TOTAL_COUNT_FIELD_NUMBER: _ClassVar[int]
     request: _list_pb2.ListRequest
     org: str
     project_id: _identifier_pb2.ProjectIdentifier
@@ -172,15 +173,18 @@ class ListRunsRequest(_message.Message):
     task_name: _task_definition_pb2.TaskName
     task_id: _task_definition_pb2.TaskIdentifier
     paused_actions_only: bool
-    def __init__(self, request: _Optional[_Union[_list_pb2.ListRequest, _Mapping]] = ..., org: _Optional[str] = ..., project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ..., trigger_name: _Optional[_Union[_identifier_pb2.TriggerName, _Mapping]] = ..., task_name: _Optional[_Union[_task_definition_pb2.TaskName, _Mapping]] = ..., task_id: _Optional[_Union[_task_definition_pb2.TaskIdentifier, _Mapping]] = ..., paused_actions_only: bool = ...) -> None: ...
+    include_total_count: bool
+    def __init__(self, request: _Optional[_Union[_list_pb2.ListRequest, _Mapping]] = ..., org: _Optional[str] = ..., project_id: _Optional[_Union[_identifier_pb2.ProjectIdentifier, _Mapping]] = ..., trigger_name: _Optional[_Union[_identifier_pb2.TriggerName, _Mapping]] = ..., task_name: _Optional[_Union[_task_definition_pb2.TaskName, _Mapping]] = ..., task_id: _Optional[_Union[_task_definition_pb2.TaskIdentifier, _Mapping]] = ..., paused_actions_only: bool = ..., include_total_count: bool = ...) -> None: ...
 
 class ListRunsResponse(_message.Message):
-    __slots__ = ["runs", "token"]
+    __slots__ = ["runs", "token", "total_count"]
     RUNS_FIELD_NUMBER: _ClassVar[int]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_COUNT_FIELD_NUMBER: _ClassVar[int]
     runs: _containers.RepeatedCompositeFieldContainer[_run_definition_pb2.Run]
     token: str
-    def __init__(self, runs: _Optional[_Iterable[_Union[_run_definition_pb2.Run, _Mapping]]] = ..., token: _Optional[str] = ...) -> None: ...
+    total_count: int
+    def __init__(self, runs: _Optional[_Iterable[_Union[_run_definition_pb2.Run, _Mapping]]] = ..., token: _Optional[str] = ..., total_count: _Optional[int] = ...) -> None: ...
 
 class WatchRunsRequest(_message.Message):
     __slots__ = ["org", "cluster_id", "project_id", "task_id"]

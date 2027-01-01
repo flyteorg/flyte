@@ -717,6 +717,26 @@ func (r *actionRepo) ListActions(ctx context.Context, input interfaces.ListResou
 	return actions, nil
 }
 
+// CountActions counts the actions matching filter; a nil filter counts every action.
+func (r *actionRepo) CountActions(ctx context.Context, filter interfaces.Filter) (int64, error) {
+	query := "SELECT COUNT(*) FROM actions"
+	var args []interface{}
+	if filter != nil {
+		expr, err := filter.QueryExpression("")
+		if err != nil {
+			return 0, fmt.Errorf("failed to build filter expression: %w", err)
+		}
+		query += " WHERE " + expr.Query
+		args = expr.Args
+	}
+
+	var count int64
+	if err := sqlx.GetContext(ctx, r.db, &count, sqlx.Rebind(sqlx.DOLLAR, query), args...); err != nil {
+		return 0, fmt.Errorf("failed to count actions: %w", err)
+	}
+	return count, nil
+}
+
 // UpdateActionPhase updates the phase of an action.
 // endTime should be set when the action reaches a terminal phase.
 func (r *actionRepo) UpdateActionPhase(

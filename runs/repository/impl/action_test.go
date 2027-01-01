@@ -548,6 +548,35 @@ func TestListRuns_HasPausedActionFilter(t *testing.T) {
 	assert.False(t, runs[0].ParentActionName.Valid, "only the root action should be returned")
 }
 
+func TestCountActions(t *testing.T) {
+	db := setupActionDB(t)
+	defer func() { db.Exec("DELETE FROM actions") }()
+	actionRepo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	succeeded := int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED)
+	for _, a := range []*models.Action{
+		{Project: "proj1", Domain: "domain1", RunName: "run-1", Name: rootActionName, Phase: succeeded},
+		{Project: "proj1", Domain: "domain1", RunName: "run-2", Name: rootActionName, Phase: succeeded},
+		{Project: "proj1", Domain: "domain1", RunName: "run-3", Name: rootActionName,
+			Phase: int32(common.ActionPhase_ACTION_PHASE_FAILED)},
+		{Project: "proj1", Domain: "domain1", RunName: "run-1", Name: "child",
+			ParentActionName: sql.NullString{String: rootActionName, Valid: true}, Phase: succeeded},
+	} {
+		_, err := actionRepo.CreateAction(ctx, a, false)
+		require.NoError(t, err)
+	}
+
+	count, err := actionRepo.CountActions(ctx, NewIsRootActionFilter().And(NewEqualFilter("phase", succeeded)))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), count, "only succeeded root actions are counted")
+
+	count, err = actionRepo.CountActions(ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), count)
+}
+
 func TestCountActiveActionsByPhase(t *testing.T) {
 	db := setupActionDB(t)
 	actionRepo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
