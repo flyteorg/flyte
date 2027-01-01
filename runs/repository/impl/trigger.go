@@ -1,10 +1,12 @@
 package impl
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +33,9 @@ func (r *triggerRepo) SaveTrigger(ctx context.Context, trigger *models.Trigger, 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := lockTaskTriggers(ctx, tx, trigger.Project, trigger.Domain, trigger.TaskName); err != nil {
+		return nil, err
+	}
 	if err := upsertTrigger(ctx, tx, trigger, expectedRevision); err != nil {
 		logger.Errorf(ctx, "SaveTrigger failed for %s/%s/%s/%s: %v",
 			trigger.Project, trigger.Domain, trigger.TaskName, trigger.Name, err)
@@ -216,6 +221,10 @@ func (r *triggerRepo) UpdateTriggers(ctx context.Context, keys []interfaces.Trig
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := lockTasksOfTriggers(ctx, tx, keys); err != nil {
+		return err
+	}
+
 	for _, key := range keys {
 		var t models.Trigger
 		err := tx.QueryRowxContext(ctx, `
@@ -261,6 +270,10 @@ func (r *triggerRepo) DeleteTriggers(ctx context.Context, keys []interfaces.Trig
 		return fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if err := lockTasksOfTriggers(ctx, tx, keys); err != nil {
+		return err
+	}
 
 	for _, key := range keys {
 		var t models.Trigger
@@ -320,18 +333,24 @@ func insertTriggerRevision(ctx context.Context, tx *sqlx.Tx, t *models.Trigger, 
 	return nil
 }
 
-// listTaskTriggers returns the names of all non-deleted triggers for a given task (across all task versions).
-func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]string, error) {
-	var names []string
-	err := sqlx.SelectContext(ctx, tx, &names,
-		`SELECT name FROM triggers
+// taskTriggerRef identifies a non-deleted trigger of a task and the task version it currently targets.
+type taskTriggerRef struct {
+	Name        string `db:"name"`
+	TaskVersion string `db:"task_version"`
+}
+
+// listTaskTriggers returns all non-deleted triggers for a given task (across all task versions).
+func listTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) ([]taskTriggerRef, error) {
+	var refs []taskTriggerRef
+	err := sqlx.SelectContext(ctx, tx, &refs,
+		`SELECT name, task_version FROM triggers
 		 WHERE project = $1 AND domain = $2 AND task_name = $3
 		   AND deleted_at IS NULL`,
 		project, domain, taskName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list task triggers: %w", err)
 	}
-	return names, nil
+	return refs, nil
 }
 
 // softDeleteTrigger soft-deletes a trigger by name and appends a DELETE revision snapshot.
@@ -354,6 +373,40 @@ func softDeleteTrigger(ctx context.Context, tx *sqlx.Tx, project, domain, taskNa
 		return fmt.Errorf("failed to soft-delete trigger %q: %w", name, err)
 	}
 	return insertTriggerRevision(ctx, tx, &t, triggerpb.TriggerRevisionAction_TRIGGER_REVISION_ACTION_DELETE)
+}
+
+// lockTaskTriggers serializes transactions that write a task or its triggers, using a
+// transaction-scoped advisory lock keyed by the task identity. Unlike row locks it also
+// covers rows that do not exist yet, and it keeps writers that touch several task versions
+// from locking those versions' rows in conflicting orders.
+func lockTaskTriggers(ctx context.Context, tx *sqlx.Tx, project, domain, taskName string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		strings.Join([]string{"task-triggers", project, domain, taskName}, "/")); err != nil {
+		return fmt.Errorf("failed to lock triggers of task %s/%s/%s: %w", project, domain, taskName, err)
+	}
+	return nil
+}
+
+// lockTasksOfTriggers takes the lock of every task that owns one of the given triggers. Tasks are
+// locked in a fixed order so concurrent bulk writers cannot wait for each other.
+func lockTasksOfTriggers(ctx context.Context, tx *sqlx.Tx, keys []interfaces.TriggerNameKey) error {
+	tasks := make([]interfaces.TriggerNameKey, 0, len(keys))
+	for _, key := range keys {
+		tasks = append(tasks, interfaces.TriggerNameKey{Project: key.Project, Domain: key.Domain, TaskName: key.TaskName})
+	}
+	slices.SortFunc(tasks, func(a, b interfaces.TriggerNameKey) int {
+		return cmp.Or(
+			cmp.Compare(a.Project, b.Project),
+			cmp.Compare(a.Domain, b.Domain),
+			cmp.Compare(a.TaskName, b.TaskName),
+		)
+	})
+	for _, task := range slices.Compact(tasks) {
+		if err := lockTaskTriggers(ctx, tx, task.Project, task.Domain, task.TaskName); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // refreshTaskTriggerMeta is the single source of truth for the denormalized
