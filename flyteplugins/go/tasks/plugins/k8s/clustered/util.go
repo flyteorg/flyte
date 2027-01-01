@@ -124,7 +124,7 @@ func currentRestartPods(jobSet *jobsetv1alpha2.JobSet, pods []v1.Pod) []v1.Pod {
 	return kept
 }
 
-// firstFailedPod returns the failed pod whose containers terminated earliest, or nil if
+// firstFailedPod returns the failed pod whose containers failed earliest, or nil if
 // none failed. Pod name breaks ties so the choice is deterministic.
 func firstFailedPod(pods []v1.Pod) *v1.Pod {
 	var first *v1.Pod
@@ -142,13 +142,13 @@ func firstFailedPod(pods []v1.Pod) *v1.Pod {
 	return first
 }
 
-// failedAt is when the pod failed: when its first container terminated, else the pod's
-// last condition change (a worker killed with its node often has no container status),
+// failedAt is when the pod failed: when its first container failed (a sidecar that completed
+// says nothing about the failure), else the pod's last condition change (a worker killed with its node often has no container status),
 // else its creation time.
 func failedAt(pod *v1.Pod) time.Time {
 	var at time.Time
 	for _, status := range pod.Status.ContainerStatuses {
-		if terminated := status.State.Terminated; terminated != nil && !terminated.FinishedAt.IsZero() {
+		if terminated := status.State.Terminated; terminated != nil && terminated.ExitCode != 0 && !terminated.FinishedAt.IsZero() {
 			if at.IsZero() || terminated.FinishedAt.Time.Before(at) {
 				at = terminated.FinishedAt.Time
 			}

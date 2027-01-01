@@ -1950,10 +1950,10 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 
 	// A container that exited non-zero on its own is the application reporting failure, not the
 	// missing kubelet record the fallback below assumes. Only main containers are considered: the
-	// co-pilot runs as init containers. When a pod has exactly one main container, that
-	// container's exit status is taken as the task's result.
-	if code == "UnknownError" && len(status.ContainerStatuses) == 1 {
-		if t := status.ContainerStatuses[0].State.Terminated; t != nil &&
+	// co-pilot runs as init containers. The primary container's exit status is taken as the
+	// task's result, or that of the only main container when a pod has exactly one.
+	if code == "UnknownError" {
+		if t := taskTermination(status.ContainerStatuses, primaryContainerName); t != nil &&
 			t.ExitCode > 0 && t.ExitCode <= maxUserExitCode && !isTerminationStatusSynthesized(t) {
 			if t.Reason != "" {
 				code = t.Reason
@@ -2002,6 +2002,20 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 
 	logger.Warnf(ctx, "Pod failed with a user error. Code: %s, Message: %s", code, message)
 	return pluginsCore.PhaseInfoRetryableFailure(code, message, &info), nil
+}
+
+// taskTermination returns how the main container that runs the task terminated: the primary one, or
+// the only one there is. It returns nil if that container has not terminated or cannot be told.
+func taskTermination(statuses []v1.ContainerStatus, primaryContainerName string) *v1.ContainerStateTerminated {
+	if len(statuses) == 1 {
+		return statuses[0].State.Terminated
+	}
+	for _, c := range statuses {
+		if c.Name == primaryContainerName {
+			return c.State.Terminated
+		}
+	}
+	return nil
 }
 
 // isTerminationStatusSynthesized reports whether a container's terminated status was fabricated by

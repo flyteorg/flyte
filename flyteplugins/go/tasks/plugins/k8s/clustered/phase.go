@@ -15,6 +15,7 @@ import (
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/ioutils"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/k8s"
 	"github.com/flyteorg/flyte/v2/flytestdlib/logger"
 	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
@@ -78,7 +79,12 @@ func (clusteredResourceHandler) GetTaskPhase(ctx context.Context, pluginContext 
 				return phase, nil
 			}
 		}
-		return pluginsCore.PhaseInfoRetryableFailure(condition.Reason, condition.Message, &taskInfo), nil
+		phase := pluginsCore.PhaseInfoRetryableFailure(condition.Reason, condition.Message, &taskInfo)
+		// The condition doesn't say why the JobSet failed, so ask the worker that failed first.
+		if failedForSystemReason(ctx, jobSet, pods, &taskInfo) {
+			return phase, nil
+		}
+		return honorNonRecoverableError(ctx, pluginContext, phase, &taskInfo), nil
 	}
 
 	// 2. Has the whole gang ever been up?
@@ -141,7 +147,7 @@ func beforeStart(
 		return waiting(reason + conditionDetail(condition))
 	}
 
-	if phase, ok := fatalFailure(ctx, jobSet, pods, maxRestarts, taskInfo); ok {
+	if phase, ok := fatalFailure(ctx, pluginContext, jobSet, pods, maxRestarts, taskInfo); ok {
 		return phase
 	}
 
@@ -201,7 +207,7 @@ func afterStart(
 		return runningPhaseInfo(taskInfo, fmt.Sprintf("restart in progress (attempt %d)", jobSet.Status.Restarts))
 	}
 
-	if phase, ok := fatalFailure(ctx, jobSet, pods, maxRestarts, taskInfo); ok {
+	if phase, ok := fatalFailure(ctx, pluginContext, jobSet, pods, maxRestarts, taskInfo); ok {
 		return phase
 	}
 	return runningPhaseInfo(taskInfo, runningReason(jobSet.Status.Restarts))
@@ -469,6 +475,7 @@ func hasJobSetStarted(jobSet *jobsetv1alpha2.JobSet, pluginState k8s.PluginState
 // pending state on any worker, or a failed worker once the JobSet has no restarts left.
 func fatalFailure(
 	ctx context.Context,
+	pluginContext k8s.PluginContext,
 	jobSet *jobsetv1alpha2.JobSet,
 	pods []v1.Pod,
 	maxRestarts int32,
@@ -477,7 +484,46 @@ func fatalFailure(
 	if phase, ok := pendingFailure(ctx, pods, taskInfo); ok {
 		return phase, true
 	}
-	return failedWithBudgetExhausted(ctx, jobSet, pods, maxRestarts, taskInfo)
+	phase, ok := failedWithBudgetExhausted(ctx, jobSet, pods, maxRestarts, taskInfo)
+	if ok {
+		phase = honorNonRecoverableError(ctx, pluginContext, phase, taskInfo)
+	}
+	return phase, ok
+}
+
+// honorNonRecoverableError makes a retryable worker failure permanent when the task's error file
+// says that a retry can't help, for example because it raised NonRecoverableError. The exit code of
+// a worker can't tell: rank 0 writes error.pb, and then fails its pod so that the JobSet notices.
+//
+// Only call it once the JobSet has no restarts left, since a restarted rank 0 removes the file.
+// Failures the platform caused stay retryable. If the file can't be read, the phase is unchanged.
+func honorNonRecoverableError(
+	ctx context.Context,
+	pluginContext k8s.PluginContext,
+	phase pluginsCore.PhaseInfo,
+	taskInfo *pluginsCore.TaskInfo,
+) pluginsCore.PhaseInfo {
+	if phase.Phase() != pluginsCore.PhaseRetryableFailure || phase.Err().GetKind() == core.ExecutionError_SYSTEM {
+		return phase
+	}
+	reader := ioutils.NewRemoteFileOutputReader(ctx, pluginContext.DataStore(), pluginContext.OutputWriter(), 0)
+	exists, err := reader.IsError(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "failed to check for the task's error file; the failure stays retryable: %v", err)
+		return phase
+	}
+	if !exists {
+		return phase
+	}
+	taskErr, err := reader.ReadError(ctx)
+	if err != nil {
+		logger.Warnf(ctx, "failed to read the task's error file; the failure stays retryable: %v", err)
+		return phase
+	}
+	if taskErr.IsRecoverable {
+		return phase
+	}
+	return pluginsCore.PhaseInfoFailed(pluginsCore.PhasePermanentFailure, taskErr.ExecutionError, taskInfo)
 }
 
 // pendingFailure reports the first pending worker whose state is fatal (for example an
@@ -529,6 +575,21 @@ func failedWithBudgetExhausted(
 		return phase, true
 	}
 	return pluginsCore.PhaseInfoUndefined, false
+}
+
+// failedForSystemReason reports whether the first worker to fail was stopped by the platform, for
+// example by a node shutdown. It is false when the pods are already gone.
+func failedForSystemReason(ctx context.Context, jobSet *jobsetv1alpha2.JobSet, pods []v1.Pod, taskInfo *pluginsCore.TaskInfo) bool {
+	pod := firstFailedPod(pods)
+	if pod == nil {
+		return false
+	}
+	phase, err := flytek8s.DemystifyFailure(ctx, pod.Status, *taskInfo, jobSet.Annotations[primaryContainerAnnotation])
+	if err != nil {
+		logger.Warnf(ctx, "failed to inspect failed pod %s: %v", pod.Name, err)
+		return false
+	}
+	return phase.Err().GetKind() == core.ExecutionError_SYSTEM
 }
 
 // maybeSystemRetryOnMaintenance inspects the workers after a JobSetFailed condition. If
