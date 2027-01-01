@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,43 @@ func replacePrimaryContainer(spec *v1.PodSpec, primaryContainerName string, cont
 		}
 	}
 	return errors.Errorf(errors.BadTaskSpecification, "primary container [%v] not found in pod spec", primaryContainerName)
+}
+
+// applyGroupResources replaces the primary container's resources with the ones set on the scheduler or worker group, if
+// any. The pod spec was built from the task's own resources, so the tolerations and node selectors that the group's
+// resources need are added. The ones that the task's own resources needed are kept.
+func applyGroupResources(podSpec *v1.PodSpec, primaryContainerName string, groupResources *core.Resources,
+	accelerator *core.GPUAccelerator, teMetadata pluginsCore.TaskExecutionMetadata) error {
+	if len(groupResources.GetRequests()) == 0 && len(groupResources.GetLimits()) == 0 {
+		return nil
+	}
+
+	primaryContainer, err := flytek8s.GetContainer(podSpec, primaryContainerName)
+	if err != nil {
+		return err
+	}
+	resources, err := flytek8s.ToK8sResourceRequirements(groupResources)
+	if err != nil {
+		return err
+	}
+	// Rename "gpu" to the accelerator's resource name first. ApplyK8sResourceOverrides only recognizes the latter.
+	flytek8s.SanitizeGPUResourceRequirements(resources, accelerator)
+	primaryContainer.Resources = flytek8s.ApplyK8sResourceOverrides(teMetadata, resources)
+	if err := replacePrimaryContainer(podSpec, primaryContainerName, *primaryContainer); err != nil {
+		return err
+	}
+
+	// The pod spec already has the interruptible tolerations.
+	for _, toleration := range flytek8s.GetPodTolerations(false, primaryContainer.Resources) {
+		if !slices.ContainsFunc(podSpec.Tolerations, func(t v1.Toleration) bool { return t.MatchToleration(&toleration) }) {
+			podSpec.Tolerations = append(podSpec.Tolerations, toleration)
+		}
+	}
+	flytek8s.AddTolerationsForExtendedResources(podSpec)
+	if accelerator != nil {
+		flytek8s.ApplyGPUNodeSelectors(podSpec, accelerator)
+	}
+	return nil
 }
 
 type daskResourceHandler struct {
@@ -146,7 +184,12 @@ func (p daskResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsC
 	mergeMapInto(taskCtx.TaskExecutionMetadata().GetAnnotations(), objectMeta.Annotations)
 	mergeMapInto(taskCtx.TaskExecutionMetadata().GetLabels(), objectMeta.Labels)
 
-	workerSpec, err := createWorkerSpec(daskJob.Workers, podSpec, primaryContainerName, taskCtx.TaskExecutionMetadata())
+	accelerator := flytek8s.ApplyExtendedResourcesOverrides(
+		taskTemplate.GetExtendedResources(),
+		taskCtx.TaskExecutionMetadata().GetOverrides().GetExtendedResources(),
+	).GetGpuAccelerator()
+
+	workerSpec, err := createWorkerSpec(daskJob.Workers, podSpec, primaryContainerName, accelerator, taskCtx.TaskExecutionMetadata())
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +199,7 @@ func (p daskResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsC
 	if err != nil {
 		return nil, err
 	}
-	schedulerSpec, err := createSchedulerSpec(daskJob.Scheduler, clusterName, nonInterruptiblePodSpec, primaryContainerName, taskCtx.TaskExecutionMetadata(), dashboardPrefix)
+	schedulerSpec, err := createSchedulerSpec(daskJob.Scheduler, clusterName, nonInterruptiblePodSpec, primaryContainerName, accelerator, taskCtx.TaskExecutionMetadata(), dashboardPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +221,12 @@ func (p daskResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsC
 }
 
 func createWorkerSpec(cluster *plugins.DaskWorkerGroup, podSpec *v1.PodSpec, primaryContainerName string,
-	teMetadata pluginsCore.TaskExecutionMetadata) (*daskAPI.WorkerSpec, error) {
+	accelerator *core.GPUAccelerator, teMetadata pluginsCore.TaskExecutionMetadata) (*daskAPI.WorkerSpec, error) {
 	workerPodSpec := podSpec.DeepCopy()
+	// Set custom resources
+	if err := applyGroupResources(workerPodSpec, primaryContainerName, cluster.GetResources(), accelerator, teMetadata); err != nil {
+		return nil, err
+	}
 	primaryContainer, err := flytek8s.GetContainer(workerPodSpec, primaryContainerName)
 	if err != nil {
 		return nil, err
@@ -191,22 +238,6 @@ func createWorkerSpec(cluster *plugins.DaskWorkerGroup, podSpec *v1.PodSpec, pri
 		primaryContainer.Image = cluster.GetImage()
 	}
 
-	// Set custom resources
-	resources := &primaryContainer.Resources
-	clusterResources := cluster.GetResources()
-	if len(clusterResources.GetRequests()) >= 1 || len(clusterResources.GetLimits()) >= 1 {
-		resources, err = flytek8s.ToK8sResourceRequirements(cluster.GetResources())
-		if err != nil {
-			return nil, err
-		}
-
-		*resources = flytek8s.ApplyK8sResourceOverrides(teMetadata, resources)
-	}
-	if resources == nil {
-		resources = &v1.ResourceRequirements{}
-	}
-	primaryContainer.Resources = *resources
-
 	// Set custom args
 	workerArgs := []string{
 		"dask",
@@ -216,8 +247,8 @@ func createWorkerSpec(cluster *plugins.DaskWorkerGroup, podSpec *v1.PodSpec, pri
 	}
 	// If limits are set, append `--nthreads` and `--memory-limit` as per these docs:
 	// https://kubernetes.dask.org/en/latest/kubecluster.html?#best-practices
-	if resources.Limits != nil {
-		limits := resources.Limits
+	if primaryContainer.Resources.Limits != nil {
+		limits := primaryContainer.Resources.Limits
 		if limits.Cpu() != nil {
 			cpuCount := fmt.Sprintf("%v", limits.Cpu().Value())
 			workerArgs = append(workerArgs, "--nthreads", cpuCount)
@@ -244,8 +275,12 @@ func createWorkerSpec(cluster *plugins.DaskWorkerGroup, podSpec *v1.PodSpec, pri
 }
 
 func createSchedulerSpec(scheduler *plugins.DaskScheduler, clusterName string, podSpec *v1.PodSpec, primaryContainerName string,
-	teMetadata pluginsCore.TaskExecutionMetadata, dashboardPrefix string) (*daskAPI.SchedulerSpec, error) {
+	accelerator *core.GPUAccelerator, teMetadata pluginsCore.TaskExecutionMetadata, dashboardPrefix string) (*daskAPI.SchedulerSpec, error) {
 	schedulerPodSpec := podSpec.DeepCopy()
+	// Override resources if applicable
+	if err := applyGroupResources(schedulerPodSpec, primaryContainerName, scheduler.GetResources(), accelerator, teMetadata); err != nil {
+		return nil, err
+	}
 	primaryContainer, err := flytek8s.GetContainer(schedulerPodSpec, primaryContainerName)
 	if err != nil {
 		return nil, err
@@ -256,19 +291,6 @@ func createSchedulerSpec(scheduler *plugins.DaskScheduler, clusterName string, p
 	if scheduler.GetImage() != "" {
 		primaryContainer.Image = scheduler.GetImage()
 	}
-
-	// Override resources if applicable
-	resources := &primaryContainer.Resources
-	schedulerResources := scheduler.GetResources()
-	if len(schedulerResources.GetRequests()) >= 1 || len(schedulerResources.GetLimits()) >= 1 {
-		resources, err = flytek8s.ToK8sResourceRequirements(scheduler.GetResources())
-		if err != nil {
-			return nil, err
-		}
-
-		*resources = flytek8s.ApplyK8sResourceOverrides(teMetadata, resources)
-	}
-	primaryContainer.Resources = *resources
 
 	// Override args. When a dashboard prefix is derived from the configured
 	// log templates (see dashboardPrefixFromLogConfig), point the scheduler's
