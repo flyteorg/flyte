@@ -10,6 +10,7 @@ import (
 
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
 	"github.com/flyteorg/flyte/v2/runs/repository/interfaces"
 )
 
@@ -36,6 +37,13 @@ func NewRunActionsFilter(runID *common.RunIdentifier) interfaces.Filter {
 	return NewEqualFilter("project", runID.GetProject()).
 		And(NewEqualFilter("domain", runID.GetDomain())).
 		And(NewEqualFilter("run_name", runID.GetName()))
+}
+
+// NewChildTracesFilter creates a filter for the trace actions under a parent action.
+func NewChildTracesFilter(parentID *common.ActionIdentifier) interfaces.Filter {
+	return NewRunActionsFilter(parentID.GetRun()).
+		And(NewEqualFilter("parent_action_name", parentID.GetName())).
+		And(NewEqualFilter("action_type", int32(workflow.ActionType_ACTION_TYPE_TRACE)))
 }
 
 // basicFilter implements the Filter interface for simple field comparisons

@@ -450,6 +450,18 @@ func (c *ActionsClient) ListChildActions(ctx context.Context, parentActionID *co
 	return result, nil
 }
 
+// ListChildTraces lists the parent's trace actions from the run service, as they have no
+// TaskAction CR.
+func (c *ActionsClient) ListChildTraces(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*workflow.ChildTrace, error) {
+	resp, err := c.runClient.ListChildTraces(ctx, connect.NewRequest(&workflow.ListChildTracesRequest{
+		ParentActionId: parentActionID,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg.GetTraces(), nil
+}
+
 // GetTaskAction retrieves a specific TaskAction
 func (c *ActionsClient) GetTaskAction(ctx context.Context, actionID *common.ActionIdentifier) (*executorv1.TaskAction, error) {
 	taskActionName := buildTaskActionName(actionID)

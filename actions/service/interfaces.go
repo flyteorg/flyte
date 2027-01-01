@@ -30,6 +30,9 @@ type ActionsClientInterface interface {
 	// ListChildActions lists all TaskActions that are children of the given parent action.
 	ListChildActions(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*executorv1.TaskAction, error)
 
+	// ListChildTraces lists the trace actions recorded under the given parent action.
+	ListChildTraces(ctx context.Context, parentActionID *common.ActionIdentifier) ([]*workflow.ChildTrace, error)
+
 	// Subscribe creates a new subscription channel for action updates scoped to the given (run, parent action).
 	Subscribe(runID *common.RunIdentifier, parentActionName string) chan *k8s.ActionUpdate
 

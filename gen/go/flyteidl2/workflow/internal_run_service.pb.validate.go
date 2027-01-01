@@ -2520,3 +2520,402 @@ var _ interface {
 	Cause() error
 	ErrorName() string
 } = LookupActionResponseValidationError{}
+
+// Validate checks the field values on ListChildTracesRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListChildTracesRequest) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListChildTracesRequest with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListChildTracesRequestMultiError, or nil if none found.
+func (m *ListChildTracesRequest) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListChildTracesRequest) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetParentActionId()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, ListChildTracesRequestValidationError{
+					field:  "ParentActionId",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, ListChildTracesRequestValidationError{
+					field:  "ParentActionId",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetParentActionId()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return ListChildTracesRequestValidationError{
+				field:  "ParentActionId",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	if len(errors) > 0 {
+		return ListChildTracesRequestMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListChildTracesRequestMultiError is an error wrapping multiple validation
+// errors returned by ListChildTracesRequest.ValidateAll() if the designated
+// constraints aren't met.
+type ListChildTracesRequestMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListChildTracesRequestMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListChildTracesRequestMultiError) AllErrors() []error { return m }
+
+// ListChildTracesRequestValidationError is the validation error returned by
+// ListChildTracesRequest.Validate if the designated constraints aren't met.
+type ListChildTracesRequestValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListChildTracesRequestValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListChildTracesRequestValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListChildTracesRequestValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListChildTracesRequestValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListChildTracesRequestValidationError) ErrorName() string {
+	return "ListChildTracesRequestValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListChildTracesRequestValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListChildTracesRequest.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListChildTracesRequestValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListChildTracesRequestValidationError{}
+
+// Validate checks the field values on ListChildTracesResponse with the rules
+// defined in the proto definition for this message. If any rules are
+// violated, the first error encountered is returned, or nil if there are no violations.
+func (m *ListChildTracesResponse) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ListChildTracesResponse with the
+// rules defined in the proto definition for this message. If any rules are
+// violated, the result is a list of violation errors wrapped in
+// ListChildTracesResponseMultiError, or nil if none found.
+func (m *ListChildTracesResponse) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ListChildTracesResponse) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	for idx, item := range m.GetTraces() {
+		_, _ = idx, item
+
+		if all {
+			switch v := interface{}(item).(type) {
+			case interface{ ValidateAll() error }:
+				if err := v.ValidateAll(); err != nil {
+					errors = append(errors, ListChildTracesResponseValidationError{
+						field:  fmt.Sprintf("Traces[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			case interface{ Validate() error }:
+				if err := v.Validate(); err != nil {
+					errors = append(errors, ListChildTracesResponseValidationError{
+						field:  fmt.Sprintf("Traces[%v]", idx),
+						reason: "embedded message failed validation",
+						cause:  err,
+					})
+				}
+			}
+		} else if v, ok := interface{}(item).(interface{ Validate() error }); ok {
+			if err := v.Validate(); err != nil {
+				return ListChildTracesResponseValidationError{
+					field:  fmt.Sprintf("Traces[%v]", idx),
+					reason: "embedded message failed validation",
+					cause:  err,
+				}
+			}
+		}
+
+	}
+
+	if len(errors) > 0 {
+		return ListChildTracesResponseMultiError(errors)
+	}
+
+	return nil
+}
+
+// ListChildTracesResponseMultiError is an error wrapping multiple validation
+// errors returned by ListChildTracesResponse.ValidateAll() if the designated
+// constraints aren't met.
+type ListChildTracesResponseMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ListChildTracesResponseMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ListChildTracesResponseMultiError) AllErrors() []error { return m }
+
+// ListChildTracesResponseValidationError is the validation error returned by
+// ListChildTracesResponse.Validate if the designated constraints aren't met.
+type ListChildTracesResponseValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ListChildTracesResponseValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ListChildTracesResponseValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ListChildTracesResponseValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ListChildTracesResponseValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ListChildTracesResponseValidationError) ErrorName() string {
+	return "ListChildTracesResponseValidationError"
+}
+
+// Error satisfies the builtin error interface
+func (e ListChildTracesResponseValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sListChildTracesResponse.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ListChildTracesResponseValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ListChildTracesResponseValidationError{}
+
+// Validate checks the field values on ChildTrace with the rules defined in the
+// proto definition for this message. If any rules are violated, the first
+// error encountered is returned, or nil if there are no violations.
+func (m *ChildTrace) Validate() error {
+	return m.validate(false)
+}
+
+// ValidateAll checks the field values on ChildTrace with the rules defined in
+// the proto definition for this message. If any rules are violated, the
+// result is a list of violation errors wrapped in ChildTraceMultiError, or
+// nil if none found.
+func (m *ChildTrace) ValidateAll() error {
+	return m.validate(true)
+}
+
+func (m *ChildTrace) validate(all bool) error {
+	if m == nil {
+		return nil
+	}
+
+	var errors []error
+
+	if all {
+		switch v := interface{}(m.GetActionId()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, ChildTraceValidationError{
+					field:  "ActionId",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, ChildTraceValidationError{
+					field:  "ActionId",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetActionId()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return ChildTraceValidationError{
+				field:  "ActionId",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
+	// no validation rules for Phase
+
+	// no validation rules for OutputUri
+
+	if len(errors) > 0 {
+		return ChildTraceMultiError(errors)
+	}
+
+	return nil
+}
+
+// ChildTraceMultiError is an error wrapping multiple validation errors
+// returned by ChildTrace.ValidateAll() if the designated constraints aren't met.
+type ChildTraceMultiError []error
+
+// Error returns a concatenation of all the error messages it wraps.
+func (m ChildTraceMultiError) Error() string {
+	msgs := make([]string, 0, len(m))
+	for _, err := range m {
+		msgs = append(msgs, err.Error())
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// AllErrors returns a list of validation violation errors.
+func (m ChildTraceMultiError) AllErrors() []error { return m }
+
+// ChildTraceValidationError is the validation error returned by
+// ChildTrace.Validate if the designated constraints aren't met.
+type ChildTraceValidationError struct {
+	field  string
+	reason string
+	cause  error
+	key    bool
+}
+
+// Field function returns field value.
+func (e ChildTraceValidationError) Field() string { return e.field }
+
+// Reason function returns reason value.
+func (e ChildTraceValidationError) Reason() string { return e.reason }
+
+// Cause function returns cause value.
+func (e ChildTraceValidationError) Cause() error { return e.cause }
+
+// Key function returns key value.
+func (e ChildTraceValidationError) Key() bool { return e.key }
+
+// ErrorName returns error name.
+func (e ChildTraceValidationError) ErrorName() string { return "ChildTraceValidationError" }
+
+// Error satisfies the builtin error interface
+func (e ChildTraceValidationError) Error() string {
+	cause := ""
+	if e.cause != nil {
+		cause = fmt.Sprintf(" | caused by: %v", e.cause)
+	}
+
+	key := ""
+	if e.key {
+		key = "key for "
+	}
+
+	return fmt.Sprintf(
+		"invalid %sChildTrace.%s: %s%s",
+		key,
+		e.field,
+		e.reason,
+		cause)
+}
+
+var _ error = ChildTraceValidationError{}
+
+var _ interface {
+	Field() string
+	Reason() string
+	Key() bool
+	Cause() error
+	ErrorName() string
+} = ChildTraceValidationError{}

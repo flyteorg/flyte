@@ -54,6 +54,9 @@ const (
 	// InternalRunServiceLookupActionProcedure is the fully-qualified name of the InternalRunService's
 	// LookupAction RPC.
 	InternalRunServiceLookupActionProcedure = "/flyteidl2.workflow.InternalRunService/LookupAction"
+	// InternalRunServiceListChildTracesProcedure is the fully-qualified name of the
+	// InternalRunService's ListChildTraces RPC.
+	InternalRunServiceListChildTracesProcedure = "/flyteidl2.workflow.InternalRunService/ListChildTraces"
 )
 
 // These variables are the protoreflect.Descriptor objects for the RPCs defined in this package.
@@ -66,6 +69,7 @@ var (
 	internalRunServiceRecordActionEventsMethodDescriptor       = internalRunServiceServiceDescriptor.Methods().ByName("RecordActionEvents")
 	internalRunServiceRecordActionEventStreamMethodDescriptor  = internalRunServiceServiceDescriptor.Methods().ByName("RecordActionEventStream")
 	internalRunServiceLookupActionMethodDescriptor             = internalRunServiceServiceDescriptor.Methods().ByName("LookupAction")
+	internalRunServiceListChildTracesMethodDescriptor          = internalRunServiceServiceDescriptor.Methods().ByName("ListChildTraces")
 )
 
 // InternalRunServiceClient is a client for the flyteidl2.workflow.InternalRunService service.
@@ -84,6 +88,8 @@ type InternalRunServiceClient interface {
 	RecordActionEventStream(context.Context) *connect.BidiStreamForClient[workflow.RecordActionEventStreamRequest, workflow.RecordActionEventStreamResponse]
 	// Look up a single action of a prior run, for the enqueue-time recovery decision.
 	LookupAction(context.Context, *connect.Request[workflow.LookupActionRequest]) (*connect.Response[workflow.LookupActionResponse], error)
+	// List the trace actions recorded under a parent action.
+	ListChildTraces(context.Context, *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)
 }
 
 // NewInternalRunServiceClient constructs a client for the flyteidl2.workflow.InternalRunService
@@ -138,6 +144,12 @@ func NewInternalRunServiceClient(httpClient connect.HTTPClient, baseURL string, 
 			connect.WithSchema(internalRunServiceLookupActionMethodDescriptor),
 			connect.WithClientOptions(opts...),
 		),
+		listChildTraces: connect.NewClient[workflow.ListChildTracesRequest, workflow.ListChildTracesResponse](
+			httpClient,
+			baseURL+InternalRunServiceListChildTracesProcedure,
+			connect.WithSchema(internalRunServiceListChildTracesMethodDescriptor),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -150,6 +162,7 @@ type internalRunServiceClient struct {
 	recordActionEvents       *connect.Client[workflow.RecordActionEventsRequest, workflow.RecordActionEventsResponse]
 	recordActionEventStream  *connect.Client[workflow.RecordActionEventStreamRequest, workflow.RecordActionEventStreamResponse]
 	lookupAction             *connect.Client[workflow.LookupActionRequest, workflow.LookupActionResponse]
+	listChildTraces          *connect.Client[workflow.ListChildTracesRequest, workflow.ListChildTracesResponse]
 }
 
 // RecordAction calls flyteidl2.workflow.InternalRunService.RecordAction.
@@ -187,6 +200,11 @@ func (c *internalRunServiceClient) LookupAction(ctx context.Context, req *connec
 	return c.lookupAction.CallUnary(ctx, req)
 }
 
+// ListChildTraces calls flyteidl2.workflow.InternalRunService.ListChildTraces.
+func (c *internalRunServiceClient) ListChildTraces(ctx context.Context, req *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	return c.listChildTraces.CallUnary(ctx, req)
+}
+
 // InternalRunServiceHandler is an implementation of the flyteidl2.workflow.InternalRunService
 // service.
 type InternalRunServiceHandler interface {
@@ -204,6 +222,8 @@ type InternalRunServiceHandler interface {
 	RecordActionEventStream(context.Context, *connect.BidiStream[workflow.RecordActionEventStreamRequest, workflow.RecordActionEventStreamResponse]) error
 	// Look up a single action of a prior run, for the enqueue-time recovery decision.
 	LookupAction(context.Context, *connect.Request[workflow.LookupActionRequest]) (*connect.Response[workflow.LookupActionResponse], error)
+	// List the trace actions recorded under a parent action.
+	ListChildTraces(context.Context, *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error)
 }
 
 // NewInternalRunServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -254,6 +274,12 @@ func NewInternalRunServiceHandler(svc InternalRunServiceHandler, opts ...connect
 		connect.WithSchema(internalRunServiceLookupActionMethodDescriptor),
 		connect.WithHandlerOptions(opts...),
 	)
+	internalRunServiceListChildTracesHandler := connect.NewUnaryHandler(
+		InternalRunServiceListChildTracesProcedure,
+		svc.ListChildTraces,
+		connect.WithSchema(internalRunServiceListChildTracesMethodDescriptor),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/flyteidl2.workflow.InternalRunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case InternalRunServiceRecordActionProcedure:
@@ -270,6 +296,8 @@ func NewInternalRunServiceHandler(svc InternalRunServiceHandler, opts ...connect
 			internalRunServiceRecordActionEventStreamHandler.ServeHTTP(w, r)
 		case InternalRunServiceLookupActionProcedure:
 			internalRunServiceLookupActionHandler.ServeHTTP(w, r)
+		case InternalRunServiceListChildTracesProcedure:
+			internalRunServiceListChildTracesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -305,4 +333,8 @@ func (UnimplementedInternalRunServiceHandler) RecordActionEventStream(context.Co
 
 func (UnimplementedInternalRunServiceHandler) LookupAction(context.Context, *connect.Request[workflow.LookupActionRequest]) (*connect.Response[workflow.LookupActionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flyteidl2.workflow.InternalRunService.LookupAction is not implemented"))
+}
+
+func (UnimplementedInternalRunServiceHandler) ListChildTraces(context.Context, *connect.Request[workflow.ListChildTracesRequest]) (*connect.Response[workflow.ListChildTracesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("flyteidl2.workflow.InternalRunService.ListChildTraces is not implemented"))
 }

@@ -49,6 +49,11 @@ class InternalRunServiceStub(object):
                 request_serializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest.SerializeToString,
                 response_deserializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse.FromString,
                 )
+        self.ListChildTraces = channel.unary_unary(
+                '/flyteidl2.workflow.InternalRunService/ListChildTraces',
+                request_serializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest.SerializeToString,
+                response_deserializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse.FromString,
+                )
 
 
 class InternalRunServiceServicer(object):
@@ -103,6 +108,13 @@ class InternalRunServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListChildTraces(self, request, context):
+        """List the trace actions recorded under a parent action.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_InternalRunServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -140,6 +152,11 @@ def add_InternalRunServiceServicer_to_server(servicer, server):
                     servicer.LookupAction,
                     request_deserializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest.FromString,
                     response_serializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse.SerializeToString,
+            ),
+            'ListChildTraces': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListChildTraces,
+                    request_deserializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest.FromString,
+                    response_serializer=flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -267,5 +284,22 @@ class InternalRunService(object):
         return grpc.experimental.unary_unary(request, target, '/flyteidl2.workflow.InternalRunService/LookupAction',
             flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionRequest.SerializeToString,
             flyteidl2_dot_workflow_dot_internal__run__service__pb2.LookupActionResponse.FromString,
+            options, channel_credentials,
+            insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
+
+    @staticmethod
+    def ListChildTraces(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(request, target, '/flyteidl2.workflow.InternalRunService/ListChildTraces',
+            flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesRequest.SerializeToString,
+            flyteidl2_dot_workflow_dot_internal__run__service__pb2.ListChildTracesResponse.FromString,
             options, channel_credentials,
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)

@@ -1007,6 +1007,36 @@ pub mod internal_run_service_client {
                 );
             self.inner.unary(req, path, codec).await
         }
+        pub async fn list_child_traces(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListChildTracesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListChildTracesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::new(
+                        tonic::Code::Unknown,
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic::codec::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/flyteidl2.workflow.InternalRunService/ListChildTraces",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(
+                    GrpcMethod::new(
+                        "flyteidl2.workflow.InternalRunService",
+                        "ListChildTraces",
+                    ),
+                );
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -1094,6 +1124,13 @@ pub mod internal_run_service_server {
             request: tonic::Request<super::LookupActionRequest>,
         ) -> std::result::Result<
             tonic::Response<super::LookupActionResponse>,
+            tonic::Status,
+        >;
+        async fn list_child_traces(
+            &self,
+            request: tonic::Request<super::ListChildTracesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListChildTracesResponse>,
             tonic::Status,
         >;
     }
@@ -1508,6 +1545,55 @@ pub mod internal_run_service_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = LookupActionSvc(inner);
+                        let codec = tonic::codec::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/flyteidl2.workflow.InternalRunService/ListChildTraces" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListChildTracesSvc<T: InternalRunService>(pub Arc<T>);
+                    impl<
+                        T: InternalRunService,
+                    > tonic::server::UnaryService<super::ListChildTracesRequest>
+                    for ListChildTracesSvc<T> {
+                        type Response = super::ListChildTracesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListChildTracesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as InternalRunService>::list_child_traces(
+                                        &inner,
+                                        request,
+                                    )
+                                    .await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListChildTracesSvc(inner);
                         let codec = tonic::codec::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
