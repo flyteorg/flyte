@@ -33,7 +33,7 @@ func NewSortParameter(field string, order interfaces.SortOrder) interfaces.SortP
 
 // GetSortByFieldsV2 converts proto sort fields to our SortParameter interfaces with validation.
 // It prefers sort_by_fields; if empty, it falls back to the deprecated sort_by field.
-func GetSortByFieldsV2(request *common.ListRequest, allowedSortColumns sets.Set[string]) ([]interfaces.SortParameter, error) {
+func GetSortByFieldsV2(request *common.ListRequest, allowedSortColumns sets.Set[string], aliases ...ColumnAlias) ([]interfaces.SortParameter, error) {
 	if request == nil {
 		return nil, nil
 	}
@@ -53,7 +53,8 @@ func GetSortByFieldsV2(request *common.ListRequest, allowedSortColumns sets.Set[
 
 	for _, sortField := range protoSortFields {
 		// Validate field is allowed
-		if !allowedSortColumns.Has(sortField.Key) {
+		column, ok := resolveColumn(sortField.Key, allowedSortColumns, aliases)
+		if !ok {
 			return nil, fmt.Errorf("invalid sort field: %s", sortField.Key)
 		}
 
@@ -65,7 +66,7 @@ func GetSortByFieldsV2(request *common.ListRequest, allowedSortColumns sets.Set[
 			order = interfaces.SortOrderDescending
 		}
 
-		sortParams = append(sortParams, NewSortParameter(sortField.Key, order))
+		sortParams = append(sortParams, NewSortParameter(column, order))
 	}
 
 	return sortParams, nil
