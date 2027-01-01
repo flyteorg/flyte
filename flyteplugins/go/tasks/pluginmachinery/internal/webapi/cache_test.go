@@ -161,6 +161,44 @@ func TestResourceCache_SyncResource(t *testing.T) {
 		assert.Equal(t, autorefreshcache.Update, newCacheItem[0].Action)
 		assert.Equal(t, webapi.PhaseResourcesCreated, newExecutionState.Phase)
 	})
+
+	t.Run("Successful sync resets the failure count", func(t *testing.T) {
+		mockClient := mocks.NewClient(t)
+		q := ResourceCache{
+			AutoRefresh: &cacheMocks.AutoRefresh{},
+			client:      mockClient,
+			cfg: webapi.CachingConfig{
+				MaxSystemFailures: 5,
+			},
+		}
+
+		cacheItem := CacheItem{
+			State: webapi.State{
+				ResourceMeta:     "123456",
+				Phase:            webapi.PhaseResourcesCreated,
+				SyncFailureCount: 5,
+				ErrorMessage:     "failed to retrieve resource",
+			},
+			Resource: "old",
+		}
+
+		mockClient.EXPECT().Get(ctx, newPluginContext("123456", "old", "", nil)).Return("new", nil)
+
+		iw := &cacheMocks.ItemWrapper{}
+		iw.EXPECT().GetItem().Return(cacheItem)
+		iw.EXPECT().GetID().Return("some-id")
+
+		newCacheItem, err := q.SyncResource(ctx, []autorefreshcache.ItemWrapper{iw})
+		assert.NoError(t, err)
+		assert.Equal(t, autorefreshcache.Update, newCacheItem[0].Action)
+		assert.Equal(t, CacheItem{
+			State: webapi.State{
+				ResourceMeta: "123456",
+				Phase:        webapi.PhaseResourcesCreated,
+			},
+			Resource: "new",
+		}, newCacheItem[0].Item)
+	})
 }
 
 func TestToPluginPhase(t *testing.T) {

@@ -32,12 +32,7 @@ func monitor(ctx context.Context, tCtx core.TaskExecutionContext, p Client, cach
 	// If the cache has not synced yet, just return
 	if cacheItem.Resource == nil {
 		if cacheItem.Phase.IsTerminal() {
-			err = cache.DeleteDelayed(cacheItemID)
-			if err != nil {
-				logger.Errorf(ctx, "Failed to queue item for deletion in the cache with Item Id: [%v]. Error: %v",
-					cacheItemID, err)
-			}
-			return state, core.PhaseInfoFailure(errors.CacheFailed, cacheItem.ErrorMessage, nil), nil
+			return failSync(ctx, cache, cacheItemID, cacheItem, state)
 		}
 		return state, core.PhaseInfoUndefined, nil
 	}
@@ -50,6 +45,11 @@ func monitor(ctx context.Context, tCtx core.TaskExecutionContext, p Client, cach
 	newPluginPhase, err := ToPluginPhase(newPhase.Phase())
 	if err != nil {
 		return nil, core.PhaseInfoUndefined, err
+	}
+
+	// The sync loop has stopped fetching this resource, so a phase that is not final would never change again.
+	if cacheItem.Phase == webapi.PhaseSystemFailure && !newPluginPhase.IsTerminal() {
+		return failSync(ctx, cache, cacheItemID, cacheItem, state)
 	}
 
 	if cacheItem.Phase != newPluginPhase {
@@ -70,4 +70,14 @@ func monitor(ctx context.Context, tCtx core.TaskExecutionContext, p Client, cach
 
 	// If there were updates made to the state, we'll have picked them up automatically. Nothing more to do.
 	return &cacheItem.State, newPhase, nil
+}
+
+// failSync fails the task because the sync loop gave up fetching its resource.
+func failSync(ctx context.Context, cache autorefreshcache.AutoRefresh, cacheItemID string, cacheItem CacheItem,
+	state *webapi.State) (*webapi.State, core.PhaseInfo, error) {
+	if err := cache.DeleteDelayed(cacheItemID); err != nil {
+		logger.Errorf(ctx, "Failed to queue item for deletion in the cache with Item Id: [%v]. Error: %v",
+			cacheItemID, err)
+	}
+	return state, core.PhaseInfoFailure(errors.CacheFailed, cacheItem.ErrorMessage, nil), nil
 }
