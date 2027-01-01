@@ -37,6 +37,15 @@ fall back to waiting. Requests equal to a hard limit can also wait. This does no
 reserve capacity or change node scheduling. Leave quota headroom for child tasks:
 parent pods still consume resources while waiting for them.
 
+To keep waiting tasks from sending a rejected `Create` each on every reconcile, a
+quota rejection also starts a backoff for the namespace. While it lasts, a pod that
+requests at least as much of an exceeded resource as a pod already rejected there
+waits without calling the API server; smaller pods still try, so freed quota gets
+used. The first backoff is `plugins.k8s.quota-backoff.base-delay` (2s) and doubles
+each time it ends in another rejection, up to `plugins.k8s.quota-backoff.max-delay`
+(20s). Any pod admitted in the namespace ends it. A zero base delay turns it off.
+The backoff is kept in memory and applies to pods only.
+
 ### Resource-Pressure Regression Tests
 
 From the repository root, run the admission, scheduling and configuration tests.
