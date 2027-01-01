@@ -79,7 +79,14 @@ func applyRunSettings(spec *task.RunSpec, resolved *settings.Settings) {
 		}
 		spec.Annotations.Values = addMissing(spec.Annotations.Values, annotations)
 	}
-	applyEnvSettings(spec, mapSettingValues(resolved.GetEnvironmentVariables()))
+	// The executor applies these below each task's own env. Merging them into spec.Envs would
+	// make them override it, as the request's env vars do.
+	if envs := mapSettingValues(resolved.GetEnvironmentVariables()); len(envs) > 0 {
+		if spec.DefaultSettings == nil {
+			spec.DefaultSettings = &task.DefaultSettings{}
+		}
+		spec.DefaultSettings.Envs = newEnvs(envs)
+	}
 
 	if defaults := newTaskResourceDefaults(resolved.GetTaskResource()); defaults != nil {
 		if spec.DefaultSettings == nil {
@@ -110,27 +117,13 @@ func addMissing(dst, src map[string]string) map[string]string {
 	return dst
 }
 
-// applyEnvSettings appends settings env vars whose key the request does not set. The
-// request's entries keep their order; settings entries follow in key order so the
-// stored spec is deterministic.
-func applyEnvSettings(spec *task.RunSpec, envs map[string]string) {
-	if len(envs) == 0 {
-		return
-	}
-	specEnvs := spec.GetEnvs().GetValues()
-	present := make(map[string]struct{}, len(specEnvs))
-	for _, kv := range specEnvs {
-		present[kv.GetKey()] = struct{}{}
-	}
+// newEnvs lists envs in key order so the stored spec is deterministic.
+func newEnvs(envs map[string]string) *task.Envs {
+	out := &task.Envs{Values: make([]*core.KeyValuePair, 0, len(envs))}
 	for _, k := range slices.Sorted(maps.Keys(envs)) {
-		if _, ok := present[k]; ok {
-			continue
-		}
-		if spec.Envs == nil {
-			spec.Envs = &task.Envs{}
-		}
-		spec.Envs.Values = append(spec.Envs.Values, &core.KeyValuePair{Key: k, Value: envs[k]})
+		out.Values = append(out.Values, &core.KeyValuePair{Key: k, Value: envs[k]})
 	}
+	return out
 }
 
 func newTaskResourceDefaults(tr *settings.TaskResourceSettings) *task.TaskResourceDefaults {

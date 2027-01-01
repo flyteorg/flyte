@@ -1414,6 +1414,7 @@ func recoveryContextFromRunSpec(runSpec *task.RunSpec) (*executorv1.RecoveryCont
 func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.RunSpec) error {
 	if runSpec == nil {
 		taskAction.Spec.EnvVars = nil
+		taskAction.Spec.DefaultEnvVars = nil
 		taskAction.Spec.Interruptible = nil
 		taskAction.Spec.PodTemplateName = ""
 		taskAction.Spec.ServiceAccount = ""
@@ -1437,6 +1438,7 @@ func applyRunSpecToTaskAction(taskAction *executorv1.TaskAction, runSpec *task.R
 		taskAction.Spec.RunStartTime = ts.AsTime().UTC().Format(time.RFC3339)
 	}
 	taskAction.Spec.EnvVars = keyValuePairsToMap(runSpec.GetEnvs().GetValues())
+	taskAction.Spec.DefaultEnvVars = keyValuePairsToMap(runDefaultSettings.GetEnvs().GetValues())
 	taskAction.Spec.PodTemplateName = runDefaultSettings.GetPodTemplateName()
 	taskAction.Spec.ServiceAccount = runSpec.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
 	taskAction.Spec.RawDataPrefix = runSpec.GetRawDataStorage().GetRawDataPrefix()
@@ -1478,6 +1480,7 @@ func inheritRunContextFromParentTaskAction(taskAction *executorv1.TaskAction, pa
 	}
 	taskAction.Spec.RecoveryContext = parentTaskAction.Spec.RecoveryContext.DeepCopy()
 	taskAction.Spec.EnvVars = cloneStringMap(parentTaskAction.Spec.EnvVars)
+	taskAction.Spec.DefaultEnvVars = cloneStringMap(parentTaskAction.Spec.DefaultEnvVars)
 	taskAction.Spec.PodTemplateName = parentTaskAction.Spec.PodTemplateName
 	taskAction.Spec.ServiceAccount = parentTaskAction.Spec.ServiceAccount
 	taskAction.Spec.RawDataPrefix = parentTaskAction.Spec.RawDataPrefix

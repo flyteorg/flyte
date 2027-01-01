@@ -3,7 +3,9 @@ package flytek8s
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -156,13 +158,15 @@ func GetLiteralOffloadingEnvVars() []v1.EnvVar {
 	return envVars
 }
 
-func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.EnvFromSource, taskEnvironmentVariables map[string]string, id pluginsCore.TaskExecutionID, consoleURL string) ([]v1.EnvVar, []v1.EnvFromSource) {
+// DecorateEnvVars adds the system, execution and platform env vars to a container's own. In rising priority:
+// defaultEnvironmentVariables, the container's env, taskEnvironmentVariables, then what the system sets.
+func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.EnvFromSource, taskEnvironmentVariables, defaultEnvironmentVariables map[string]string, id pluginsCore.TaskExecutionID, consoleURL string) ([]v1.EnvVar, []v1.EnvFromSource) {
 	systemEnvVars := GetContextEnvVars(ctx)
 	systemEnvVars = append(systemEnvVars, GetExecutionEnvVars(id, consoleURL)...)
 	systemEnvVars = append(systemEnvVars, GetLiteralOffloadingEnvVars()...)
 	envVars = append(envVars, systemEnvVars...)
 
-	// Execution metadata env vars come from the run spec, which users and settings control, so
+	// Execution metadata env vars come from the run spec, which users control, so
 	// they cannot replace a value the system sets for this execution.
 	systemNames := make(map[string]struct{}, len(systemEnvVars))
 	for _, ev := range systemEnvVars {
@@ -185,6 +189,19 @@ func DecorateEnvVars(ctx context.Context, envVars []v1.EnvVar, envFroms []v1.Env
 	// the SDK inside them stays quiet. Last, so the task env cannot undo it.
 	if telemetry.Disabled() {
 		envVars = append(envVars, v1.EnvVar{Name: telemetry.DisableEnvVar, Value: "1"})
+	}
+
+	// Defaults go last so they can reference any other env var with $(NAME), which only resolves
+	// names defined earlier. A key that is already set is skipped, not just outranked: a second
+	// entry could change where dedupeEnvVars places the winning value.
+	setNames := make(map[string]struct{}, len(envVars))
+	for _, ev := range envVars {
+		setNames[ev.Name] = struct{}{}
+	}
+	for _, k := range slices.Sorted(maps.Keys(defaultEnvironmentVariables)) {
+		if _, ok := setNames[k]; !ok {
+			envVars = append(envVars, v1.EnvVar{Name: k, Value: defaultEnvironmentVariables[k]})
+		}
 	}
 
 	for _, secretName := range config.GetK8sPluginConfig().DefaultEnvFromSecrets {

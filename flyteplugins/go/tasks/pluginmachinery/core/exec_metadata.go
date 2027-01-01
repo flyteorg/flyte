@@ -78,7 +78,10 @@ type TaskExecutionMetadata interface {
 	IsInterruptible() bool
 	GetPlatformResources() *v1.ResourceRequirements
 	GetInterruptibleFailureThreshold() int32
+	// GetEnvironmentVariables returns env vars that override the ones a task sets itself
 	GetEnvironmentVariables() map[string]string
+	// GetDefaultEnvironmentVariables returns env vars for containers that do not set the same key themselves
+	GetDefaultEnvironmentVariables() map[string]string
 	GetExternalResourceAttributes() ExternalResourceAttributes
 	GetConsoleURL() string
 }

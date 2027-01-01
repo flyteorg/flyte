@@ -8,11 +8,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"golang.org/x/exp/maps"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	connectorPb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	pluginCoreMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	webapiPlugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
 	connectorMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector/mocks"
@@ -336,6 +338,46 @@ func getMockMetadataServiceClient() *connectorMocks.ConnectorMetadataServiceClie
 
 	mockMetadataServiceClient.On("ListConnectors", mock.Anything, mockRequest).Return(mockResponse, nil)
 	return mockMetadataServiceClient
+}
+
+func TestConnectorEnvironment(t *testing.T) {
+	request := map[string]string{"REQUEST": "request"}
+	defaults := map[string]string{"REQUEST": "default", "TASK": "default", "OTHER": "default"}
+	want := map[string]string{"REQUEST": "request", "OTHER": "default"}
+
+	podSpec, err := structpb.NewStruct(map[string]any{"containers": []any{
+		map[string]any{"name": "sidecar", "env": []any{map[string]any{"name": "OTHER", "value": "sidecar"}}},
+		map[string]any{"name": "primary", "env": []any{map[string]any{"name": "TASK", "value": "task"}}},
+	}})
+	assert.NoError(t, err)
+
+	for name, tt := range map[string]struct {
+		defaults map[string]string
+		tmpl     *flyteIdlCore.TaskTemplate
+		want     map[string]string
+	}{
+		"container": {defaults, &flyteIdlCore.TaskTemplate{Target: &flyteIdlCore.TaskTemplate_Container{
+			Container: &flyteIdlCore.Container{Env: []*flyteIdlCore.KeyValuePair{{Key: "TASK", Value: "task"}}},
+		}}, want},
+		"pod": {defaults, &flyteIdlCore.TaskTemplate{
+			Target: &flyteIdlCore.TaskTemplate_K8SPod{K8SPod: &flyteIdlCore.K8SPod{PodSpec: podSpec}},
+			Config: map[string]string{flytek8s.PrimaryContainerKey: "primary"},
+		}, want},
+		"no container": {defaults, &flyteIdlCore.TaskTemplate{}, map[string]string{
+			"REQUEST": "request", "TASK": "default", "OTHER": "default",
+		}},
+		"no defaults": {nil, &flyteIdlCore.TaskTemplate{}, request},
+	} {
+		t.Run(name, func(t *testing.T) {
+			meta := pluginCoreMocks.NewTaskExecutionMetadata(t)
+			meta.EXPECT().GetEnvironmentVariables().Return(request)
+			meta.EXPECT().GetDefaultEnvironmentVariables().Return(tt.defaults)
+
+			assert.Equal(t, tt.want, connectorEnvironment(meta, tt.tmpl))
+			assert.Equal(t, map[string]string{"REQUEST": "request"}, request)
+			assert.Len(t, defaults, 3)
+		})
+	}
 }
 
 func TestInitializeConnectorRegistry(t *testing.T) {

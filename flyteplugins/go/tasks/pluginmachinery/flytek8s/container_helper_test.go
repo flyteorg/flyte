@@ -547,6 +547,7 @@ func TestToK8sContainer(t *testing.T) {
 	mockTaskExecutionID.EXPECT().GetGeneratedName().Return("gen_name")
 	mockTaskExecMetadata.EXPECT().GetTaskExecutionID().Return(&mockTaskExecutionID)
 	mockTaskExecMetadata.EXPECT().GetPlatformResources().Return(&v1.ResourceRequirements{})
+	mockTaskExecMetadata.EXPECT().GetDefaultEnvironmentVariables().Return(nil)
 	mockTaskExecMetadata.EXPECT().GetEnvironmentVariables().Return(map[string]string{
 		"foo": "bar",
 	})
@@ -624,6 +625,7 @@ func getTemplateParametersForTest(resourceRequirements, platformResources *v1.Re
 	mockOverrides.EXPECT().GetResources().Return(resourceRequirements)
 	mockTaskExecMetadata.EXPECT().GetOverrides().Return(&mockOverrides)
 	mockTaskExecMetadata.EXPECT().GetPlatformResources().Return(platformResources)
+	mockTaskExecMetadata.EXPECT().GetDefaultEnvironmentVariables().Return(nil)
 	mockTaskExecMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	mockTaskExecMetadata.EXPECT().GetNamespace().Return("my-namespace")
 	mockTaskExecMetadata.EXPECT().GetConsoleURL().Return(consoleURL)

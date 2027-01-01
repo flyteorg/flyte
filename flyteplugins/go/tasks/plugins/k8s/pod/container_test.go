@@ -134,6 +134,7 @@ func dummyContainerTaskMetadata(resources *v1.ResourceRequirements, extendedReso
 	to.EXPECT().GetContainerImage().Return(containerImage)
 	taskMetadata.EXPECT().GetOverrides().Return(to)
 	taskMetadata.EXPECT().IsInterruptible().Return(true)
+	taskMetadata.EXPECT().GetDefaultEnvironmentVariables().Return(nil)
 	taskMetadata.EXPECT().GetEnvironmentVariables().Return(nil)
 	taskMetadata.EXPECT().GetConsoleURL().Return("")
 	return taskMetadata

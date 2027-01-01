@@ -1519,6 +1519,52 @@ func (_c *TaskExecutionMetadata_GetConsoleURL_Call) RunAndReturn(run func() stri
 	return _c
 }
 
+// GetDefaultEnvironmentVariables provides a mock function for the type TaskExecutionMetadata
+func (_mock *TaskExecutionMetadata) GetDefaultEnvironmentVariables() map[string]string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetDefaultEnvironmentVariables")
+	}
+
+	var r0 map[string]string
+	if returnFunc, ok := ret.Get(0).(func() map[string]string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]string)
+		}
+	}
+	return r0
+}
+
+// TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetDefaultEnvironmentVariables'
+type TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call struct {
+	*mock.Call
+}
+
+// GetDefaultEnvironmentVariables is a helper method to define mock.On call
+func (_e *TaskExecutionMetadata_Expecter) GetDefaultEnvironmentVariables() *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call {
+	return &TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call{Call: _e.mock.On("GetDefaultEnvironmentVariables")}
+}
+
+func (_c *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call) Run(run func()) *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call) Return(stringToString map[string]string) *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call {
+	_c.Call.Return(stringToString)
+	return _c
+}
+
+func (_c *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call) RunAndReturn(run func() map[string]string) *TaskExecutionMetadata_GetDefaultEnvironmentVariables_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetEnvironmentVariables provides a mock function for the type TaskExecutionMetadata
 func (_mock *TaskExecutionMetadata) GetEnvironmentVariables() map[string]string {
 	ret := _mock.Called()

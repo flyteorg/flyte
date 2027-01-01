@@ -424,7 +424,7 @@ func TestDecorateEnvVars(t *testing.T) {
 				DefaultEnvVars:        tt.additionEnvVar,
 				DefaultEnvVarsFromEnv: tt.additionEnvVarFromEnv,
 			}))
-			if got, _ := DecorateEnvVars(ctx, tt.args.envVars, nil, tt.executionEnvVar, tt.args.id, tt.consoleURL); !reflect.DeepEqual(got, tt.want) {
+			if got, _ := DecorateEnvVars(ctx, tt.args.envVars, nil, tt.executionEnvVar, nil, tt.args.id, tt.consoleURL); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("DecorateEnvVars() = %v, want %v", got, tt.want)
 			}
 		})
@@ -443,7 +443,7 @@ func TestDecorateEnvVars_SystemVarsWin(t *testing.T) {
 		"FLYTE_INTERNAL_EXECUTION_WORKFLOW": "hijacked",
 		"LOG_LEVEL":                         "debug",
 	}
-	got, _ := DecorateEnvVars(ctx, nil, nil, taskEnv, mockTaskExecutionIdentifier{}, "")
+	got, _ := DecorateEnvVars(ctx, nil, nil, taskEnv, nil, mockTaskExecutionIdentifier{}, "")
 
 	values := make(map[string]string, len(got))
 	for _, e := range got {
@@ -454,6 +454,38 @@ func TestDecorateEnvVars_SystemVarsWin(t *testing.T) {
 		assert.Equal(t, e.Value, values[e.Name], "system env var %s was overridden", e.Name)
 	}
 	assert.Equal(t, "debug", values["LOG_LEVEL"])
+}
+
+// TestDecorateEnvVars_Defaults verifies a default env var only fills a key nothing else sets, and that
+// $(NAME) references, which resolve only to names defined earlier, work as if a set key had no default.
+func TestDecorateEnvVars_Defaults(t *testing.T) {
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		DefaultEnvVars: map[string]string{"PLATFORM": "$(DERIVED)"},
+	}))
+	t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{})) })
+	id := mockTaskExecutionIdentifier{}
+
+	container := []v12.EnvVar{
+		{Name: "BASE", Value: "task"},
+		{Name: "FROM_SECRET", ValueFrom: &v12.EnvVarSource{SecretKeyRef: &v12.SecretKeySelector{Key: "k"}}},
+		{Name: "EMPTY", Value: ""},
+	}
+	request := map[string]string{"DERIVED": "$(BASE)"}
+	defaults := map[string]string{
+		"BASE": "default", "FROM_SECRET": "default", "EMPTY": "default", "DERIVED": "default",
+		"PLATFORM": "default", "FLYTE_ATTEMPT_NUMBER": "99", "LOG_DIR": "/logs/$(DERIVED)",
+	}
+
+	got, _ := DecorateEnvVars(context.Background(), container, nil, request, defaults, id, "")
+
+	want := append([]v12.EnvVar{}, container...)
+	want = append(want, GetExecutionEnvVars(id, "")...)
+	want = append(want,
+		v12.EnvVar{Name: "DERIVED", Value: "$(BASE)"},
+		v12.EnvVar{Name: "PLATFORM", Value: "$(DERIVED)"},
+		v12.EnvVar{Name: "LOG_DIR", Value: "/logs/$(DERIVED)"},
+	)
+	assert.Equal(t, want, got)
 }
 
 func TestGetPodTolerationsMIGPartitionResource(t *testing.T) {
@@ -489,17 +521,17 @@ func TestDecorateEnvVars_TelemetryOptOut(t *testing.T) {
 	taskEnv := map[string]string{"DO_NOT_TRACK": "0"}
 
 	t.Run("enabled", func(t *testing.T) {
-		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, nil, mockTaskExecutionIdentifier{}, "")
+		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, nil, nil, mockTaskExecutionIdentifier{}, "")
 		assert.Empty(t, telemetryEnv(envVars))
 	})
 	t.Run("disabled", func(t *testing.T) {
 		t.Setenv("DO_NOT_TRACK", "1")
-		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, taskEnv, mockTaskExecutionIdentifier{}, "")
+		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, taskEnv, nil, mockTaskExecutionIdentifier{}, "")
 		assert.Equal(t, []string{"1"}, telemetryEnv(envVars))
 	})
 	t.Run("disabled-via-flyte-alias", func(t *testing.T) {
 		t.Setenv("FLYTE_DISABLE_TELEMETRY", "true")
-		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, nil, mockTaskExecutionIdentifier{}, "")
+		envVars, _ := DecorateEnvVars(context.Background(), nil, nil, nil, nil, mockTaskExecutionIdentifier{}, "")
 		assert.Equal(t, []string{"1"}, telemetryEnv(envVars))
 	})
 }

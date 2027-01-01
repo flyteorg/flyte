@@ -68,6 +68,7 @@ type taskExecutionMetadata struct {
 	maxAttempts       uint32
 	overrides         pluginsCore.TaskOverrides
 	envVars           map[string]string
+	defaultEnvVars    map[string]string
 	interruptible     bool
 	securityContext   *core.SecurityContext
 	serviceAccount    string
@@ -188,6 +189,7 @@ func NewTaskExecutionMetadata(ta *flyteorgv1.TaskAction) (pluginsCore.TaskExecut
 		maxAttempts:       maxAttempts,
 		overrides:         overrides,
 		envVars:           envVars,
+		defaultEnvVars:    ta.Spec.DefaultEnvVars,
 		interruptible:     interruptible != nil && *interruptible,
 		securityContext:   securityContext,
 		serviceAccount:    resolveServiceAccount(securityContext, executorconfig.GetConfig().DefaultK8sServiceAccount),
@@ -354,7 +356,10 @@ func (m *taskExecutionMetadata) GetK8sServiceAccount() string               { re
 func (m *taskExecutionMetadata) IsInterruptible() bool                      { return m.interruptible }
 func (m *taskExecutionMetadata) GetInterruptibleFailureThreshold() int32    { return 0 }
 func (m *taskExecutionMetadata) GetEnvironmentVariables() map[string]string { return m.envVars }
-func (m *taskExecutionMetadata) GetConsoleURL() string                      { return "" }
+func (m *taskExecutionMetadata) GetDefaultEnvironmentVariables() map[string]string {
+	return m.defaultEnvVars
+}
+func (m *taskExecutionMetadata) GetConsoleURL() string { return "" }
 
 func (m *taskExecutionMetadata) GetOverrides() pluginsCore.TaskOverrides {
 	return m.overrides

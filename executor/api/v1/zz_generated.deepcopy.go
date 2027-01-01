@@ -220,6 +220,13 @@ func (in *TaskActionSpec) DeepCopyInto(out *TaskActionSpec) {
 			(*out)[key] = val
 		}
 	}
+	if in.DefaultEnvVars != nil {
+		in, out := &in.DefaultEnvVars, &out.DefaultEnvVars
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.Interruptible != nil {
 		in, out := &in.Interruptible, &out.Interruptible
 		*out = new(bool)

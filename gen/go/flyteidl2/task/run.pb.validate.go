@@ -1275,6 +1275,35 @@ func (m *DefaultSettings) validate(all bool) error {
 		}
 	}
 
+	if all {
+		switch v := interface{}(m.GetEnvs()).(type) {
+		case interface{ ValidateAll() error }:
+			if err := v.ValidateAll(); err != nil {
+				errors = append(errors, DefaultSettingsValidationError{
+					field:  "Envs",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		case interface{ Validate() error }:
+			if err := v.Validate(); err != nil {
+				errors = append(errors, DefaultSettingsValidationError{
+					field:  "Envs",
+					reason: "embedded message failed validation",
+					cause:  err,
+				})
+			}
+		}
+	} else if v, ok := interface{}(m.GetEnvs()).(interface{ Validate() error }); ok {
+		if err := v.Validate(); err != nil {
+			return DefaultSettingsValidationError{
+				field:  "Envs",
+				reason: "embedded message failed validation",
+				cause:  err,
+			}
+		}
+	}
+
 	if len(errors) > 0 {
 		return DefaultSettingsMultiError(errors)
 	}

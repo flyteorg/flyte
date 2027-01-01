@@ -202,6 +202,7 @@ func getTaskContext(t *testing.T) *pluginCoreMocks.TaskExecutionContext {
 	tMeta.On("GetLabels").Return(map[string]string{"foo": "bar"})
 	tMeta.On("GetAnnotations").Return(map[string]string{"foo": "bar"})
 	tMeta.On("GetK8sServiceAccount").Return("k8s-account")
+	tMeta.On("GetDefaultEnvironmentVariables").Return(nil)
 	tMeta.On("GetEnvironmentVariables").Return(map[string]string{"foo": "bar"})
 	tMeta.On("GetSecurityContext").Return(&flyteIdlCore.SecurityContext{
 		RunAs: &flyteIdlCore.Identity{ExecutionIdentity: "execution-identity"},
