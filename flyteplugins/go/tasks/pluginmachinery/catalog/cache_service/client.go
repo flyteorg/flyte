@@ -216,6 +216,9 @@ func (c *Client) put(ctx context.Context, key catalog.Key, reader io.OutputReade
 		Identifier: newIdentifier(key.Identifier),
 	}))
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodeAlreadyExists {
+			return catalog.NewPutFailureStatus(&key), grpcstatus.Error(codes.AlreadyExists, err.Error())
+		}
 		return catalog.NewPutFailureStatus(&key), err
 	}
 
