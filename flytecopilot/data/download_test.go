@@ -678,3 +678,56 @@ func TestHandleBlobMultipartHTTPListingSkipsPrefixSibling(t *testing.T) {
 	}
 	assert.Equal(t, []string{"part.bin"}, names)
 }
+
+func TestHandleBlobMultipartEmptyListingIsAnError(t *testing.T) {
+	// A multipart blob with no parts (an empty prefix or a wrong URI) must fail the download
+	// rather than report success without creating the input directory. Like S3, the listing
+	// store returns no items and no error for a prefix with no objects.
+	ctx := context.Background()
+	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	assert.NoError(t, err)
+	err = mem.WriteRaw(ctx, "mem://container/sm/run-n0-0/other.txt", 0, storage.Options{}, bytes.NewReader([]byte("other")))
+	assert.NoError(t, err)
+	d := Downloader{store: storage.NewCompositeDataStore(mem.ReferenceConstructor, rawPrefixListStore{mem.ComposedProtobufStore})}
+	blob := &core.Blob{
+		Uri:      "mem://container/sm/run-n0-0/missing",
+		Metadata: &core.BlobMetadata{Type: &core.BlobType{Dimensionality: core.BlobType_MULTIPART}},
+	}
+
+	toPath := filepath.Join(t.TempDir(), "inputs", "missing")
+	result, err := d.handleBlob(ctx, blob, toPath)
+	assert.ErrorContains(t, err, "no items under multipart blob")
+	assert.Nil(t, result)
+	assert.NoDirExists(t, toPath)
+}
+
+// emptyFirstPageStore returns an empty first page with a cursor to the next one, as stow's local
+// backend does when the first files it pages over are outside the prefix.
+type emptyFirstPageStore struct {
+	storage.ComposedProtobufStore
+}
+
+func (s emptyFirstPageStore) List(ctx context.Context, ref storage.DataReference, maxItems int, cursor storage.Cursor) ([]storage.DataReference, storage.Cursor, error) {
+	if cursor == storage.NewCursorAtStart() {
+		return nil, storage.NewCursorFromCustomPosition("page-2"), nil
+	}
+	return s.ComposedProtobufStore.List(ctx, ref, maxItems, storage.NewCursorAtStart())
+}
+
+func TestHandleBlobMultipartContinuesPastEmptyPage(t *testing.T) {
+	ctx := context.Background()
+	mem, err := storage.NewDataStore(&storage.Config{Type: storage.TypeMemory}, promutils.NewTestScope())
+	assert.NoError(t, err)
+	err = mem.WriteRaw(ctx, "mem://container/sm/run-n0-0/target/part.bin", 0, storage.Options{}, bytes.NewReader([]byte("part")))
+	assert.NoError(t, err)
+	d := Downloader{store: storage.NewCompositeDataStore(mem.ReferenceConstructor,
+		emptyFirstPageStore{rawPrefixListStore{mem.ComposedProtobufStore}})}
+
+	toPath := filepath.Join(t.TempDir(), "inputs", "target")
+	_, err = d.handleBlob(ctx, &core.Blob{
+		Uri:      "mem://container/sm/run-n0-0/target",
+		Metadata: &core.BlobMetadata{Type: &core.BlobType{Dimensionality: core.BlobType_MULTIPART}},
+	}, toPath)
+	assert.NoError(t, err)
+	assert.FileExists(t, filepath.Join(toPath, "part.bin"))
+}
