@@ -55,6 +55,10 @@ func (r *Registry) Initialize(ctx context.Context) error {
 	// the first k8s plugin, so an executor without k8s plugins never subscribes to events.
 	var eventWatcher executorK8s.ObjectEventWatcher
 
+	// Every loaded plugin by ID, including ones whose task types were all claimed by a later
+	// plugin, so default-for-task-types can route a contested task type back to them.
+	loadedPlugins := make(map[string]pluginsCore.Plugin)
+
 	// Load k8s plugins
 	for _, entry := range r.pluginRegistry.GetK8sPlugins() {
 		if entry.ClusterPlugin != nil {
@@ -77,6 +81,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 			r.setupCtx.KubeClient(),
 			eventWatcher,
 		)
+		loadedPlugins[pm.GetID()] = pm
 
 		for _, taskType := range entry.RegisteredTaskTypes {
 			if existing, ok := r.plugins[taskType]; ok {
@@ -103,6 +108,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("failed to load core plugin %s: %w", entry.ID, err)
 		}
+		loadedPlugins[plugin.GetID()] = plugin
 
 		for _, taskType := range entry.RegisteredTaskTypes {
 			if existing, ok := r.plugins[taskType]; ok {
@@ -122,14 +128,7 @@ func (r *Registry) Initialize(ctx context.Context) error {
 	// Apply defaultForTaskTypes overrides from config. Runs after all plugins are
 	// loaded so any plugin ID (k8s or core) can be referenced.
 	for taskType, pluginID := range executorConfig.GetTaskPluginConfig().DefaultForTaskTypes {
-		var found pluginsCore.Plugin
-		for _, pm := range r.plugins {
-			if pm.GetID() == pluginID {
-				found = pm
-				break
-			}
-		}
-		if found != nil {
+		if found, ok := loadedPlugins[pluginID]; ok {
 			r.plugins[taskType] = found
 			logger.Infof(ctx, "Overriding task type %q to use plugin %q (from default-for-task-types config)", taskType, pluginID)
 		} else {

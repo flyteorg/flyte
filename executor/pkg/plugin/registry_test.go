@@ -131,6 +131,28 @@ func TestRegistry_DefaultForTaskTypes_UnknownPluginID(t *testing.T) {
 	assert.Equal(t, "container", p.GetID())
 }
 
+// DefaultForTaskTypes picks between plugins that register the same task type, even when
+// the configured plugin is not the one that happened to be loaded last.
+func TestRegistry_DefaultForTaskTypes_ResolvesConflictToShadowedPlugin(t *testing.T) {
+	require.NoError(t, executorConfig.SetTaskPluginConfig(&executorConfig.TaskPluginConfig{
+		DefaultForTaskTypes: map[string]string{"container_array": "k8s-array"},
+	}))
+	t.Cleanup(func() { _ = executorConfig.SetTaskPluginConfig(&executorConfig.TaskPluginConfig{}) })
+
+	reg := &mockPluginRegistry{
+		corePlugins: []pluginsCore.PluginEntry{
+			coreEntry("k8s-array", "container_array"),
+			coreEntry("aws-batch", "container_array"),
+		},
+	}
+	r := newTestRegistry(reg)
+	require.NoError(t, r.Initialize(context.Background()))
+
+	p, err := r.ResolvePlugin("container_array")
+	require.NoError(t, err)
+	assert.Equal(t, "k8s-array", p.GetID())
+}
+
 // countingInformer counts the handlers registered on it, so a test can tell how many
 // event watchers subscribed to the Event informer.
 type countingInformer struct {
