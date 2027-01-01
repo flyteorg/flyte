@@ -103,6 +103,7 @@ func TestEnqueueCondition_CreatesCR(t *testing.T) {
 	condSpec := &workflow.ConditionAction{}
 	require.NoError(t, proto.Unmarshal(created.Spec.ConditionSpec, condSpec))
 	assert.True(t, proto.Equal(action.GetCondition(), condSpec))
+	assert.NotNil(t, created.Spec.AcceptedAt)
 }
 
 func TestEnqueueCondition_InvalidDeclaredType(t *testing.T) {

@@ -2,10 +2,12 @@ package k8s
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -1058,6 +1060,58 @@ func TestNotifyRunService_TerminalDuplicateRepairsTimestamps(t *testing.T) {
 
 	mockClient.AssertNumberOfCalls(t, "RecordAction", 1)       // no new RecordAction
 	mockClient.AssertNumberOfCalls(t, "UpdateActionStatus", 2) // one more UpdateActionStatus
+}
+
+// A start time rounded down to the second makes short actions look up to a second longer.
+func TestNotifyRunService_StartTimeKeepsFraction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+
+		mockClient := runmocks.NewInternalRunServiceClient(t)
+		c := &ActionsClient{
+			recordedFilter: testFilter(),
+			runClient:      mockClient,
+			subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+		}
+
+		_, update := newTestActionUpdate("action-start-time")
+		update.Phase = common.ActionPhase_ACTION_PHASE_SUCCEEDED
+
+		// The action is accepted at .900 and stored in Kubernetes as JSON.
+		synctest.Sleep(900 * time.Millisecond)
+		created := c.newTaskActionCR(update.ActionID, executorv1.ActionTypeTask, false)
+		created.CreationTimestamp = metav1.Now()
+		raw, err := json.Marshal(created)
+		require.NoError(t, err)
+		ta := &executorv1.TaskAction{}
+		require.NoError(t, json.Unmarshal(raw, ta))
+
+		var start time.Time
+		mockClient.On("RecordAction", mock.Anything, mock.Anything).
+			Return(acceptedRecordActionResponse(ta), nil).Once()
+		mockClient.On("UpdateActionStatus", mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) {
+				req := args.Get(1).(*connect.Request[workflow.UpdateActionStatusRequest])
+				start = req.Msg.GetStatus().GetStartTime().AsTime()
+			}).
+			Return(&connect.Response[workflow.UpdateActionStatusResponse]{}, nil).Once()
+
+		// The first update arrives when the action finishes at 1.100.
+		synctest.Sleep(200 * time.Millisecond)
+		end := time.Now()
+		c.notifyRunService(ctx, ta, update, watch.Modified)
+
+		assert.Equal(t, 1100*time.Millisecond, end.Sub(ta.CreationTimestamp.Time)) // .000 to 1.100
+		assert.Equal(t, 200*time.Millisecond, end.Sub(start))                      // .900 to 1.100
+	})
+}
+
+// Older records have no AcceptedAt, so they keep the whole-second start.
+func TestActionStartTime_FallsBackToCreationTimestamp(t *testing.T) {
+	ta, _ := newTestActionUpdate("action-old-record")
+	ta.CreationTimestamp = metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+
+	assert.Equal(t, ta.CreationTimestamp.Time, actionStartTime(ta))
 }
 
 func TestNotifyRunService_RootActionAddedDoesNotPromoteParent(t *testing.T) {

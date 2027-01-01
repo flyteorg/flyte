@@ -90,6 +90,8 @@ func TestEnqueueTask_AlreadyExists(t *testing.T) {
 	existing, err := c.GetTaskAction(ctx, action.ActionId)
 	require.NoError(t, err)
 	assert.Equal(t, created.ResourceVersion, existing.ResourceVersion)
+	require.NotNil(t, created.Spec.AcceptedAt)
+	assert.Equal(t, created.Spec.AcceptedAt, existing.Spec.AcceptedAt)
 }
 
 func TestEnqueueTask_CreateError(t *testing.T) {

@@ -218,6 +218,36 @@ func TestUpdateActionPhase_StartTimeCorrectsDuration(t *testing.T) {
 		"duration must come from the supplied start time, not the late created_at")
 }
 
+// The same update can arrive twice, and the second must not make the duration longer.
+func TestUpdateActionPhase_ReplayKeepsShortDuration(t *testing.T) {
+	db := setupActionDB(t)
+	defer func() { db.Exec("DELETE FROM actions") }()
+	actionRepo, err := NewActionRepo(db, testDbConfig, testNotificationConfig)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	actionID := &common.ActionIdentifier{
+		Run:  &common.RunIdentifier{Org: "org1", Project: "proj1", Domain: "domain1", Name: "run1"},
+		Name: "short-action",
+	}
+	_, err = actionRepo.CreateAction(ctx, models.NewActionModel(actionID), false)
+	require.NoError(t, err)
+
+	startTime := time.Date(2026, 1, 2, 3, 4, 5, 900_000_000, time.UTC)
+	endTime := startTime.Add(200 * time.Millisecond)
+	replayTime := endTime.Add(time.Minute)
+	for _, end := range []time.Time{endTime, replayTime} {
+		err = actionRepo.UpdateActionPhase(ctx, actionID, common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+			1, core.CatalogCacheStatus_CACHE_DISABLED, &end, &startTime)
+		require.NoError(t, err)
+
+		action, err := actionRepo.GetAction(ctx, actionID)
+		require.NoError(t, err)
+		assert.WithinDuration(t, startTime, action.CreatedAt, time.Millisecond)
+		assert.InDelta(t, 200, action.DurationMs.Int64, 1)
+	}
+}
+
 // Without a start time, duration falls back to ended - created_at (unchanged behaviour).
 func TestUpdateActionPhase_NilStartTimeUsesCreatedAt(t *testing.T) {
 	db := setupActionDB(t)
