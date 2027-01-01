@@ -6809,6 +6809,11 @@ spec:
           spec:
             description: spec defines the desired state of TaskAction
             properties:
+              acceptedAt:
+                description: AcceptedAt is when the actions service enqueued this
+                  action, to the microsecond.
+                format: date-time
+                type: string
               actionName:
                 description: ActionName is the unique name of this action within the
                   run

@@ -220,6 +220,10 @@ type TaskActionSpec struct {
 	// +optional
 	RunStartTime string `json:"runStartTime,omitempty"`
 
+	// AcceptedAt is when the actions service enqueued this action, to the microsecond.
+	// +optional
+	AcceptedAt *metav1.MicroTime `json:"acceptedAt,omitempty"`
+
 	// TaskResourceDefaults is the proto-serialized task.TaskResourceDefaults projected from RunSpec.DefaultSettings.
 	// +optional
 	TaskResourceDefaults []byte `json:"taskResourceDefaults,omitempty"`

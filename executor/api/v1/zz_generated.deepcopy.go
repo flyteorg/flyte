@@ -225,6 +225,10 @@ func (in *TaskActionSpec) DeepCopyInto(out *TaskActionSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.AcceptedAt != nil {
+		in, out := &in.AcceptedAt, &out.AcceptedAt
+		*out = (*in).DeepCopy()
+	}
 	if in.TaskResourceDefaults != nil {
 		in, out := &in.TaskResourceDefaults, &out.TaskResourceDefaults
 		*out = make([]byte, len(*in))
