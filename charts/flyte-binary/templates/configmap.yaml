@@ -30,11 +30,12 @@ data:
       serviceName: {{ include "flyte-binary.webhook.serviceName" . }}
       servicePort: 443
       secretManagerTypes:
-        - Embedded
+        {{- toYaml (.Values.configuration.webhook.secretManagerTypes | default (list "Embedded")) | nindent 8 }}
       embeddedSecretManagerConfig:
         type: K8s
         k8sConfig:
           namespace: {{ .Release.Namespace }}
+        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "Inline" }}
 {{- /* Loki credentials are rendered into the configuration Secret instead. */}}
 {{- $core := deepCopy ( index .Values "flyte-core-components" ) }}
 {{- $loki := dig "dataproxy" "logs" "loki" dict $core }}

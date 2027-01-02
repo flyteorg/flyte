@@ -29,12 +29,13 @@ data:
       serviceName: {{ include "flyte-core.componentName" (dict "root" . "component" "executor") }}
       servicePort: {{ .Values.configuration.webhook.listenPort }}
       secretManagerTypes:
-        - Embedded
+        {{- toYaml (.Values.configuration.webhook.secretManagerTypes | default (list "Embedded")) | nindent 8 }}
       embeddedSecretManagerConfig:
         type: K8s
         k8sConfig:
           namespace: {{ tpl .Values.configuration.kubernetes.namespace . }}
-      {{- with .Values.configuration.webhook }}
+        envVarMountMode: {{ .Values.configuration.webhook.envVarMountMode | default "Inline" }}
+      {{- with omit .Values.configuration.webhook "envVarMountMode" "secretManagerTypes" }}
       {{- toYaml . | nindent 6 }}
       {{- end }}
   001-plugins.yaml: |

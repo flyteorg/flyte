@@ -377,7 +377,7 @@ func (fakeCorePluginRegistry) GetK8sPlugins() []k8sPlugin.PluginEntry {
 }
 
 func newFakePluginRegistry(fake pluginsCore.Plugin) *executorplugin.Registry {
-	registry := executorplugin.NewRegistry(nil, fakeCorePluginRegistry{plugin: fake})
+	registry := executorplugin.NewRegistry(nil, fakeCorePluginRegistry{plugin: fake}, "")
 	Expect(registry.Initialize(context.Background())).To(Succeed())
 	return registry
 }
@@ -4089,7 +4089,7 @@ var _ = Describe("TaskAction Controller", func() {
 				}
 
 				restarted := newReconciler(fake, recorded)
-				restarted.PluginRegistry = executorplugin.NewRegistry(nil, emptyPluginRegistry{})
+				restarted.PluginRegistry = executorplugin.NewRegistry(nil, emptyPluginRegistry{}, "")
 				Expect(restarted.PluginRegistry.Initialize(ctx)).To(Succeed())
 				result, err := restarted.Reconcile(ctx, request)
 				getErr := k8sClient.Get(ctx, nn, persisted)

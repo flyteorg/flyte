@@ -364,7 +364,16 @@ func (s *SecretService) DeleteSecret(ctx context.Context, req *connect.Request[s
 	// for up to the cache TTL. Deferred so the NotFound and error paths are covered too.
 	defer s.invalidateWebhookSecretCache(ctx, req.Msg.GetId())
 
-	if err := s.k8sClient.Delete(ctx, k8sSecret); err != nil {
+	deleteErr := s.k8sClient.Delete(ctx, k8sSecret)
+	if deleteErr == nil || k8sErrors.IsNotFound(deleteErr) {
+		// Also when the Secret is already gone, so that retrying a delete that failed here, or one
+		// after an out-of-band delete, still removes the copies.
+		if err := flytesecret.DeleteSecretCopies(ctx, s.k8sClient, client.ObjectKeyFromObject(k8sSecret)); err != nil {
+			logger.Errorf(ctx, "failed to delete copies of secret %v: %v", encodedName, err)
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+	}
+	if err := deleteErr; err != nil {
 		if k8sErrors.IsNotFound(err) {
 			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("secret %v not found", req.Msg.GetId().GetName()))
 		}

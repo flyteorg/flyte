@@ -60,7 +60,7 @@ func coreEntry(id string, taskTypes ...string) pluginsCore.PluginEntry {
 
 func newTestRegistry(reg PluginRegistryIface) *Registry {
 	setupCtx := NewSetupContext(nil, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
-	return NewRegistry(setupCtx, reg)
+	return NewRegistry(setupCtx, reg, "")
 }
 
 // All compiled-in plugins are loaded.
@@ -175,7 +175,7 @@ func TestRegistry_K8sPluginsShareOneEventWatcher(t *testing.T) {
 		},
 	}
 	setupCtx := NewSetupContext(kubeClient, nil, nil, nil, nil, "TaskAction", promutils.NewTestScope())
-	r := NewRegistry(setupCtx, reg)
+	r := NewRegistry(setupCtx, reg, "")
 	require.NoError(t, r.Initialize(context.Background()))
 
 	assert.Equal(t, 1, informer.handlers)

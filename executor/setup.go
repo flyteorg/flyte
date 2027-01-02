@@ -229,7 +229,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		"TaskAction",
 		executorScope.NewSubScope("plugin"),
 	)
-	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry())
+	registry := plugin.NewRegistry(setupCtx, pluginmachinery.PluginRegistry(), podNamespace)
 	if err := registry.Initialize(ctx); err != nil {
 		return fmt.Errorf("executor: failed to initialize plugin registry: %w", err)
 	}
