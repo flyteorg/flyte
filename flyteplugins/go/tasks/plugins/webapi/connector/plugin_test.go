@@ -1,20 +1,28 @@
 package connector
 
 import (
+	"bytes"
 	"context"
+	"encoding/gob"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/exp/maps"
 
 	connectorPb "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector"
 
 	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	pluginCoreMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core/mocks"
+	ioMocks "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/io/mocks"
+	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret"
 	webapiPlugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/webapi/mocks"
 	"github.com/flyteorg/flyte/v2/flytestdlib/config"
+	"github.com/flyteorg/flyte/v2/flytestdlib/storage"
+	"github.com/flyteorg/flyte/v2/flytestdlib/utils"
 	connectorMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/connector/mocks"
 	flyteIdlCore "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 )
@@ -413,4 +421,83 @@ func TestSetSupportedTaskType(t *testing.T) {
 
 	svc.SetSupportedTaskType(ctx, nil)
 	assert.False(t, svc.ContainTaskType("bigquery"))
+}
+
+// The connector needs the secret values on every call, but the resource meta is saved in the TaskAction status and
+// logged, so it may only hold the secrets' IDs.
+func TestConnectionSecrets(t *testing.T) {
+	ctx := context.Background()
+	const secretValue = "s3cr3t-value"
+	secretID := secret.EncodeSecretName("flyte", "development", "p1", "snowflake-key")
+	secretManager := &pluginCoreMocks.SecretManager{}
+	secretManager.On("Get", mock.Anything, secretID).Return(secretValue, nil)
+
+	custom, err := utils.MarshalPbToStruct(&flyteIdlCore.Connection{
+		Secrets: map[string]string{"private_key": "snowflake-key"},
+		Configs: map[string]string{"account": "acme"},
+	})
+	require.NoError(t, err)
+	taskReader := &pluginCoreMocks.TaskReader{}
+	taskReader.On("Read", mock.Anything).Return(&flyteIdlCore.TaskTemplate{Type: "spark", Custom: custom}, nil)
+	inputReader := &ioMocks.InputReader{}
+	inputReader.On("Get", mock.Anything).Return(nil, nil)
+	outputWriter := &ioMocks.OutputWriter{}
+	outputWriter.On("GetOutputPrefixPath").Return(storage.DataReference("s3://bucket/out"))
+	taskMetadata := &pluginCoreMocks.TaskExecutionMetadata{}
+	taskMetadata.On("GetLabels").Return(map[string]string{
+		secret.OrganizationLabel: "flyte", secret.DomainLabel: "development", secret.ProjectLabel: "p1"})
+	taskMetadata.On("GetTaskExecutionID").Return(func() pluginsCore.TaskExecutionID {
+		id := &pluginCoreMocks.TaskExecutionID{}
+		id.On("GetID").Return(&flyteIdlCore.TaskExecutionIdentifier{})
+		return id
+	}())
+	taskMetadata.On("GetNamespace").Return("ns")
+	taskMetadata.On("GetAnnotations").Return(map[string]string{})
+	taskMetadata.On("GetK8sServiceAccount").Return("")
+	taskMetadata.On("GetEnvironmentVariables").Return(map[string]string{})
+	taskMetadata.On("GetSecurityContext").Return(&flyteIdlCore.SecurityContext{})
+	taskCtx := &webapiPlugin.TaskExecutionContextReader{}
+	taskCtx.On("TaskReader").Return(taskReader)
+	taskCtx.On("InputReader").Return(inputReader)
+	taskCtx.On("OutputWriter").Return(outputWriter)
+	taskCtx.On("TaskExecutionMetadata").Return(taskMetadata)
+	taskCtx.On("SecretManager").Return(secretManager)
+
+	wantConnection := func(c *flyteIdlCore.Connection) bool {
+		return c.GetSecrets()["private_key"] == secretValue && c.GetConfigs()["account"] == "acme"
+	}
+	client := connectorMocks.NewAsyncConnectorServiceClient(t)
+	client.On("CreateTask", mock.Anything, mock.MatchedBy(func(r *connectorPb.CreateTaskRequest) bool { return wantConnection(r.GetConnection()) })).
+		Return(&connectorPb.CreateTaskResponse{ResourceMeta: []byte("job-1")}, nil)
+	client.On("GetTask", mock.Anything, mock.MatchedBy(func(r *connectorPb.GetTaskRequest) bool { return wantConnection(r.GetConnection()) })).
+		Return(&connectorPb.GetTaskResponse{Resource: &connectorPb.Resource{Phase: flyteIdlCore.TaskExecution_RUNNING}}, nil)
+	client.On("DeleteTask", mock.Anything, mock.MatchedBy(func(r *connectorPb.DeleteTaskRequest) bool { return wantConnection(r.GetConnection()) })).
+		Return(&connectorPb.DeleteTaskResponse{}, nil)
+
+	cfg := defaultConfig
+	plugin := &Plugin{
+		cfg:           &cfg,
+		cs:            &ClientSet{asyncConnectorClients: map[string]connectorPb.AsyncConnectorServiceClient{defaultConnectorEndpoint: client}},
+		registry:      Registry{{taskTypeName: "spark", taskTypeVersion: defaultTaskTypeVersion}: {ConnectorDeployment: &Deployment{Endpoint: defaultConnectorEndpoint}}},
+		secretManager: secretManager,
+	}
+
+	meta, _, err := plugin.Create(ctx, taskCtx)
+	require.NoError(t, err)
+
+	var state bytes.Buffer
+	require.NoError(t, gob.NewEncoder(&state).Encode(meta))
+	assert.NotContains(t, state.String(), secretValue, "saved in the TaskAction status")
+	assert.NotContains(t, fmt.Sprintf("%v", meta), secretValue, "logged by the webapi launcher")
+
+	// Get and Delete run with the meta read back from the saved state.
+	var saved ResourceMetaWrapper
+	require.NoError(t, gob.NewDecoder(&state).Decode(&saved))
+	getCtx := &webapiPlugin.GetContext{}
+	getCtx.On("ResourceMeta").Return(saved)
+	_, err = plugin.Get(ctx, getCtx)
+	require.NoError(t, err)
+	deleteCtx := &webapiPlugin.DeleteContext{}
+	deleteCtx.On("ResourceMeta").Return(saved)
+	require.NoError(t, plugin.Delete(ctx, deleteCtx))
 }

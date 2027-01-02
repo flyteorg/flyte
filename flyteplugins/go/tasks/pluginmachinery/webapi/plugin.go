@@ -46,6 +46,9 @@ type PluginEntry struct {
 type PluginSetupContext interface {
 	// a metrics scope to publish stats under
 	MetricsScope() promutils.Scope
+
+	// Returns a secret manager for calls made outside of a task's context, such as Get and Delete
+	SecretManager() pluginsCore.SecretManager
 }
 
 type TaskExecutionContextReader interface {

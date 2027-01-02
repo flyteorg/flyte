@@ -36,6 +36,7 @@ import (
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog"
 	cachecatalog "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/catalog/cache_service"
+	pluginsCore "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/core"
 	"github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/flytek8s"
 	webhookConfig "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/pluginmachinery/secret/config"
 	connectorplugin "github.com/flyteorg/flyte/v2/flyteplugins/go/tasks/plugins/webapi/connector"
@@ -224,8 +225,11 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("executor: failed to create data store: %w", err)
 	}
 
+	// Resolves the secrets of connector tasks from the same stores, and through the same cache, as the
+	// pod webhook does for tasks that run in pods.
+	secretManager := pluginsCore.NewSecretManager(podMutator.SecretsMutator())
 	setupCtx := plugin.NewSetupContext(
-		mgr, plugin.NewNoopSecretManager(), plugin.NewNoopResourceRegistrar(), nil, nil,
+		mgr, secretManager, plugin.NewNoopResourceRegistrar(), nil, nil,
 		"TaskAction",
 		executorScope.NewSubScope("plugin"),
 	)
@@ -279,10 +283,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 	// types that declare ResourceQuotas. It grants every allocation by default, matching
 	// FlytePropeller with no quota backend. Swap in a real one to enforce quotas.
 	reconciler.ResourceManager = plugin.NewNoopResourceManager()
-	// Supply a SecretManager so connector tasks that reference secrets do not nil-deref at execution
-	// time. It has no backend and fails lookups with a clear error. Swap in a real one to resolve
-	// secrets.
-	reconciler.SecretManager = plugin.NewNoopSecretManager()
+	reconciler.SecretManager = secretManager
 	if cfg.MaxSystemFailures < 0 {
 		return fmt.Errorf("executor: maxSystemFailures must be non-negative, got %d", cfg.MaxSystemFailures)
 	}

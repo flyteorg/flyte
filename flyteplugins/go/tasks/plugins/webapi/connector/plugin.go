@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"k8s.io/apimachinery/pkg/util/wait"
 
@@ -86,6 +87,8 @@ type Plugin struct {
 	cs           *ClientSet
 	registry     Registry
 	mu           sync.RWMutex
+	// secretManager resolves connection secrets for Get and Delete, which have no task context.
+	secretManager core.SecretManager
 }
 
 type ResourceWrapper struct {
@@ -104,6 +107,8 @@ func (r ResourceWrapper) IsTerminal() bool {
 	return r.Phase == flyteIdl.TaskExecution_SUCCEEDED || r.Phase == flyteIdl.TaskExecution_FAILED || r.Phase == flyteIdl.TaskExecution_RETRYABLE_FAILED || r.Phase == flyteIdl.TaskExecution_ABORTED
 }
 
+// ResourceMetaWrapper is saved in the plugin state and logged, so it must not hold secret values: SecretIDs has the
+// IDs of the connection's secrets, and Connection leaves the secrets out.
 type ResourceMetaWrapper struct {
 	OutputPrefix          string
 	ConnectorResourceMeta []byte
@@ -111,6 +116,27 @@ type ResourceMetaWrapper struct {
 	Project               string
 	Domain                string
 	Connection            *flyteIdl.Connection
+	SecretIDs             map[string]string
+}
+
+// connectionWithSecrets returns a copy of connection with the values of the secrets in secretIDs.
+func connectionWithSecrets(ctx context.Context, secretManager core.SecretManager, connection *flyteIdl.Connection,
+	secretIDs map[string]string) (*flyteIdl.Connection, error) {
+	if len(secretIDs) == 0 {
+		return connection, nil
+	}
+	resolved := proto.Clone(connection).(*flyteIdl.Connection)
+	resolved.Secrets = make(map[string]string, len(secretIDs))
+	for name, secretID := range secretIDs {
+		value, err := secretManager.Get(ctx, secretID)
+		if err != nil {
+			errString := fmt.Sprintf("Failed to get secret value with error: %v", err)
+			logger.Error(ctx, errString)
+			return nil, status.Error(codes.Internal, errString)
+		}
+		resolved.Secrets[name] = value
+	}
+	return resolved, nil
 }
 
 func (p *Plugin) setRegistry(r Registry) {
@@ -176,6 +202,7 @@ func (p *Plugin) Create(ctx context.Context, taskCtx webapi.TaskExecutionContext
 		return nil, nil, fmt.Errorf("failed to unmarshal connection from task template custom: %v", err)
 	}
 	labels := taskCtx.TaskExecutionMetadata().GetLabels()
+	secretIDs := make(map[string]string, len(connection.GetSecrets()))
 	for k, v := range connection.GetSecrets() {
 		secretID, err := secret.GetSecretID(v, labels)
 		if err != nil {
@@ -183,13 +210,15 @@ func (p *Plugin) Create(ctx context.Context, taskCtx webapi.TaskExecutionContext
 			logger.Errorf(ctx, errString)
 			return nil, nil, status.Error(codes.Internal, errString)
 		}
-		secretVal, err := taskCtx.SecretManager().Get(ctx, secretID)
+		secretIDs[k] = secretID
+	}
+	connection.Secrets = nil
+	resolvedConnection := &connection
+	if len(secretIDs) > 0 {
+		resolvedConnection, err = connectionWithSecrets(ctx, taskCtx.SecretManager(), &connection, secretIDs)
 		if err != nil {
-			errString := fmt.Sprintf("Failed to get secret value with error: %v", err)
-			logger.Errorf(ctx, errString)
-			return nil, nil, status.Error(codes.Internal, errString)
+			return nil, nil, err
 		}
-		connection.Secrets[k] = secretVal
 	}
 
 	taskExecutionMetadata := buildTaskExecutionMetadata(taskCtx.TaskExecutionMetadata())
@@ -216,7 +245,7 @@ func (p *Plugin) Create(ctx context.Context, taskCtx webapi.TaskExecutionContext
 		Template:              taskTemplate,
 		OutputPrefix:          outputPrefix,
 		TaskExecutionMetadata: &taskExecutionMetadata,
-		Connection:            &connection,
+		Connection:            resolvedConnection,
 	}
 	res, err := client.CreateTask(finalCtx, request)
 	if err != nil {
@@ -228,6 +257,7 @@ func (p *Plugin) Create(ctx context.Context, taskCtx webapi.TaskExecutionContext
 		ConnectorResourceMeta: res.GetResourceMeta(),
 		TaskCategory:          &taskCategory,
 		Connection:            &connection,
+		SecretIDs:             secretIDs,
 		Project:               project,
 		Domain:                domain,
 	}, nil, nil
@@ -244,6 +274,10 @@ func (p *Plugin) Get(ctx context.Context, taskCtx webapi.GetContext) (latest web
 	if err != nil {
 		return nil, err
 	}
+	connection, err := connectionWithSecrets(ctx, p.secretManager, metadata.Connection, metadata.SecretIDs)
+	if err != nil {
+		return nil, err
+	}
 	finalCtx, cancel := getFinalContext(ctx, "GetTask", connector.ConnectorDeployment)
 	defer cancel()
 
@@ -251,7 +285,7 @@ func (p *Plugin) Get(ctx context.Context, taskCtx webapi.GetContext) (latest web
 		TaskCategory: metadata.TaskCategory,
 		ResourceMeta: metadata.ConnectorResourceMeta,
 		OutputPrefix: metadata.OutputPrefix,
-		Connection:   metadata.Connection,
+		Connection:   connection,
 	}
 	res, err := client.GetTask(finalCtx, request)
 	if err != nil {
@@ -287,13 +321,17 @@ func (p *Plugin) Delete(ctx context.Context, taskCtx webapi.DeleteContext) error
 	if err != nil {
 		return err
 	}
+	connection, err := connectionWithSecrets(ctx, p.secretManager, metadata.Connection, metadata.SecretIDs)
+	if err != nil {
+		return err
+	}
 	finalCtx, cancel := getFinalContext(ctx, "DeleteTask", connector.ConnectorDeployment)
 	defer cancel()
 
 	request := &connectorPb.DeleteTaskRequest{
 		TaskCategory: metadata.TaskCategory,
 		ResourceMeta: metadata.ConnectorResourceMeta,
-		Connection:   metadata.Connection,
+		Connection:   connection,
 	}
 	_, err = client.DeleteTask(finalCtx, request)
 	if err != nil {
@@ -490,9 +528,10 @@ func newConnectorPlugin(connectorService *ConnectorService) webapi.PluginEntry {
 			plugin := &Plugin{
 				getTaskPhase: scope.MustNewCounterVec("connector_get_task_phase",
 					"GetTask responses from connectors, by returned task phase", "phase"),
-				cfg:      cfg,
-				cs:       clientSet,
-				registry: connectorRegistry,
+				cfg:           cfg,
+				cs:            clientSet,
+				registry:      connectorRegistry,
+				secretManager: iCtx.SecretManager(),
 			}
 			plugin.watchConnectors(ctx, connectorService)
 			return plugin, nil

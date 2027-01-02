@@ -1247,3 +1247,40 @@ func TestEmbeddedSecretManagerInjector_EnvVarsFromValues(t *testing.T) {
 		})
 	}
 }
+
+// A caller that reads a value directly must get the one a pod would: the narrowest scope wins, and
+// managers that only inject into pods are skipped.
+func TestSecretsPodMutator_GetSecretValue(t *testing.T) {
+	ctx := context.Background()
+	projectID := EncodeSecretName("flyte", "development", "p1", "token")
+	domainID := EncodeSecretName("flyte", "development", EmptySecretScope, "token")
+	newMutator := func(secrets map[string]SecretValue) *SecretsPodMutator {
+		return NewSecretsMutatorFromInjectors(
+			[]config.SecretManagerType{config.SecretManagerTypeGlobal, config.SecretManagerTypeEmbedded},
+			map[config.SecretManagerType]SecretsInjector{
+				config.SecretManagerTypeGlobal: GlobalSecrets{},
+				config.SecretManagerTypeEmbedded: NewEmbeddedSecretManagerInjector(
+					config.EmbeddedSecretManagerConfig{Type: config.EmbeddedSecretManagerTypeAWS},
+					[]SecretFetcher{secretFetcherMock{Secrets: secrets}}, nil, testReferenceNamespace, newAlwaysMissCache(t), &config.Config{}),
+			})
+	}
+
+	value, err := newMutator(map[string]SecretValue{projectID: {StringValue: "project"}, domainID: {StringValue: "domain"}}).GetSecretValue(ctx, projectID)
+	require.NoError(t, err)
+	assert.Equal(t, "project", value.StringValue)
+
+	value, err = newMutator(map[string]SecretValue{domainID: {StringValue: "domain"}}).GetSecretValue(ctx, projectID)
+	require.NoError(t, err)
+	assert.Equal(t, "domain", value.StringValue)
+
+	_, err = newMutator(nil).GetSecretValue(ctx, projectID)
+	assert.ErrorContains(t, err, SecretSecretNotFoundAcrossAllScopes)
+
+	_, err = newMutator(nil).GetSecretValue(ctx, "token")
+	assert.ErrorContains(t, err, "invalid format")
+
+	podOnly := NewSecretsMutatorFromInjectors([]config.SecretManagerType{config.SecretManagerTypeGlobal},
+		map[config.SecretManagerType]SecretsInjector{config.SecretManagerTypeGlobal: GlobalSecrets{}})
+	_, err = podOnly.GetSecretValue(ctx, projectID)
+	assert.ErrorContains(t, err, "none of the enabled secret managers")
+}
