@@ -655,7 +655,7 @@ func TestHandle_QuotaWaitAdmitsOnLaterRound(t *testing.T) {
 	tCtx.EXPECT().TaskReader().Return(taskReaderMock(nil))
 
 	for round := 0; round < 3; round++ {
-		manager := NewPluginManager("test", plugin, kubeClient, nil)
+		manager := NewPluginManager("test", plugin, kubeClient, nil, "")
 		transition, err := manager.Handle(context.Background(), tCtx)
 		require.NoError(t, err)
 		require.Nil(t, transition.Info().Err())
@@ -694,7 +694,7 @@ func TestAbort_QuotaWaitWithoutPod(t *testing.T) {
 	tCtx := pluginsCoreMock.NewTaskExecutionContext(t)
 	tCtx.EXPECT().TaskExecutionMetadata().Return(metadataMock("name"))
 
-	require.NoError(t, NewPluginManager("test", plugin, kubeClient, nil).Abort(context.Background(), tCtx))
+	require.NoError(t, NewPluginManager("test", plugin, kubeClient, nil, "").Abort(context.Background(), tCtx))
 	require.Equal(t, 1, deleteCalls)
 }
 
