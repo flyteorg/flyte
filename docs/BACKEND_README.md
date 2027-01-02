@@ -1,6 +1,6 @@
 # Flyte 2 Backend
 
-This repository contains the backend infrastructure for deploying a distributed, multi-node version of Flyte 2. The backend is **Kubernetes-native** — it orchestrates workflow execution using Kubernetes primitives, scheduling tasks as pods across clusters with built-in support for multi-cluster routing, service account-based identity, and pod-level log tracking. The core architecture consists of gRPC services (QueueService, RunService, StateService) backed by PostgreSQL, using async processing and real-time streaming via PostgreSQL LISTEN/NOTIFY. See the full [Implementation Spec](https://github.com/flyteorg/flyte/blob/v2/docs/IMPLEMENTATION_SPEC.md) for details.
+This repository contains the backend infrastructure for deploying a distributed, multi-node version of Flyte 2. The backend is **Kubernetes-native** — it orchestrates workflow execution using Kubernetes primitives, scheduling tasks as pods across clusters with built-in support for multi-cluster routing, service account-based identity, and pod-level log tracking. The core architecture consists of gRPC services (QueueService, RunService, StateService) backed by PostgreSQL, using async processing and real-time streaming via PostgreSQL LISTEN/NOTIFY. See the full [Implementation Spec](https://github.com/flyteorg/flyte/blob/main/docs/IMPLEMENTATION_SPEC.md) for details.
 
 This repo also defines the protocol buffer schemas for Flyte's APIs and generates client libraries for Go, TypeScript, Python, and Rust. Deploy this when you need Flyte running as a scalable, distributed service across your organization.
 
@@ -33,7 +33,7 @@ flyte/
 ## Prerequisites
 
 - [Buf CLI](https://buf.build/docs/installation) - Protocol buffer tooling
-- Go 1.27.4 or later
+- Go 1.27.5 or later
 - Node.js/npm (for TypeScript generation)
 - Python 3.9+ with `uv` package manager (for Python generation)
 - Rust toolchain (for Rust generation)
@@ -152,7 +152,7 @@ The `gen/` directory contains auto-generated code and should not be manually edi
 
 ### Go Module Issues
 - Run `make go-tidy` to clean up dependencies
-- Ensure you're using Go 1.27.4 or later
+- Ensure you're using Go 1.27.5 or later
 
 ### Python Generation Issues
 - Ensure `uv` is installed: `pip install uv`

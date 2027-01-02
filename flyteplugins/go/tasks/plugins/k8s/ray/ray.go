@@ -88,7 +88,10 @@ var _ k8s.ChildPodDiscovery = rayJobResourceHandler{}
 
 func (rayJobResourceHandler) GetProperties() k8s.PluginProperties {
 	maxLength := 47
-	return k8s.PluginProperties{GeneratedNameMaxLength: &maxLength}
+	// The head and worker groups are built from ToK8sPodSpec. The submitter
+	// pod is the plugin's own, but runs only `ray job submit`, none of the
+	// task's code.
+	return k8s.PluginProperties{GeneratedNameMaxLength: &maxLength, KeepsPodSpecMutations: true}
 }
 
 // BuildResource Creates a new ray job resource
@@ -154,11 +157,23 @@ func (rayJobResourceHandler) BuildResource(ctx context.Context, taskCtx pluginsC
 		headNodeRayStartParams[DisableUsageStatsStartParameter] = DisableUsageStatsStartParameterVal
 	}
 
-	podSpec.ServiceAccountName = cfg.ServiceAccount
+	setDefaultServiceAccount(podSpec, taskCtx.TaskExecutionMetadata())
 
 	rayjob, err := constructRayJob(ctx, taskCtx, &rayJob, objectMeta, *podSpec, headNodeRayStartParams, primaryContainerIdx, *primaryContainer)
 
 	return rayjob, err
+}
+
+// setDefaultServiceAccount fills in the service account of a pod spec that doesn't name one: the
+// task's own, or else the plugin's. It runs before a group's custom pod spec is merged, so both the
+// task's pod template and the group's can choose the service account.
+func setDefaultServiceAccount(podSpec *v1.PodSpec, metadata pluginsCore.TaskExecutionMetadata) {
+	if podSpec.ServiceAccountName == "" {
+		podSpec.ServiceAccountName = flytek8s.GetServiceAccountNameFromTaskExecutionMetadata(metadata)
+	}
+	if podSpec.ServiceAccountName == "" {
+		podSpec.ServiceAccountName = GetConfig().ServiceAccount
+	}
 }
 
 // buildGroupPodSpec builds the pod spec for a single Ray group (head or worker),
@@ -215,7 +230,7 @@ func buildGroupPodSpec(ctx context.Context, taskCtx pluginsCore.TaskExecutionCon
 		return nil, nil, 0, nil, flyteerr.Errorf(flyteerr.BadTaskSpecification, "Unable to get primary container from the pod")
 	}
 
-	podSpec.ServiceAccountName = GetConfig().ServiceAccount
+	setDefaultServiceAccount(podSpec, taskCtx.TaskExecutionMetadata())
 	return podSpec, objectMeta, primaryContainerIdx, gpuAccelerator, nil
 }
 
@@ -355,16 +370,6 @@ func constructRayJob(ctx context.Context, taskCtx pluginsCore.TaskExecutionConte
 		}
 
 		rayClusterSpec.WorkerGroupSpecs = append(rayClusterSpec.WorkerGroupSpecs, workerNodeSpec)
-	}
-
-	serviceAccountName := flytek8s.GetServiceAccountNameFromTaskExecutionMetadata(taskCtx.TaskExecutionMetadata())
-	if len(serviceAccountName) == 0 {
-		serviceAccountName = cfg.ServiceAccount
-	}
-
-	rayClusterSpec.HeadGroupSpec.Template.Spec.ServiceAccountName = serviceAccountName
-	for index := range rayClusterSpec.WorkerGroupSpecs {
-		rayClusterSpec.WorkerGroupSpecs[index].Template.Spec.ServiceAccountName = serviceAccountName
 	}
 
 	shutdownAfterJobFinishes := cfg.ShutdownAfterJobFinishes
@@ -515,6 +520,16 @@ func logNoiseDisablingEnvVars() []v1.EnvVar {
 	}
 }
 
+// moveContainerFirst returns the containers with the named one at index 0 and the rest in their
+// original order. KubeRay always treats the first container of a head or worker pod as the Ray
+// container (utils.RayContainerIndex), but a task's primary container can be anywhere in its pod.
+func moveContainerFirst(containers []v1.Container, name string) []v1.Container {
+	first, rest := lo.FilterReject(containers, func(container v1.Container, _ int) bool {
+		return container.Name == name
+	})
+	return append(first, rest...)
+}
+
 func buildHeadPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodSpec, objectMeta *metav1.ObjectMeta, taskCtx pluginsCore.TaskExecutionContext, spec *plugins.HeadGroupSpec, gpuAccelerator *core.GPUAccelerator) (v1.PodTemplateSpec, error) {
 	// Some configs are copy from  https://github.com/ray-project/kuberay/blob/b72e6bdcd9b8c77a9dc6b5da8560910f3a0c3ffd/apiserver/pkg/util/cluster.go#L97
 	// They should always be the same, so we could hard code here.
@@ -560,6 +575,7 @@ func buildHeadPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodSpe
 	if err != nil {
 		return v1.PodTemplateSpec{}, err
 	}
+	basePodSpec.Containers = moveContainerFirst(basePodSpec.Containers, RayHeadContainerName)
 
 	// Re-apply the accelerator node selectors and tolerations now that the group's
 	// custom pod spec is merged: when the GPU resource is requested only via the
@@ -735,6 +751,7 @@ func buildWorkerPodTemplate(primaryContainer *v1.Container, basePodSpec *v1.PodS
 	if err != nil {
 		return v1.PodTemplateSpec{}, err
 	}
+	basePodSpec.Containers = moveContainerFirst(basePodSpec.Containers, RayWorkerContainerName)
 
 	// Re-apply the accelerator node selectors and tolerations now that the group's
 	// custom pod spec is merged: when the GPU resource is requested only via the
@@ -1029,7 +1046,13 @@ func (plugin rayJobResourceHandler) GetTaskPhase(ctx context.Context, pluginCont
 	// KubeRay creates a Ray cluster first, and then submits a Ray job to the cluster
 	switch rayJob.Status.JobDeploymentStatus {
 	case rayv1.JobDeploymentStatusInitializing:
-		phaseInfo, err = pluginsCore.PhaseInfoInitializing(rayJob.CreationTimestamp.Time, pluginsCore.DefaultPhaseVersion, "cluster is creating", info), nil
+		// KubeRay reports Initializing as soon as it creates the RayCluster, also while the head pod waits
+		// to be scheduled (for example, for free GPUs). Keep the Queued phase and its scheduler reason
+		// from the head pod in that case.
+		if phaseInfo.Phase() != pluginsCore.PhaseQueued {
+			phaseInfo, err = pluginsCore.PhaseInfoInitializing(
+				rayJob.CreationTimestamp.Time, pluginsCore.DefaultPhaseVersion, "cluster is creating", info), nil
+		}
 	case rayv1.JobDeploymentStatusRunning:
 		phaseInfo, err = pluginsCore.PhaseInfoRunning(pluginsCore.DefaultPhaseVersion, info), nil
 	case rayv1.JobDeploymentStatusComplete:

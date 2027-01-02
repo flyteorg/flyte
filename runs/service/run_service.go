@@ -295,6 +295,13 @@ func (s *RunService) CreateRun(
 		if offloaded := triggerDetails.GetSpec().GetOffloadedInputData(); offloaded != nil && request.GetInputWrapper() == nil {
 			request.InputWrapper = &workflow.CreateRunRequest_OffloadedInputData{OffloadedInputData: offloaded}
 		}
+		// Triggers whose inputs were kept inline (SDKs that don't offload) carry them in the spec.
+		// Launch with them, letting request inputs (e.g. the scheduler's kickoff-time input) win.
+		if inline := triggerDetails.GetSpec().GetInputs(); inline != nil {
+			if _, isOffloaded := request.GetInputWrapper().(*workflow.CreateRunRequest_OffloadedInputData); !isOffloaded {
+				request.InputWrapper = &workflow.CreateRunRequest_Inputs{Inputs: mergeInputs(inline, request.GetInputs())}
+			}
+		}
 		// Restore the run spec captured at registration (env vars, labels, annotations,
 		// interruptible, etc.) so trigger-fired runs carry them. The scheduler fires with only
 		// a TriggerName and no run spec, so without this those overrides are silently dropped.
@@ -2365,6 +2372,13 @@ func (s *RunService) buildTaskGroups(ctx context.Context, req *workflow.WatchGro
 			}
 			groups[taskName] = g
 		}
+		// Root actions arrive newest first, so the first non-empty value is the latest.
+		if g.envName == "" {
+			g.envName = action.EnvironmentName.String
+		}
+		if g.shortName == "" {
+			g.shortName = action.TaskShortName.String
+		}
 		g.count++
 		if action.CreatedAt.After(g.latestTime) {
 			g.latestTime = action.CreatedAt
@@ -2499,6 +2513,29 @@ func fillDefaultInputs(inputs *task.Inputs, defaultInputs []*task.NamedParameter
 	return inputs
 }
 
+// mergeInputs returns a copy of base with the literals and context entries of override
+// replacing those of the same name, and any new ones appended.
+func mergeInputs(base, override *task.Inputs) *task.Inputs {
+	merged := proto.Clone(base).(*task.Inputs)
+	for _, lit := range override.GetLiterals() {
+		idx := slices.IndexFunc(merged.Literals, func(l *task.NamedLiteral) bool { return l.GetName() == lit.GetName() })
+		if idx >= 0 {
+			merged.Literals[idx] = lit
+		} else {
+			merged.Literals = append(merged.Literals, lit)
+		}
+	}
+	for _, kv := range override.GetContext() {
+		idx := slices.IndexFunc(merged.Context, func(c *core.KeyValuePair) bool { return c.GetKey() == kv.GetKey() })
+		if idx >= 0 {
+			merged.Context[idx] = kv
+		} else {
+			merged.Context = append(merged.Context, kv)
+		}
+	}
+	return merged
+}
+
 func taskIdFromTaskSpec(taskSpec *task.TaskSpec) *task.TaskIdentifier {
 	if taskSpec == nil {
 		return nil
@@ -2517,6 +2554,8 @@ func (s *RunService) convertWatchRequestToListInput(req *workflow.WatchRunsReque
 	switch target := req.Target.(type) {
 	case *workflow.WatchRunsRequest_ProjectId:
 		scopeFilter = scopeFilter.And(impl.NewProjectIdFilter(target.ProjectId))
+	case *workflow.WatchRunsRequest_TaskId:
+		scopeFilter = scopeFilter.And(impl.NewRunTaskIdFilter(target.TaskId))
 	}
 	return interfaces.ListResourceInput{
 		Limit:  100,
@@ -2534,6 +2573,11 @@ func (s *RunService) runMatchesFilter(run *models.Run, req *workflow.WatchRunsRe
 	case *workflow.WatchRunsRequest_ProjectId:
 		return run.Project == target.ProjectId.Name &&
 			run.Domain == target.ProjectId.Domain
+	case *workflow.WatchRunsRequest_TaskId:
+		return run.TaskProject.String == target.TaskId.GetProject() &&
+			run.TaskDomain.String == target.TaskId.GetDomain() &&
+			run.TaskName.String == target.TaskId.GetName() &&
+			run.TaskVersion.String == target.TaskId.GetVersion()
 	default:
 		return true
 	}

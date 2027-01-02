@@ -55,6 +55,10 @@ message SelectClusterRequest {
     // credentials are minted by whichever side owns the store, so the answer
     // has to come from the side the data lives on.
     OPERATION_GET_STORAGE_CREDENTIALS = 14;
+
+    // Project-scoped reads and writes served by the dataplane that holds the data; with zero
+    // trust off the control plane relays the request and stores nothing.
+    OPERATION_PROJECT_INSIGHTS = 15;
   }
 
   Operation operation = 8 [(buf.validate.field).enum = {

@@ -1010,6 +1010,51 @@ func TestListActions_FunctionName(t *testing.T) {
 	assert.Equal(t, "my_func", got.Msg.Actions[0].GetMetadata().GetFunctionName())
 }
 
+// TestBuildTaskGroups_EnvironmentAndShortName verifies each task group carries the
+// environment and short name of its newest run.
+func TestBuildTaskGroups_EnvironmentAndShortName(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+
+	spec, err := proto.Marshal(&workflow.ActionSpec{
+		Spec: &workflow.ActionSpec_Task{Task: &workflow.TaskAction{
+			Id: &task.TaskIdentifier{Project: "p", Domain: "d", Name: "my_env.my_task", Version: "v1"},
+		}},
+	})
+	require.NoError(t, err)
+
+	now := time.Now()
+	actionRepo.On("ListRootActions", mock.Anything, "p", "d", mock.Anything, mock.Anything, 1000).Return([]*models.Action{
+		{
+			Project: "p", Domain: "d", RunName: "run-2", Name: "a0",
+			ActionSpec:      spec,
+			Phase:           int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED),
+			EnvironmentName: sql.NullString{String: "my_env", Valid: true},
+			TaskShortName:   sql.NullString{String: "my_task", Valid: true},
+			CreatedAt:       now,
+		},
+		{
+			Project: "p", Domain: "d", RunName: "run-1", Name: "a0",
+			ActionSpec:      spec,
+			Phase:           int32(common.ActionPhase_ACTION_PHASE_FAILED),
+			EnvironmentName: sql.NullString{String: "old_env", Valid: true},
+			TaskShortName:   sql.NullString{String: "old_task", Valid: true},
+			CreatedAt:       now.Add(-time.Hour),
+		},
+	}, nil).Once()
+
+	groups, err := svc.buildTaskGroups(context.Background(), &workflow.WatchGroupsRequest{
+		ScopeBy:   &workflow.WatchGroupsRequest_ProjectId{ProjectId: &common.ProjectIdentifier{Name: "p", Domain: "d"}},
+		StartDate: timestamppb.New(now.Add(-24 * time.Hour)),
+	})
+	require.NoError(t, err)
+
+	require.Len(t, groups, 1)
+	assert.Equal(t, "my_env.my_task", groups[0].GetTaskName())
+	assert.Equal(t, int64(2), groups[0].GetTotalRuns())
+	assert.Equal(t, "my_env", groups[0].GetEnvironmentName())
+	assert.Equal(t, "my_task", groups[0].GetShortName())
+}
+
 // TestListAndSendAllActionsUsesAscendingSort guards against regressing the
 // default repo sort order leaking into the WatchActions seed path. Children
 // have a later created_at than their parents; if ListActions returns rows in
@@ -1683,6 +1728,97 @@ func TestCreateRun_TriggerFire_CarriesRunSpecEnvVars(t *testing.T) {
 	}
 	assert.Equal(t, "from-trigger", gotEnv["TRIGGER_ENV"],
 		"trigger-fired run must carry the trigger's run-level env vars")
+}
+
+// TestCreateRun_TriggerFire_UsesInlineTriggerInputs locks in that a run fired from a trigger
+// whose inputs were stored inline (SDKs that do not offload trigger inputs) runs with those
+// inputs, merged with the kickoff-time input the scheduler sends.
+func TestCreateRun_TriggerFire_UsesInlineTriggerInputs(t *testing.T) {
+	actionRepo := &repoMocks.ActionRepo{}
+	taskRepo := &repoMocks.TaskRepo{}
+	triggerRepo := &repoMocks.TriggerRepo{}
+	actionsClient := actionsconnectmocks.NewActionsServiceClient(t)
+	repo := &repoMocks.Repository{}
+	store := &storageMocks.ComposedProtobufStore{}
+	dataStore := &storage.DataStore{ComposedProtobufStore: store}
+
+	repo.On("ActionRepo").Return(actionRepo)
+	repo.On("TaskRepo").Return(taskRepo)
+	repo.On("TriggerRepo").Return(triggerRepo)
+
+	svc := &RunService{
+		repo:          repo,
+		settingsRepo:  noSettings(t),
+		actionsClient: actionsClient,
+		projectClient: newMockProjectClientAlwaysOK(t),
+		storagePrefix: "s3://flyte-data",
+		dataStore:     dataStore,
+	}
+
+	intLiteral := func(v int64) *core.Literal {
+		return &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{Value: &core.Scalar_Primitive{
+			Primitive: &core.Primitive{Value: &core.Primitive_Integer{Integer: v}},
+		}}}}
+	}
+
+	triggerSpecBytes, err := proto.Marshal(&triggerpb.TriggerSpec{
+		TaskVersion: "v1",
+		InputWrapper: &triggerpb.TriggerSpec_Inputs{Inputs: &task.Inputs{
+			Literals: []*task.NamedLiteral{{Name: "x", Value: intLiteral(5)}},
+		}},
+	})
+	require.NoError(t, err)
+
+	triggerRepo.On("GetTrigger", mock.Anything, mock.Anything).Return(&models.Trigger{
+		Project:        "myproj",
+		Domain:         "production",
+		TaskName:       "mytask",
+		Name:           "mytrigger",
+		TaskVersion:    "v1",
+		LatestRevision: 1,
+		Spec:           triggerSpecBytes,
+	}, nil).Once()
+	taskRepo.On("GetTask", mock.Anything, mock.Anything).Return(&models.Task{}, nil).Once()
+	taskRepo.On("CreateTaskSpec", mock.Anything, mock.Anything).Return(nil).Maybe()
+	actionRepo.On("GetRun", mock.Anything, mock.Anything).Return(nil, runNotFound()).Maybe()
+	actionRepo.On("CreateAction", mock.Anything, mock.Anything, mock.Anything).
+		Return(&models.Run{Project: "myproj", Domain: "production", RunName: "rtrig2", Name: "a0"}, nil).Once()
+
+	var written *task.Inputs
+	store.On("WriteProtobuf", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			written = args.Get(3).(*task.Inputs)
+		}).Return(nil).Once()
+	actionsClient.On("Enqueue", mock.Anything, mock.Anything).
+		Return(connect.NewResponse(&actions.EnqueueResponse{}), nil).Once()
+
+	kickoff := &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{Value: &core.Scalar_Primitive{
+		Primitive: &core.Primitive{Value: &core.Primitive_Datetime{Datetime: timestamppb.Now()}},
+	}}}}
+	req := &workflow.CreateRunRequest{
+		Id: &workflow.CreateRunRequest_RunId{
+			RunId: &common.RunIdentifier{Project: "myproj", Domain: "production", Name: "rtrig2"},
+		},
+		Task: &workflow.CreateRunRequest_TriggerName{
+			TriggerName: &common.TriggerName{Project: "myproj", Domain: "production", TaskName: "mytask", Name: "mytrigger"},
+		},
+		// What the scheduler sends for a trigger with a kickoff-time input arg.
+		InputWrapper: &workflow.CreateRunRequest_Inputs{Inputs: &task.Inputs{
+			Literals: []*task.NamedLiteral{{Name: "start_time", Value: kickoff}},
+		}},
+		Source: workflow.RunSource_RUN_SOURCE_SCHEDULE_TRIGGER,
+	}
+
+	_, err = svc.CreateRun(context.Background(), connect.NewRequest(req))
+	require.NoError(t, err)
+
+	require.NotNil(t, written, "inputs should have been written")
+	got := map[string]*core.Literal{}
+	for _, l := range written.GetLiterals() {
+		got[l.GetName()] = l.GetValue()
+	}
+	assert.True(t, proto.Equal(intLiteral(5), got["x"]), "trigger-fired run must carry the trigger's inline inputs, got %v", written)
+	assert.True(t, proto.Equal(kickoff, got["start_time"]), "trigger-fired run must carry the kickoff-time input, got %v", written)
 }
 
 func TestCreateRun_ActionIDUsesRunName(t *testing.T) {
@@ -3106,6 +3242,58 @@ func TestWatchRuns_RelistsOnResync(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_RUNNING, stream.Msg().GetRuns()[0].GetAction().GetStatus().GetPhase())
 	require.True(t, stream.Receive())
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_SUCCEEDED, stream.Msg().GetRuns()[0].GetAction().GetStatus().GetPhase())
+}
+
+// A WatchRuns stream targeted at a task must only carry that task's runs, in both the
+// initial snapshot and the live updates, the same as ListRuns scoped by task_id.
+func TestWatchRuns_TaskIdTarget(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+	client := newRunServiceTestClient(t, svc)
+
+	taskID := &task.TaskIdentifier{Project: "p", Domain: "d", Name: "wf.main", Version: "v1"}
+	run := func(name, taskName, version string) *models.Run {
+		return &models.Run{
+			Project: "p", Domain: "d", RunName: name, Name: "a0",
+			TaskProject: sql.NullString{String: "p", Valid: true},
+			TaskDomain:  sql.NullString{String: "d", Valid: true},
+			TaskName:    sql.NullString{String: taskName, Valid: true},
+			TaskVersion: sql.NullString{String: version, Valid: true},
+		}
+	}
+	actionRepo.On("WatchAllRunUpdates", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			updates := args.Get(1).(chan<- *models.Run)
+			updates <- run("other-task", "wf.other", "v1")
+			updates <- run("other-version", "wf.main", "v2")
+			updates <- run("match", "wf.main", "v1")
+			<-args.Get(0).(context.Context).Done()
+		}).Once()
+	var captured interfaces.ListResourceInput
+	actionRepo.On("ListActions", mock.Anything, mock.MatchedBy(func(input interfaces.ListResourceInput) bool {
+		captured = input
+		return true
+	})).Return([]*models.Run{}, nil).Once()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stream, err := client.WatchRuns(ctx, connect.NewRequest(&workflow.WatchRunsRequest{
+		Target: &workflow.WatchRunsRequest_TaskId{TaskId: taskID},
+	}))
+	require.NoError(t, err)
+
+	require.True(t, stream.Receive())
+	runs := stream.Msg().GetRuns()
+	require.Len(t, runs, 1)
+	assert.Equal(t, "match", runs[0].GetAction().GetId().GetRun().GetName(),
+		"runs of other tasks must not be streamed to a task-targeted watch")
+
+	require.NotNil(t, captured.Filter)
+	expr, err := captured.Filter.QueryExpression("")
+	require.NoError(t, err)
+	assert.Contains(t, expr.Query, "task_name = ?")
+	assert.Contains(t, expr.Query, "task_version = ?")
+	assert.Contains(t, expr.Args, "wf.main")
+	assert.Contains(t, expr.Args, "v1")
 }
 
 func TestWatchActions_RelistsOnResync(t *testing.T) {

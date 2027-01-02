@@ -3,6 +3,8 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -26,12 +28,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	executorv1 "github.com/flyteorg/flyte/v2/executor/api/v1"
+	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/flytestdlib/fastcheck"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/actions"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect"
 	runmocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/workflow/workflowconnect/mocks"
 )
 
@@ -359,6 +363,61 @@ func TestNotifyRunService_RejectedStatusUpdateSkipsTerminalLabel(t *testing.T) {
 		"terminal-status-recorded must not be set when the run service rejects the update")
 }
 
+// Conditions, and tasks that end before their first reconcile, never set
+// Status.Attempts. The run service validates requests against the proto rules
+// (ActionStatus.attempts > 0), so their status updates must still pass.
+func TestNotifyRunService_StatusUpdateWithoutAttemptsPassesValidation(t *testing.T) {
+	ctx := context.Background()
+
+	scheme := runtime.NewScheme()
+	require.NoError(t, executorv1.AddToScheme(scheme))
+
+	ta := &executorv1.TaskAction{
+		ObjectMeta: metav1.ObjectMeta{Name: "run1-cond1", Namespace: "flyte"},
+		Spec: executorv1.TaskActionSpec{
+			Project:    "proj",
+			Domain:     "dev",
+			RunName:    "run1",
+			ActionName: "cond1",
+			ActionType: executorv1.ActionTypeCondition,
+		},
+	}
+	update := &ActionUpdate{
+		ActionID: &common.ActionIdentifier{
+			Run:  &common.RunIdentifier{Project: "proj", Domain: "dev", Name: "run1"},
+			Name: "cond1",
+		},
+		Phase: common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+	}
+
+	handler := runmocks.NewInternalRunServiceHandler(t)
+	handler.EXPECT().UpdateActionStatus(mock.Anything, mock.MatchedBy(func(req *connect.Request[workflow.UpdateActionStatusRequest]) bool {
+		return req.Msg.GetStatus().GetAttempts() == 1
+	})).Return(connect.NewResponse(&workflow.UpdateActionStatusResponse{}), nil).Once()
+	path, h := workflowconnect.NewInternalRunServiceHandler(handler, app.ConnectHandlerOptions())
+	mux := http.NewServeMux()
+	mux.Handle(path, h)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := &ActionsClient{
+		runClient:      workflowconnect.NewInternalRunServiceClient(srv.Client(), srv.URL),
+		recordedFilter: testFilter(),
+		subscribers:    make(map[string]map[chan *ActionUpdate]*subscription),
+		k8sClient: fake.NewClientBuilder().
+			WithScheme(scheme).
+			WithObjects(ta.DeepCopy()).
+			Build(),
+	}
+	c.recordedFilter.Add(ctx, recordedFilterKey(ta))
+
+	c.notifyRunService(ctx, ta, update, watch.Modified)
+
+	var got executorv1.TaskAction
+	require.NoError(t, c.k8sClient.Get(ctx, client.ObjectKeyFromObject(ta), &got))
+	assert.Equal(t, "true", got.GetLabels()[labelTerminalStatusRecorded])
+}
+
 func TestBuildTaskActionName(t *testing.T) {
 	runID := &common.RunIdentifier{
 		Project: "project",
@@ -482,7 +541,8 @@ func TestApplyRunSpecToTaskAction_ProjectsRuntimeSettings(t *testing.T) {
 	}
 
 	defaults := &task.TaskResourceDefaults{
-		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		MirrorLimitsRequest: proto.Bool(false),
 	}
 	err := applyRunSpecToTaskAction(taskAction, &task.RunSpec{
 		Envs: &task.Envs{
@@ -594,7 +654,8 @@ func TestInheritRunContextFromParentTaskAction_OverwriteCache(t *testing.T) {
 func TestInheritRunContextFromParentTaskAction(t *testing.T) {
 	interruptible := true
 	defaults, err := proto.Marshal(&task.TaskResourceDefaults{
-		Max: []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
+		MirrorLimitsRequest: proto.Bool(false),
+		Max:                 []*core.Resources_ResourceEntry{{Name: core.Resources_CPU, Value: "1"}},
 	})
 	require.NoError(t, err)
 	parent := &executorv1.TaskAction{

@@ -972,6 +972,174 @@
       ]
     },
     {
+      "id": 40,
+      "type": "timeseries",
+      "title": "k8s Event creates by outcome",
+      "description": "k8s Event creates/sec for action events (executor.k8sEventMode). created = new Event; already_exists = a retried reconcile emitted the same Event again; failed = a retry can fix it, so the reconcile requeues; dropped = a retry cannot fix it, so the Event is lost.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (outcome)(rate(taskaction_k8s_event_creates_total{service_name=\"executor\"}[5m]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "type": "timeseries",
+      "title": "k8s Event create failures by reason",
+      "description": "k8s Event creates that failed or were dropped since the executor started, by API status reason (Forbidden = missing RBAC or a terminating namespace, TooManyRequests = API server throttling). Should stay at zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 40,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (outcome, reason)(taskaction_k8s_event_creates_total{service_name=\"executor\",outcome=~\"failed|dropped\"})",
+          "legendFormat": "{{outcome}} / {{reason}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Action event record failures by reason",
+      "description": "Action events the executor could not record since it started, by reason (the connect code of the error, such as unavailable or canceled). Each one requeues the reconcile. Should stay at zero.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 40,
+        "w": 8,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "stacking": {
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason)(taskaction_event_record_failures_total{service_name=\"executor\"})",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "id": 13,
       "type": "row",
       "title": "Pod resources (flyte2)",
@@ -980,7 +1148,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 47
       },
       "panels": []
     },
@@ -995,7 +1163,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 48,
         "w": 8,
         "h": 8
       },
@@ -1069,7 +1237,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 37,
+        "y": 48,
         "w": 8,
         "h": 8
       },
@@ -1143,7 +1311,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 37,
+        "y": 48,
         "w": 8,
         "h": 8
       },
@@ -1199,7 +1367,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 45
+        "y": 56
       },
       "panels": []
     },
@@ -1214,7 +1382,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 57,
         "w": 8,
         "h": 7
       },
@@ -1270,7 +1438,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 46,
+        "y": 57,
         "w": 8,
         "h": 7
       },
@@ -1326,7 +1494,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 46,
+        "y": 57,
         "w": 8,
         "h": 7
       },
@@ -1382,7 +1550,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 64,
         "w": 24,
         "h": 1
       },
@@ -1398,7 +1566,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 65,
         "w": 12,
         "h": 8
       },
@@ -1471,7 +1639,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 54,
+        "y": 65,
         "w": 12,
         "h": 8
       },
@@ -1527,7 +1695,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 73,
         "w": 24,
         "h": 1
       },
@@ -1544,7 +1712,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 74,
         "w": 24,
         "h": 8
       },
@@ -1659,7 +1827,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 71,
+        "y": 82,
         "w": 24,
         "h": 8
       },
@@ -1774,7 +1942,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 90,
         "w": 24,
         "h": 8
       },
@@ -1873,7 +2041,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 98,
         "w": 24,
         "h": 1
       },
@@ -1890,7 +2058,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 88,
+        "y": 99,
         "w": 12,
         "h": 8
       },
@@ -1946,7 +2114,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 96,
+        "y": 107,
         "w": 24,
         "h": 1
       },
@@ -1963,7 +2131,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 97,
+        "y": 108,
         "w": 24,
         "h": 8
       },
@@ -2058,7 +2226,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 105,
+        "y": 116,
         "w": 24,
         "h": 8
       },

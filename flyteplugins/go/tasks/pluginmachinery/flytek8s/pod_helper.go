@@ -44,6 +44,10 @@ const unsignedSIGKILL = 247
 // accord and the container runtime gave no more specific reason.
 const ContainerFailed = "ContainerFailed"
 
+// InitContainerFailed is reported when a user-supplied init container exited with a non-zero
+// status of its own accord, so the pod's main containers never started.
+const InitContainerFailed = "InitContainerFailed"
+
 // maxUserExitCode is the highest exit status attributable to the application itself. A process
 // killed by signal N is reported as 128+N, so the band above 127 means something terminated the
 // process rather than the process choosing to fail. Graceful eviction, drain and preemption all
@@ -286,6 +290,10 @@ var retryableStatusReasons = sets.NewString(
 	"NodeShutdown",
 	// kubelet admission rejects the pod before the node gets assigned appropriate labels.
 	"NodeAffinity",
+	// kubelet admission rejects the pod because a device plugin cannot allocate the devices
+	// it was scheduled for, for example a GPU that turned unhealthy or disappeared after a
+	// node reboot. The pod never started, so the node is at fault, not the task.
+	"UnexpectedAdmissionError",
 )
 
 // AddRequiredNodeSelectorRequirements adds the provided v1.NodeSelectorRequirement
@@ -820,6 +828,15 @@ func RegisterPodSpecMutator(mutator PodSpecMutator) {
 	podSpecMutators.m.Lock()
 	defer podSpecMutators.m.Unlock()
 	podSpecMutators.mutators = append(podSpecMutators.mutators, mutator)
+}
+
+// ApplyPodSpecMutators applies the registered mutators to a pod spec a plugin
+// did not build through ApplyFlytePodConfiguration but passes on to the pods it
+// runs, such as a user's pod spec used verbatim as a CRD's pod template. A
+// plugin that does so for every pod it runs can declare
+// k8s.PluginProperties.KeepsPodSpecMutations.
+func ApplyPodSpecMutators(spec *v1.PodSpec, primaryContainerName string) error {
+	return applyPodSpecMutators(spec, primaryContainerName)
 }
 
 func applyPodSpecMutators(spec *v1.PodSpec, primaryContainerName string) error {
@@ -1507,7 +1524,8 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 		case v1.PodScheduled:
 			if c.Status == v1.ConditionFalse {
 				// Waiting to be scheduled. This usually refers to inability to acquire resources.
-				return pluginsCore.PhaseInfoQueuedWithTaskInfo(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("%s:%s", c.Reason, c.Message), phaseInfo.Info()), t
+				return pluginsCore.PhaseInfoQueuedWithTaskInfo(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("%s:%s", c.Reason, c.Message), phaseInfo.Info()).
+					WithReasonCode(notScheduledReasonCode(c.Reason)), t
 			}
 
 		case v1.PodReasonUnschedulable:
@@ -1520,7 +1538,8 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 			//  reason: Unschedulable
 			// 	status: "False"
 			// 	type: PodScheduled
-			return pluginsCore.PhaseInfoQueuedWithTaskInfo(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("%s:%s", c.Reason, c.Message), phaseInfo.Info()), t
+			return pluginsCore.PhaseInfoQueuedWithTaskInfo(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("%s:%s", c.Reason, c.Message), phaseInfo.Info()).
+				WithReasonCode(pluginsCore.ReasonCodeUnschedulable), t
 
 		case v1.PodReady:
 			if c.Status == v1.ConditionFalse {
@@ -1547,28 +1566,101 @@ func demystifyPendingHelper(status v1.PodStatus, info pluginsCore.TaskInfo) (plu
 				//          message: Back-off pulling image "blah"
 				//          reason: ImagePullBackOff
 
-				// Init containers run before regular containers; a stuck init container is
-				// the causal signal when main containers are merely reporting PodInitializing.
-				// Inspect init container statuses first so failures like ImagePullBackOff on
-				// an init container surface with the correct reason/classification rather
-				// than being masked by the downstream PodInitializing wait on the main container.
-				for _, containerStatus := range status.InitContainerStatuses {
-					if containerStatus.State.Waiting != nil {
-						return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
-					}
-				}
-				for _, containerStatus := range status.ContainerStatuses {
-					if !containerStatus.Ready {
-						if containerStatus.State.Waiting != nil {
-							return classifyWaitingContainer(containerStatus.State.Waiting, c, t)
-						}
-					}
+				// Several containers can wait at once, for different reasons, and the pod
+				// cannot run until all of them have started. So every waiting container is
+				// classified and the worst result is the pod's, wherever that container is
+				// listed.
+				if worst, at, ok := classifyWaitingContainers(status, c, t); ok {
+					return worst, at
 				}
 			}
 		}
 	}
 
 	return phaseInfo, t
+}
+
+// notScheduledReasonCode maps the reason of a false PodScheduled condition to a reason code.
+func notScheduledReasonCode(conditionReason string) pluginsCore.ReasonCode {
+	switch conditionReason {
+	case v1.PodReasonUnschedulable:
+		return pluginsCore.ReasonCodeUnschedulable
+	case v1.PodReasonSchedulingGated:
+		return pluginsCore.ReasonCodeSchedulingGated
+	default:
+		return pluginsCore.ReasonCodeUnspecified
+	}
+}
+
+// waitingContainerReasonCodes maps the waiting reasons classifyWaitingContainer keeps a task
+// initializing for to their reason codes.
+var waitingContainerReasonCodes = map[string]pluginsCore.ReasonCode{
+	"PodInitializing":            pluginsCore.ReasonCodePodInitializing,
+	"ContainerCreating":          pluginsCore.ReasonCodeContainerCreating,
+	"ErrImagePull":               pluginsCore.ReasonCodeImagePullError,
+	"ImagePullBackOff":           pluginsCore.ReasonCodeImagePullError,
+	"CreateContainerError":       pluginsCore.ReasonCodeContainerCreateError,
+	"CreateContainerConfigError": pluginsCore.ReasonCodeContainerConfigError,
+}
+
+// isErrorReasonCode reports whether code is a wait in which a container failed to start and is
+// being retried, as opposed to one where it is still being created.
+func isErrorReasonCode(code pluginsCore.ReasonCode) bool {
+	switch code {
+	case pluginsCore.ReasonCodeImagePullError, pluginsCore.ReasonCodeContainerCreateError, pluginsCore.ReasonCodeContainerConfigError:
+		return true
+	default:
+		return false
+	}
+}
+
+// initializingForWaitingContainer is the initializing phase of a task whose container waits
+// for a reason in waitingContainerReasonCodes. t is the time the pod stopped being ready.
+func initializingForWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodCondition, t time.Time) pluginsCore.PhaseInfo {
+	return pluginsCore.PhaseInfoInitializing(
+		t,
+		pluginsCore.DefaultPhaseVersion,
+		fmt.Sprintf("[%s|%s]: %s|%s", c.Reason, waiting.Reason, c.Message, waiting.Message),
+		&pluginsCore.TaskInfo{OccurredAt: &t},
+	).WithReasonCode(waitingContainerReasonCodes[waiting.Reason])
+}
+
+// classifyWaitingContainers classifies every waiting container of a pending pod and returns the
+// worst result by waitSeverity. ok is false when no container is waiting.
+//
+// Init containers are looked at before regular ones, and among equally bad results the first
+// wins. So while an init container is being created it is the one reported, not the regular
+// containers that wait behind it with PodInitializing.
+func classifyWaitingContainers(status v1.PodStatus, c v1.PodCondition, t time.Time) (worst pluginsCore.PhaseInfo, at time.Time, ok bool) {
+	for _, statuses := range [][]v1.ContainerStatus{status.InitContainerStatuses, status.ContainerStatuses} {
+		for _, containerStatus := range statuses {
+			waiting := containerStatus.State.Waiting
+			if containerStatus.Ready || waiting == nil {
+				continue
+			}
+			info, infoAt := classifyWaitingContainer(waiting, c, t)
+			if !ok || waitSeverity(info) > waitSeverity(worst) {
+				worst, at, ok = info, infoAt, true
+			}
+		}
+	}
+	return worst, at, ok
+}
+
+// waitSeverity orders the results of classifyWaitingContainer: a failure that is not retried is
+// worse than one that is, any failure is worse than a wait, and a wait in which the container
+// failed to start is worse than one in which it is still being created.
+func waitSeverity(info pluginsCore.PhaseInfo) int {
+	switch {
+	case info.Phase() == pluginsCore.PhasePermanentFailure:
+		return 3
+	case info.Phase() == pluginsCore.PhaseRetryableFailure:
+		return 2
+	case isErrorReasonCode(info.ReasonCode()):
+		return 1
+	default:
+		return 0
+	}
 }
 
 // classifyWaitingContainer maps a container's Waiting state (from either ContainerStatuses or
@@ -1592,7 +1684,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 		// ErrImagePull -> Transitionary phase to ImagePullBackOff
 		// ContainerCreating -> Image is being downloaded
 		// PodInitializing -> Init containers are running
-		return pluginsCore.PhaseInfoInitializing(t, pluginsCore.DefaultPhaseVersion, fmt.Sprintf("[%s]: %s", finalReason, finalMessage), &pluginsCore.TaskInfo{OccurredAt: &t}), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "CreateContainerError":
 		// This may consist of:
@@ -1621,12 +1713,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 				OccurredAt: &t,
 			}), t
 		}
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "CreateContainerConfigError":
 		gracePeriod := config.GetK8sPluginConfig().CreateContainerConfigErrorGracePeriod.Duration
@@ -1635,12 +1722,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 				OccurredAt: &t,
 			}), t
 		}
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	case "InvalidImageName":
 		return pluginsCore.PhaseInfoFailureWithCleanup(finalReason, finalMessage, &pluginsCore.TaskInfo{
@@ -1664,12 +1746,7 @@ func classifyWaitingContainer(waiting *v1.ContainerStateWaiting, c v1.PodConditi
 			}), t
 		}
 
-		return pluginsCore.PhaseInfoInitializing(
-			t,
-			pluginsCore.DefaultPhaseVersion,
-			fmt.Sprintf("[%s]: %s", finalReason, finalMessage),
-			&pluginsCore.TaskInfo{OccurredAt: &t},
-		), t
+		return initializingForWaitingContainer(waiting, c, t), t
 
 	default:
 		// Since we are not checking for all error states, we may end up perpetually
@@ -1893,6 +1970,18 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 		}
 	}
 
+	// An init container that exited non-zero on its own stops the pod before any main container
+	// starts, so the check above finds nothing. Such a container is typically injected for the
+	// user, for example a Vault agent fetching secrets, and fails the same way on every attempt.
+	// Reporting it as an interruption would retry it as a system error that never charges the
+	// user's retries. Flyte's own co-pilot init containers are left to the fallback below.
+	if code == "UnknownError" {
+		if name, ok := failedUserInitContainer(status.InitContainerStatuses); ok {
+			code = InitContainerFailed
+			logger.Infof(ctx, "Init container [%s] exited non-zero; treating pod failure as a user error", name)
+		}
+	}
+	
 	// If the code remains 'UnknownError', it indicates that the kubelet did not have a chance
 	// to record a more specific failure before the node was terminated or preempted.
 	// In such cases, we classify the error as system-level and accept false positives.
@@ -1929,6 +2018,27 @@ func DemystifyFailure(ctx context.Context, status v1.PodStatus, info pluginsCore
 // to attribute the failure to the user.
 func isTerminationStatusSynthesized(t *v1.ContainerStateTerminated) bool {
 	return t != nil && strings.Contains(t.Message, terminationMessageReadFailure)
+}
+
+// failedUserInitContainer returns the name of the first init container that is not one of
+// Flyte's co-pilot containers and that exited with a status the application chose itself.
+// Exits above maxUserExitCode mean a signal killed the container, and a synthesized status
+// says nothing about what it did; neither is attributed to the user.
+func failedUserInitContainer(statuses []v1.ContainerStatus) (string, bool) {
+	coPilotPrefix := config.GetK8sPluginConfig().CoPilot.NamePrefix
+	for _, c := range statuses {
+		if coPilotPrefix != "" && strings.HasPrefix(c.Name, coPilotPrefix) {
+			continue
+		}
+		t := c.State.Terminated
+		if t == nil {
+			t = c.LastTerminationState.Terminated
+		}
+		if t != nil && t.ExitCode > 0 && t.ExitCode <= maxUserExitCode && !isTerminationStatusSynthesized(t) {
+			return c.Name, true
+		}
+	}
+	return "", false
 }
 
 func GetLastTransitionOccurredAt(pod *v1.Pod) metav1.Time {

@@ -399,6 +399,7 @@ Distributed Flyte 2 core services
 | configuration.app.cacheTtl | string | `"30s"` |  |
 | configuration.app.internalAppService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"app\") }}"` |  |
 | configuration.app.pprofPort | int | `0` | Port for the separate pprof HTTP listener. 0 disables profiling. Access via pod port-forwarding; not exposed by the Service. |
+| configuration.app.runService.url | string | `"{{ include \"flyte-core.componentServiceURL\" (dict \"root\" . \"component\" \"runs\") }}"` | Runs service that serves SettingsService. The app service reads settings from it on every Create and Update. |
 | configuration.app.server.host | string | `"0.0.0.0"` |  |
 | configuration.app.server.port | int | `8080` |  |
 | configuration.cache.heartbeatGracePeriodMultiplier | int | `3` |  |

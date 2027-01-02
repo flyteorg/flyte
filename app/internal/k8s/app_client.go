@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -67,11 +68,15 @@ const (
 	maxKServiceNameLen = 63
 )
 
+// ErrInvalidAppSpec marks deploy failures caused by an invalid app spec supplied by the caller.
+var ErrInvalidAppSpec = errors.New("invalid app spec")
+
 // AppK8sClientInterface defines the KService lifecycle operations for the App service.
 type AppK8sClientInterface interface {
-	// Deploy creates or updates the KService for the given app. Idempotent — skips
-	// the update if the spec SHA annotation is unchanged.
-	Deploy(ctx context.Context, app *flyteapp.App) error
+	// Deploy creates or updates the KService for the given app. The pods run
+	// resolvedSpec, which is the app's spec with settings applied; GetApp and List
+	// return the app's own spec. Idempotent — skips the update if both are unchanged.
+	Deploy(ctx context.Context, app *flyteapp.App, resolvedSpec *flyteapp.Spec) error
 
 	// Stop scales the KService to zero and makes it cluster-local (not published to external gateway).
 	// The KService CRD is kept so the app can be restarted later.
@@ -147,7 +152,7 @@ func NewAppK8sClient(k8sClient client.WithWatch, cache ctrlcache.Cache, namespac
 const defaultOrg = secret.DefaultOrganization
 
 // Deploy creates or updates the KService for the given app.
-func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
+func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App, resolvedSpec *flyteapp.Spec) error {
 	appID := app.GetMetadata().GetId()
 	ns := c.namespace
 	name := KServiceName(appID)
@@ -156,7 +161,7 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
 		return fmt.Errorf("failed to ensure namespace %s: %w", ns, err)
 	}
 
-	ksvc, err := c.buildKService(app)
+	ksvc, err := c.buildKService(app, resolvedSpec)
 	if err != nil {
 		return fmt.Errorf("failed to build KService for app %s: %w", name, err)
 	}
@@ -180,7 +185,11 @@ func (c *AppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
 	// otherwise cause Deploy() to skip the update and leave it stopped.
 	existingStopped := existing.Labels != nil && existing.Labels[labelAppStopped] == "true"
 
-	if !existingStopped && existing.Annotations[annotationSpecSHA] == ksvc.Annotations[annotationSpecSHA] {
+	// The SHA covers the resolved spec only. The app's own spec can change without it,
+	// for example when the user names the service account that settings already filled in.
+	if !existingStopped &&
+		existing.Annotations[annotationSpecSHA] == ksvc.Annotations[annotationSpecSHA] &&
+		existing.Annotations[annotationSpec] == ksvc.Annotations[annotationSpec] {
 		logger.Debugf(ctx, "KService %s/%s spec unchanged, skipping update", ns, name)
 		return nil
 	}
@@ -576,9 +585,12 @@ func renderNamespacedSuffix(tmpl, project, domain string) string {
 	).Replace(tmpl)
 }
 
-// marshalSpec serializes the App Spec proto and returns the raw bytes.
+// marshalSpec serializes the App Spec proto and returns the raw bytes. The same spec
+// always gives the same bytes, because Deploy compares them to detect a change. Plain
+// proto.Marshal writes map entries in random order, and a K8sPod payload holds its pod
+// spec in a map.
 func marshalSpec(spec *flyteapp.Spec) ([]byte, error) {
-	b, err := proto.Marshal(spec)
+	b, err := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal spec: %w", err)
 	}
@@ -598,13 +610,17 @@ func AppleSiliconWorkloadID(name, specSHA string) string {
 	return "app-" + name + "-" + specSHA
 }
 
-// buildKService constructs a Knative Service manifest from an App proto.
-func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, error) {
+// buildKService constructs a Knative Service manifest from an App proto. The manifest
+// runs spec, and stores the app's own spec in an annotation.
+func (c *AppK8sClient) buildKService(app *flyteapp.App, spec *flyteapp.Spec) (*servingv1.Service, error) {
 	appID := app.GetMetadata().GetId()
-	spec := app.GetSpec()
 	name := KServiceName(appID)
 	ns := c.namespace
 
+	appSpecBytes, err := marshalSpec(app.GetSpec())
+	if err != nil {
+		return nil, err
+	}
 	specBytes, err := marshalSpec(spec)
 	if err != nil {
 		return nil, err
@@ -624,7 +640,7 @@ func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, err
 	}
 	if sa := spec.GetSecurityContext().GetRunAs().GetK8SServiceAccount(); sa != "" {
 		podSpec.ServiceAccountName = sa
-	} else if c.cfg.DefaultServiceAccount != "" {
+	} else if podSpec.ServiceAccountName == "" && c.cfg.DefaultServiceAccount != "" {
 		podSpec.ServiceAccountName = c.cfg.DefaultServiceAccount
 	}
 	// Inject cluster-level default env vars (e.g. _U_EP_OVERRIDE) before user vars
@@ -715,7 +731,7 @@ func (c *AppK8sClient) buildKService(app *flyteapp.App) (*servingv1.Service, err
 				annotationSpecSHA: sha,
 				annotationAppID:   fmt.Sprintf("%s/%s/%s", appID.GetProject(), appID.GetDomain(), appID.GetName()),
 				annotationAppOrg:  appID.GetOrg(),
-				annotationSpec:    base64.StdEncoding.EncodeToString(specBytes),
+				annotationSpec:    base64.StdEncoding.EncodeToString(appSpecBytes),
 			},
 		},
 		Spec: servingv1.ServiceSpec{
@@ -760,7 +776,11 @@ func buildPodSpec(spec *flyteapp.Spec) (corev1.PodSpec, error) {
 				Name:          p.GetName(),
 			})
 		}
-		container.Resources = buildResourceRequirements(c.GetResources())
+		resources, err := buildResourceRequirements(c.GetResources())
+		if err != nil {
+			return corev1.PodSpec{}, err
+		}
+		container.Resources = resources
 		return corev1.PodSpec{
 			Containers:         []corev1.Container{container},
 			EnableServiceLinks: boolPtr(false),
@@ -795,16 +815,20 @@ func primaryContainerName(spec *flyteapp.Spec, podSpec corev1.PodSpec) string {
 }
 
 // buildResourceRequirements maps flyteidl2 Resources to corev1.ResourceRequirements.
-func buildResourceRequirements(res *flytecore.Resources) corev1.ResourceRequirements {
+func buildResourceRequirements(res *flytecore.Resources) (corev1.ResourceRequirements, error) {
 	if res == nil {
-		return corev1.ResourceRequirements{}
+		return corev1.ResourceRequirements{}, nil
 	}
 	reqs := corev1.ResourceRequirements{}
 	if len(res.GetRequests()) > 0 {
 		reqs.Requests = make(corev1.ResourceList)
 		for _, e := range res.GetRequests() {
 			if name, ok := protoResourceName(e.GetName()); ok {
-				reqs.Requests[name] = k8sresource.MustParse(e.GetValue())
+				q, err := parseResourceQuantity(name, e.GetValue())
+				if err != nil {
+					return corev1.ResourceRequirements{}, err
+				}
+				reqs.Requests[name] = q
 			}
 		}
 	}
@@ -812,11 +836,23 @@ func buildResourceRequirements(res *flytecore.Resources) corev1.ResourceRequirem
 		reqs.Limits = make(corev1.ResourceList)
 		for _, e := range res.GetLimits() {
 			if name, ok := protoResourceName(e.GetName()); ok {
-				reqs.Limits[name] = k8sresource.MustParse(e.GetValue())
+				q, err := parseResourceQuantity(name, e.GetValue())
+				if err != nil {
+					return corev1.ResourceRequirements{}, err
+				}
+				reqs.Limits[name] = q
 			}
 		}
 	}
-	return reqs
+	return reqs, nil
+}
+
+func parseResourceQuantity(name corev1.ResourceName, value string) (k8sresource.Quantity, error) {
+	q, err := k8sresource.ParseQuantity(value)
+	if err != nil {
+		return k8sresource.Quantity{}, fmt.Errorf("%w: invalid %s quantity %q: %v", ErrInvalidAppSpec, name, value, err)
+	}
+	return q, nil
 }
 
 // protoResourceName maps a flyteidl2 ResourceName to the equivalent corev1.ResourceName.

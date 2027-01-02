@@ -69,6 +69,7 @@ class WorkerKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     WORKER_KIND_MICROVM: _ClassVar[WorkerKind]
     WORKER_KIND_REUSABLE: _ClassVar[WorkerKind]
     WORKER_KIND_GVISOR: _ClassVar[WorkerKind]
+    WORKER_KIND_ACTOR_HOST: _ClassVar[WorkerKind]
 ACCELERATOR_MODEL_UNSPECIFIED: AcceleratorModel
 NVIDIA_K80: AcceleratorModel
 NVIDIA_M60: AcceleratorModel
@@ -116,6 +117,7 @@ WORKER_KIND_SANDBOX: WorkerKind
 WORKER_KIND_MICROVM: WorkerKind
 WORKER_KIND_REUSABLE: WorkerKind
 WORKER_KIND_GVISOR: WorkerKind
+WORKER_KIND_ACTOR_HOST: WorkerKind
 ACCELERATOR_NAME_FIELD_NUMBER: _ClassVar[int]
 accelerator_name: _descriptor.FieldDescriptor
 

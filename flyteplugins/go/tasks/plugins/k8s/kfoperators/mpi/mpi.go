@@ -36,7 +36,8 @@ var _ k8s.Plugin = mpiOperatorResourceHandler{}
 var _ k8s.ChildPodDiscovery = mpiOperatorResourceHandler{}
 
 func (mpiOperatorResourceHandler) GetProperties() k8s.PluginProperties {
-	return k8s.PluginProperties{}
+	// Every replica is built from ToK8sPodSpec (common.ToReplicaSpec).
+	return k8s.PluginProperties{KeepsPodSpecMutations: true}
 }
 
 // Defines a func to create a query object (typically just object and type meta portions) that's used to query k8s

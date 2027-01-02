@@ -2,6 +2,7 @@ package fastcheck
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"testing"
 
@@ -92,6 +93,33 @@ func TestSizeRounding(t *testing.T) {
 	if len(f.array) != 256 {
 		t.Errorf("129 should round to 256")
 	}
+}
+
+func TestOppoBloomFilterUsesWholeArray(t *testing.T) {
+	ctx := context.Background()
+	size := 1 << 20
+	f, err := NewOppoBloomFilter(size, "test", noop.NewMeterProvider())
+	assert.NoError(t, err)
+
+	ids := make([][]byte, 0, 2000)
+	upperHalf := 0
+	for i := 0; i < cap(ids); i++ {
+		id := []byte(fmt.Sprintf("namespace/run-%d/action-%d", i, i))
+		ids = append(ids, id)
+		if int(f.getIndex(id)) >= size/2 {
+			upperHalf++
+		}
+		f.Add(ctx, id)
+	}
+	assert.Greater(t, upperHalf, len(ids)/4, "indexes must spread over the whole filter, not only its first slots")
+
+	evicted := 0
+	for _, id := range ids {
+		if !f.Contains(ctx, id) {
+			evicted++
+		}
+	}
+	assert.LessOrEqual(t, evicted, len(ids)/100, "a filter with %d slots must keep nearly all of %d ids", size, len(ids))
 }
 
 func TestTooLargeSize(t *testing.T) {

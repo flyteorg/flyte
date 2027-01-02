@@ -3,11 +3,9 @@
 This guide provides steps on how to develop and iterates changes.
 
 ## Prerequisites
-- go version v1.27.4+
+- go version v1.27.5+
 - docker version 17.03+.
 - kubectl version v1.11.3+.
-
-### Setup on kind
 
 We recommend using kind to create a Kubernetes cluster for local development.
 
@@ -16,9 +14,9 @@ We recommend using kind to create a Kubernetes cluster for local development.
 Currently, Flyte v2 uses Go v1.27 for development.
 
 ```sh
-go install golang.org/dl/go1.27.4@latest
-go1.27.4 download
-export GOROOT=$(go1.27.4 env GOROOT)
+go install golang.org/dl/go1.27.5@latest
+go1.27.5 download
+export GOROOT=$(go1.27.5 env GOROOT)
 export PATH="$GOROOT/bin:$PATH"
 ```
 

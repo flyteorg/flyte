@@ -573,7 +573,7 @@ func TestContainerTaskExecutor_GetTaskPhase(t *testing.T) {
 }
 
 func TestContainerTaskExecutor_GetProperties(t *testing.T) {
-	expected := k8s.PluginProperties{}
+	expected := k8s.PluginProperties{KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, DefaultPodPlugin.GetProperties())
 }
 

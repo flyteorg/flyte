@@ -134,7 +134,7 @@ func (s *RunService) recordSingleAction(ctx context.Context, req *workflow.Recor
 		action.ActionType = int32(workflow.ActionType_ACTION_TYPE_TRACE)
 		action.TaskName = sql.NullString{String: v.Trace.GetName(), Valid: v.Trace.GetName() != ""}
 		action.FunctionName = v.Trace.GetName()
-		action.Phase = int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED)
+		action.Phase = int32(tracePhase(v.Trace))
 
 		// Use the trace's start_time as created_at so that parent traces
 		// (which start earlier but are written to DB later) sort before their
@@ -198,6 +198,15 @@ func (s *RunService) recordSingleAction(ctx context.Context, req *workflow.Recor
 		return connect.NewError(connect.CodeInternal, err)
 	}
 	return nil
+}
+
+// tracePhase is the phase a trace was recorded in. A trace is recorded once it has
+// finished, so SDKs that don't report a terminal phase are treated as SUCCEEDED.
+func tracePhase(trace *workflow.TraceAction) common.ActionPhase {
+	if IsTerminalPhase(trace.GetPhase()) {
+		return trace.GetPhase()
+	}
+	return common.ActionPhase_ACTION_PHASE_SUCCEEDED
 }
 
 // UpdateActionStatus updates the phase of an action.

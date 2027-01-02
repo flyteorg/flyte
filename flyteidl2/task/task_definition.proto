@@ -19,10 +19,7 @@ option go_package = "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task";
 // Name of a task. It may have multiple versions deployed.
 message TaskName {
   // Org this task belongs to.
-  string org = 1 [
-    (buf.validate.field).string.min_len = 1,
-    (buf.validate.field).string.max_len = 63
-  ];
+  string org = 1 [(buf.validate.field).string.max_len = 63];
 
   // Project this task belongs to.
   string project = 2 [
@@ -46,10 +43,7 @@ message TaskName {
 // TaskIdentifier is the unique identifier for a task.
 message TaskIdentifier {
   // Org this task belongs to.
-  string org = 1 [
-    (buf.validate.field).string.min_len = 1,
-    (buf.validate.field).string.max_len = 63
-  ];
+  string org = 1 [(buf.validate.field).string.max_len = 63];
 
   // Project this task belongs to.
   string project = 2 [

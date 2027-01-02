@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -37,7 +36,7 @@ func ParseSchedule(t *models.Trigger) (cron.Schedule, error) {
 
 	// Fixed-rate schedule.
 	if rate := sched.GetRate(); rate != nil {
-		d, err := fixedRateDuration(rate)
+		d, err := schedule.FixedRateDuration(rate)
 		if err != nil {
 			return nil, err
 		}
@@ -45,21 +44,6 @@ func ParseSchedule(t *models.Trigger) (cron.Schedule, error) {
 	}
 
 	return nil, nil
-}
-
-// fixedRateDuration converts a FixedRate proto to a time.Duration.
-func fixedRateDuration(rate *task.FixedRate) (time.Duration, error) {
-	d := time.Duration(rate.GetValue())
-	switch rate.GetUnit() {
-	case task.FixedRateUnit_FIXED_RATE_UNIT_MINUTE:
-		return d * time.Minute, nil
-	case task.FixedRateUnit_FIXED_RATE_UNIT_HOUR:
-		return d * time.Hour, nil
-	case task.FixedRateUnit_FIXED_RATE_UNIT_DAY:
-		return d * 24 * time.Hour, nil
-	default:
-		return 0, fmt.Errorf("unsupported fixed rate unit %v", rate.GetUnit())
-	}
 }
 
 // StartTime returns the earliest point from which to start scheduling.
@@ -80,7 +64,7 @@ func StartTime(t *models.Trigger) (time.Time, error) {
 	}
 
 	// Advance start_time past the last execution so we don't re-fire already-run slots.
-	sched, err := fixedRateDuration(rate)
+	sched, err := schedule.FixedRateDuration(rate)
 	if err != nil {
 		return time.Time{}, err
 	}

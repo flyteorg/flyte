@@ -2,13 +2,17 @@ package service
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/flyteorg/flyte/v2/flytestdlib/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/cluster"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/cluster/clusterconnect"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 )
 
 func TestSelectCluster_ReturnsSchemeQualifiedEndpoint(t *testing.T) {
@@ -42,4 +46,24 @@ func TestSelectCluster_ReturnsSchemeQualifiedEndpoint(t *testing.T) {
 			assert.Equal(t, tt.want, resp.Msg.GetClusterEndpoint())
 		})
 	}
+}
+
+func TestSelectClusterUploadWithoutOrganization(t *testing.T) {
+	_, handler := clusterconnect.NewClusterServiceHandler(NewClusterService(), app.ConnectHandlerOptions())
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client := clusterconnect.NewClusterServiceClient(server.Client(), server.URL)
+
+	project := &common.ProjectIdentifier{Name: "flytesnacks", Domain: "development"}
+	req := &cluster.SelectClusterRequest{
+		Resource:  &cluster.SelectClusterRequest_ProjectId{ProjectId: project},
+		Operation: cluster.SelectClusterRequest_OPERATION_CREATE_UPLOAD_LOCATION,
+	}
+	_, err := client.SelectCluster(t.Context(), connect.NewRequest(req))
+	require.NoError(t, err)
+
+	project.Domain = ""
+	_, err = client.SelectCluster(t.Context(), connect.NewRequest(req))
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	require.ErrorContains(t, err, "project_id.domain")
 }

@@ -1,4 +1,3 @@
-from buf.validate import validate_pb2 as _validate_pb2
 from flyteidl2.core import tasks_pb2 as _tasks_pb2
 from google.protobuf import descriptor_pb2 as _descriptor_pb2
 from google.protobuf.internal import containers as _containers

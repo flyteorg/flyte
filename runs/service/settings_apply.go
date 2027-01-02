@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
@@ -169,7 +170,13 @@ func newTaskResourceDefaults(tr *settings.TaskResourceSettings) *task.TaskResour
 		}
 	}
 
-	if len(out.GetRequests()) == 0 && len(out.GetMax()) == 0 && out.GetDefaultAccelerator() == nil {
+	// Store false explicitly when a max applies. Older runs omit the flag.
+	if mirror := tr.GetMirrorLimitsRequest(); mirror.GetState() == settings.SettingState_SETTING_STATE_VALUE {
+		out.MirrorLimitsRequest = proto.Bool(mirror.GetBoolValue())
+	} else if len(out.Max) != 0 {
+		out.MirrorLimitsRequest = proto.Bool(false)
+	}
+	if len(out.GetRequests()) == 0 && len(out.GetMax()) == 0 && out.GetDefaultAccelerator() == nil && out.MirrorLimitsRequest == nil {
 		return nil
 	}
 	return out

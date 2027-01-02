@@ -15,10 +15,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 
+	appk8s "github.com/flyteorg/flyte/v2/app/internal/k8s"
 	flyteapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/app/appconnect"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/common"
 	flytecoreapp "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/core"
+	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings"
+	settingsMocks "github.com/flyteorg/flyte/v2/gen/go/flyteidl2/settings/settingsconnect/mocks"
 )
 
 // mockAppK8sClient is a testify mock for AppK8sClientInterface.
@@ -26,8 +29,8 @@ type mockAppK8sClient struct {
 	mock.Mock
 }
 
-func (m *mockAppK8sClient) Deploy(ctx context.Context, app *flyteapp.App) error {
-	return m.Called(ctx, app).Error(0)
+func (m *mockAppK8sClient) Deploy(ctx context.Context, app *flyteapp.App, resolvedSpec *flyteapp.Spec) error {
+	return m.Called(ctx, app, resolvedSpec).Error(0)
 }
 
 func (m *mockAppK8sClient) Stop(ctx context.Context, appID *flyteapp.Identifier) error {
@@ -120,7 +123,7 @@ func testAppWithStatus(phase flyteapp.Status_DeploymentStatus) *flyteapp.App {
 }
 
 func newTestClient(t *testing.T, k8s *mockAppK8sClient) appconnect.AppServiceClient {
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 	path, handler := appconnect.NewAppServiceHandler(svc)
 	mux := http.NewServeMux()
 	mux.Handle("/internal"+path, http.StripPrefix("/internal", handler))
@@ -129,15 +132,27 @@ func newTestClient(t *testing.T, k8s *mockAppK8sClient) appconnect.AppServiceCli
 	return appconnect.NewAppServiceClient(http.DefaultClient, server.URL+"/internal")
 }
 
+// settingsClientReturning returns a settings client whose GetSettings answers any key
+// with resolved.
+func settingsClientReturning(t *testing.T, resolved *settings.Settings) *settingsMocks.SettingsServiceClient {
+	client := settingsMocks.NewSettingsServiceClient(t)
+	client.On("GetSettings", mock.Anything, mock.Anything).Return(
+		connect.NewResponse(&settings.GetSettingsResponse{
+			SettingsRecord: &settings.SettingsRecord{Settings: resolved},
+		}), nil,
+	)
+	return client
+}
+
 // --- Create ---
 
 func TestCreate_Success(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, &settings.Settings{}))
 
 	app := testApp()
 	ingress := &flyteapp.Ingress{PublicUrl: "https://myapp-3dcbfc92-flyte.example.com"}
-	k8s.On("Deploy", mock.Anything, app).Return(nil)
+	k8s.On("Deploy", mock.Anything, app, mock.Anything).Return(nil)
 	k8s.On("PublicIngress", app.Metadata.Id).Return(ingress)
 
 	resp, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: app}))
@@ -149,7 +164,7 @@ func TestCreate_Success(t *testing.T) {
 }
 
 func TestCreate_MissingID(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{
 		App: &flyteapp.App{Spec: testApp().Spec},
@@ -159,7 +174,7 @@ func TestCreate_MissingID(t *testing.T) {
 }
 
 func TestCreate_MissingSpec(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{
 		App: &flyteapp.App{Metadata: &flyteapp.Meta{Id: testAppID()}},
@@ -169,7 +184,7 @@ func TestCreate_MissingSpec(t *testing.T) {
 }
 
 func TestCreate_MissingPayload(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{
 		App: &flyteapp.App{
@@ -183,11 +198,11 @@ func TestCreate_MissingPayload(t *testing.T) {
 
 func TestCreate_IngressWithPort(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, &settings.Settings{}))
 
 	app := testApp()
 	ingress := &flyteapp.Ingress{PublicUrl: "https://myapp-3dcbfc92-flyte.example.com:30081"}
-	k8s.On("Deploy", mock.Anything, app).Return(nil)
+	k8s.On("Deploy", mock.Anything, app, mock.Anything).Return(nil)
 	k8s.On("PublicIngress", app.Metadata.Id).Return(ingress)
 
 	resp, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: app}))
@@ -198,10 +213,10 @@ func TestCreate_IngressWithPort(t *testing.T) {
 
 func TestCreate_NoBaseDomain_NoIngress(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, &settings.Settings{}))
 
 	app := testApp()
-	k8s.On("Deploy", mock.Anything, app).Return(nil)
+	k8s.On("Deploy", mock.Anything, app, mock.Anything).Return(nil)
 	k8s.On("PublicIngress", app.Metadata.Id).Return((*flyteapp.Ingress)(nil))
 
 	resp, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: app}))
@@ -214,7 +229,7 @@ func TestCreate_NoBaseDomain_NoIngress(t *testing.T) {
 
 func TestGet_Success(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 
 	appID := testAppID()
 	k8s.On("GetApp", mock.Anything, appID).Return(testAppWithStatus(flyteapp.Status_DEPLOYMENT_STATUS_ACTIVE), nil)
@@ -228,7 +243,7 @@ func TestGet_Success(t *testing.T) {
 }
 
 func TestGet_MissingAppID(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Get(context.Background(), connect.NewRequest(&flyteapp.GetRequest{}))
 	require.Error(t, err)
@@ -239,10 +254,10 @@ func TestGet_MissingAppID(t *testing.T) {
 
 func TestUpdate_Deploy(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, &settings.Settings{}))
 
 	app := testApp()
-	k8s.On("Deploy", mock.Anything, app).Return(nil)
+	k8s.On("Deploy", mock.Anything, app, mock.Anything).Return(nil)
 	k8s.On("GetApp", mock.Anything, app.Metadata.Id).Return(testAppWithStatus(flyteapp.Status_DEPLOYMENT_STATUS_DEPLOYING), nil)
 
 	resp, err := svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{App: app}))
@@ -253,7 +268,8 @@ func TestUpdate_Deploy(t *testing.T) {
 
 func TestUpdate_Stop(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	// No GetSettings expectation: the mock fails the test if a stop resolves settings.
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 
 	app := testApp()
 	app.Spec.DesiredState = flyteapp.Spec_DESIRED_STATE_STOPPED
@@ -267,7 +283,7 @@ func TestUpdate_Stop(t *testing.T) {
 }
 
 func TestUpdate_MissingID(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{
 		App: &flyteapp.App{},
@@ -280,7 +296,7 @@ func TestUpdate_MissingID(t *testing.T) {
 
 func TestDelete_Success(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 
 	appID := testAppID()
 	k8s.On("Delete", mock.Anything, appID).Return(nil)
@@ -291,7 +307,7 @@ func TestDelete_Success(t *testing.T) {
 }
 
 func TestDelete_MissingID(t *testing.T) {
-	svc := NewInternalAppService(&mockAppK8sClient{})
+	svc := NewInternalAppService(&mockAppK8sClient{}, settingsMocks.NewSettingsServiceClient(t))
 
 	_, err := svc.Delete(context.Background(), connect.NewRequest(&flyteapp.DeleteRequest{}))
 	require.Error(t, err)
@@ -302,7 +318,7 @@ func TestDelete_MissingID(t *testing.T) {
 
 func TestList_ByProject(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 
 	apps := []*flyteapp.App{testApp()}
 	k8s.On("List", mock.Anything, "proj", "dev", uint32(10), "tok").Return(apps, "nexttok", nil)
@@ -321,7 +337,7 @@ func TestList_ByProject(t *testing.T) {
 
 func TestList_NoFilter(t *testing.T) {
 	k8s := &mockAppK8sClient{}
-	svc := NewInternalAppService(k8s)
+	svc := NewInternalAppService(k8s, settingsMocks.NewSettingsServiceClient(t))
 
 	k8s.On("List", mock.Anything, "", "", uint32(0), "").Return([]*flyteapp.App{}, "", nil)
 
@@ -363,9 +379,82 @@ func TestDeployErrorCode_K8sRejections(t *testing.T) {
 		"invalid object": {k8serrors.NewInvalid(gk, "a_b", field.ErrorList{field.Invalid(field.NewPath("metadata", "name"), "a_b", "bad")}), connect.CodeInvalidArgument},
 		"webhook denial": {k8serrors.NewBadRequest(`admission webhook "x" denied the request`), connect.CodeInvalidArgument},
 		"webhook down":   {k8serrors.NewInternalError(fmt.Errorf("failed calling webhook")), connect.CodeInternal},
+		"invalid spec":   {fmt.Errorf("%w: bad memory quantity", appk8s.ErrInvalidAppSpec), connect.CodeInvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tc.want, deployErrorCode(fmt.Errorf("failed to create KService: %w", tc.err)))
+		})
+	}
+}
+
+// --- Settings ---
+
+func TestCreate_ResolvesSettingsAtAppScope(t *testing.T) {
+	k8s := &mockAppK8sClient{}
+	settingsClient := settingsMocks.NewSettingsServiceClient(t)
+	svc := NewInternalAppService(k8s, settingsClient)
+
+	app := testApp()
+	app.Metadata.Id.Org = "acme"
+	atAppScope := func(req *connect.Request[settings.GetSettingsRequest]) bool {
+		key := req.Msg.GetKey()
+		return key.GetOrg() == "acme" && key.GetDomain() == "dev" && key.GetProject() == "proj"
+	}
+	settingsClient.On("GetSettings", mock.Anything, mock.MatchedBy(atAppScope)).Return(
+		connect.NewResponse(&settings.GetSettingsResponse{}), nil,
+	)
+	k8s.On("Deploy", mock.Anything, app, mock.Anything).Return(nil)
+	k8s.On("PublicIngress", app.Metadata.Id).Return((*flyteapp.Ingress)(nil))
+
+	_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: app}))
+	require.NoError(t, err)
+}
+
+func TestCreateAndUpdate_DeployWithServiceAccountFromSettings(t *testing.T) {
+	serviceAccount := func(spec *flyteapp.Spec) string {
+		return spec.GetSecurityContext().GetRunAs().GetK8SServiceAccount()
+	}
+	// The pods get the value from settings. The app keeps the spec the user sent.
+	k8s := &mockAppK8sClient{}
+	k8s.On("Deploy", mock.Anything,
+		mock.MatchedBy(func(app *flyteapp.App) bool { return serviceAccount(app.GetSpec()) == "" }),
+		mock.MatchedBy(func(spec *flyteapp.Spec) bool { return serviceAccount(spec) == "settings-sa" }),
+	).Return(nil).Twice()
+	k8s.On("PublicIngress", mock.Anything).Return((*flyteapp.Ingress)(nil))
+	k8s.On("GetApp", mock.Anything, mock.Anything).Return(testAppWithStatus(flyteapp.Status_DEPLOYMENT_STATUS_DEPLOYING), nil)
+	resolved := serviceAccountSettings(settings.SettingState_SETTING_STATE_VALUE, "settings-sa")
+	svc := NewInternalAppService(k8s, settingsClientReturning(t, resolved))
+
+	created, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: testApp()}))
+	require.NoError(t, err)
+	assert.Empty(t, serviceAccount(created.Msg.GetApp().GetSpec()))
+	updated, err := svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{App: testApp()}))
+	require.NoError(t, err)
+	assert.Empty(t, serviceAccount(updated.Msg.GetApp().GetSpec()))
+	k8s.AssertExpectations(t)
+}
+
+func TestSettingsLookupFailure_DoesNotDeploy(t *testing.T) {
+	for name, call := range map[string]func(*InternalAppService) error{
+		"create": func(svc *InternalAppService) error {
+			_, err := svc.Create(context.Background(), connect.NewRequest(&flyteapp.CreateRequest{App: testApp()}))
+			return err
+		},
+		"update": func(svc *InternalAppService) error {
+			_, err := svc.Update(context.Background(), connect.NewRequest(&flyteapp.UpdateRequest{App: testApp()}))
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k8s := &mockAppK8sClient{}
+			settingsClient := settingsMocks.NewSettingsServiceClient(t)
+			settingsClient.On("GetSettings", mock.Anything, mock.Anything).Return(
+				nil, connect.NewError(connect.CodeUnavailable, assert.AnError),
+			)
+
+			err := call(NewInternalAppService(k8s, settingsClient))
+			assert.Equal(t, connect.CodeInternal, connect.CodeOf(err))
+			k8s.AssertNotCalled(t, "Deploy", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }

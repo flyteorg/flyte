@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
 	"github.com/flyteorg/flyte/v2/cache_service/config"
 	"github.com/flyteorg/flyte/v2/cache_service/migrations"
@@ -42,7 +41,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 		return fmt.Errorf("creating otel interceptor: %w", err)
 	}
 
-	path, handler := v2connect.NewCacheServiceHandler(service.NewCacheService(cfg, sc.DB), connect.WithInterceptors(otelInterceptor))
+	path, handler := v2connect.NewCacheServiceHandler(service.NewCacheService(cfg, sc.DB), app.ConnectHandlerOptions(otelInterceptor))
 	sc.Mux.Handle(path, handler)
 	logger.Infof(ctx, "Mounted CacheService at %s", path)
 

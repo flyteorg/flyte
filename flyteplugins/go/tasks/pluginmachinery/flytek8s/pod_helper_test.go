@@ -2389,6 +2389,94 @@ func TestToK8sPodDeviceClass(t *testing.T) {
 	})
 }
 
+func TestDemystifyPending_ResourceCapacity(t *testing.T) {
+	original := *config.GetK8sPluginConfig()
+	t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&original)) })
+	for _, test := range []struct {
+		name      string
+		message   string
+		waited    time.Duration
+		timeout   time.Duration
+		wantPhase pluginsCore.Phase
+	}{
+		{
+			name:      "temporarily busy nodes remain queued",
+			message:   "0/2 nodes are available: 2 Insufficient memory.",
+			waited:    time.Minute,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "no eligible node fits and no deadline remains queued after a day",
+			message:   "0/2 nodes are available: 2 Insufficient memory.",
+			waited:    24 * time.Hour,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "insufficient CPU without a deadline remains queued",
+			message:   "0/2 nodes are available: 2 Insufficient cpu.",
+			waited:    24 * time.Hour,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "insufficient GPU without a deadline remains queued",
+			message:   "0/2 nodes are available: 2 Insufficient nvidia.com/gpu.",
+			waited:    24 * time.Hour,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "within configured deadline remains queued",
+			message:   "0/2 nodes are available: 2 Insufficient memory.",
+			waited:    time.Minute,
+			timeout:   time.Hour,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "negative deadline disables scheduling timeout",
+			message:   "0/2 nodes are available: 2 Insufficient memory.",
+			waited:    24 * time.Hour,
+			timeout:   -time.Minute,
+			wantPhase: pluginsCore.PhaseQueued,
+		},
+		{
+			name:      "exceeded scheduling deadline is system retryable",
+			message:   "0/2 nodes are available: 2 Insufficient memory.",
+			waited:    2 * time.Hour,
+			timeout:   time.Hour,
+			wantPhase: pluginsCore.PhaseRetryableFailure,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := original
+			cfg.PodPendingTimeout.Duration = test.timeout
+			assert.NoError(t, config.SetK8sPluginConfig(&cfg))
+			status := v1.PodStatus{
+				Phase: v1.PodPending,
+				Conditions: []v1.PodCondition{{
+					Type:               v1.PodScheduled,
+					Status:             v1.ConditionFalse,
+					Reason:             v1.PodReasonUnschedulable,
+					Message:            test.message,
+					LastTransitionTime: metav1.NewTime(time.Now().Add(-test.waited)),
+				}},
+			}
+
+			phase, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+			assert.NoError(t, err)
+			assert.Equal(t, test.wantPhase, phase.Phase())
+			if test.wantPhase.IsFailure() {
+				if assert.NotNil(t, phase.Err()) {
+					assert.Equal(t, "PodPendingTimeout", phase.Err().GetCode())
+					assert.Equal(t, core.ExecutionError_SYSTEM, phase.Err().GetKind())
+					assert.Contains(t, phase.Err().GetMessage(), test.message)
+				}
+			} else {
+				assert.Nil(t, phase.Err())
+				assert.Contains(t, phase.Reason(), test.message)
+			}
+		})
+	}
+}
+
 func TestDemystifyPending(t *testing.T) {
 	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
 		CreateContainerErrorGracePeriod: config1.Duration{
@@ -3169,6 +3257,16 @@ func TestDemystifyFailure(t *testing.T) {
 				},
 				wantCode: "NodeAffinity",
 			},
+			{
+				name: "kubelet admission denies the pod because its GPU is no longer healthy",
+				status: v1.PodStatus{
+					Message:           "Pod was rejected: Allocate failed due to previously allocated devices are no longer healthy; cannot allocate unhealthy devices nvidia.com/gpu, which is unexpected",
+					Reason:            "UnexpectedAdmissionError",
+					Phase:             v1.PodFailed,
+					ContainerStatuses: []v1.ContainerStatus{},
+				},
+				wantCode: "UnexpectedAdmissionError",
+			},
 		}
 
 		for _, tt := range tests {
@@ -3282,6 +3380,276 @@ func TestDemystifyFailure(t *testing.T) {
 		assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
 		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
 		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+	
+	// A pod whose init container exits non-zero never starts its main container, so
+	// nothing else in the status explains the failure. A user-supplied init container
+	// such as a Vault agent failing on a missing secret will fail the same way on every
+	// attempt: it must be charged to the user, not retried as an interruption.
+	initContainerFailure := func(name string, exitCode int32, message string) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodFailed,
+			InitContainerStatuses: []v1.ContainerStatus{
+				{
+					Name: name,
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{
+							Reason:   "Error",
+							ExitCode: exitCode,
+							Message:  message,
+						},
+					},
+				},
+			},
+			ContainerStatuses: []v1.ContainerStatus{
+				{
+					Name: "abc123-n0-0",
+					State: v1.ContainerState{
+						Waiting: &v1.ContainerStateWaiting{Reason: "PodInitializing"},
+					},
+				},
+			},
+		}
+	}
+
+	t.Run("init container non-zero exit is a user error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("vault-agent-init", 1, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+		assert.Equal(t, InitContainerFailed, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_USER, phaseInfo.Err().Kind)
+		assert.Contains(t, phaseInfo.Err().Message, "[vault-agent-init] terminated with exit code (1)")
+	})
+
+	t.Run("co-pilot init container failure stays a system error", func(t *testing.T) {
+		original := *config.GetK8sPluginConfig()
+		t.Cleanup(func() { assert.NoError(t, config.SetK8sPluginConfig(&original)) })
+		withCoPilot := original
+		withCoPilot.CoPilot.NamePrefix = "flyte-copilot-"
+		assert.NoError(t, config.SetK8sPluginConfig(&withCoPilot))
+
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("flyte-copilot-downloader", 1, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+
+	t.Run("init container exit above 127 stays a system error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx, initContainerFailure("vault-agent-init", 143, ""),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+
+	t.Run("init container with synthesized exit status stays a system error", func(t *testing.T) {
+		phaseInfo, err := DemystifyFailure(ctx,
+			initContainerFailure("vault-agent-init", 2, terminationMessageReadFailure),
+			pluginsCore.TaskInfo{}, "abc123-n0-0")
+		assert.Nil(t, err)
+		assert.Equal(t, Interrupted, phaseInfo.Err().Code)
+		assert.Equal(t, core.ExecutionError_SYSTEM, phaseInfo.Err().Kind)
+	})
+}
+
+func TestDemystifyPending_ReasonCode(t *testing.T) {
+	// The plugin config is shared by the tests in this package, and later ones read these periods.
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		CreateContainerErrorGracePeriod:       config1.Duration{Duration: 3 * time.Minute},
+		CreateContainerConfigErrorGracePeriod: config1.Duration{Duration: 3 * time.Minute},
+		ImagePullBackoffGracePeriod:           config1.Duration{Duration: 3 * time.Minute},
+	}))
+
+	notScheduled := func(reason string) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:    v1.PodScheduled,
+				Status:  v1.ConditionFalse,
+				Reason:  reason,
+				Message: "0/3 nodes are available: 3 Insufficient nvidia.com/gpu.",
+			}},
+		}
+	}
+	// since is how long ago the pod stopped being ready, which the grace periods count from.
+	containerWaiting := func(reason string, since time.Duration, init bool) v1.PodStatus {
+		statuses := []v1.ContainerStatus{{
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: "detail"}},
+		}}
+		status := v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:               v1.PodReady,
+				Status:             v1.ConditionFalse,
+				Reason:             "ContainersNotReady",
+				LastTransitionTime: metav1.NewTime(time.Now().Add(-since)),
+			}},
+		}
+		if init {
+			status.InitContainerStatuses = statuses
+		} else {
+			status.ContainerStatuses = statuses
+		}
+		return status
+	}
+
+	// twoWaiting is a pod whose two regular containers wait for different reasons.
+	twoWaiting := func(first, second string, since time.Duration) v1.PodStatus {
+		status := containerWaiting(first, since, false)
+		status.ContainerStatuses = append(status.ContainerStatuses, v1.ContainerStatus{
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: second, Message: "detail"}},
+		})
+		return status
+	}
+
+	tests := []struct {
+		name      string
+		status    v1.PodStatus
+		wantPhase pluginsCore.Phase
+		wantCode  pluginsCore.ReasonCode
+	}{
+		{"no node fits", notScheduled(v1.PodReasonUnschedulable), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnschedulable},
+		{"scheduling gate", notScheduled(v1.PodReasonSchedulingGated), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeSchedulingGated},
+		{"not scheduled for an unknown reason", notScheduled("SomethingNew"), pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnspecified},
+		{"no conditions yet", v1.PodStatus{Phase: v1.PodPending}, pluginsCore.PhaseQueued, pluginsCore.ReasonCodeUnspecified},
+		{"init containers running", containerWaiting("PodInitializing", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodePodInitializing},
+		{"container creating", containerWaiting("ContainerCreating", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		{"image pull failed", containerWaiting("ErrImagePull", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"image pull backing off", containerWaiting("ImagePullBackOff", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"init container image pull backing off", containerWaiting("ImagePullBackOff", 0, true), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"container create error", containerWaiting("CreateContainerError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreateError},
+		{"container config error", containerWaiting("CreateContainerConfigError", 0, false), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
+		// A container that is failing to start is the pod's reason, wherever it is listed.
+		{"sidecar creating, then task image pull failed", twoWaiting("ContainerCreating", "ErrImagePull", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"task image pull failed, then sidecar creating", twoWaiting("ErrImagePull", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		{"sidecar creating, then task config error", twoWaiting("ContainerCreating", "CreateContainerConfigError", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError},
+		{"two containers creating", twoWaiting("ContainerCreating", "ContainerCreating", 0), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerCreating},
+		// Within its grace period a failing container is the reason for the wait, wherever it is listed.
+		{"sidecar creating, then task image pull backing off", twoWaiting("ContainerCreating", "ImagePullBackOff", time.Minute), pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError},
+		// Once the wait is over the phase is a failure, which carries an error code instead.
+		{"image pull past its grace period", containerWaiting("ImagePullBackOff", time.Hour, false), pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified},
+		{"config error past its grace period", containerWaiting("CreateContainerConfigError", time.Hour, false), pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			phaseInfo, err := DemystifyPending(tt.status, pluginsCore.TaskInfo{})
+			assert.NoError(t, err)
+			assert.Equal(t, tt.wantPhase, phaseInfo.Phase())
+			assert.Equal(t, tt.wantCode, phaseInfo.ReasonCode())
+		})
+	}
+}
+
+// The result for a pending pod does not depend on the order its containers are listed in: every
+// waiting container is classified and the worst result is the pod's.
+func TestDemystifyPending_WorstWaitingContainer(t *testing.T) {
+	// The plugin config is shared by the tests in this package, and later ones read these periods.
+	assert.NoError(t, config.SetK8sPluginConfig(&config.K8sPluginConfig{
+		CreateContainerErrorGracePeriod:       config1.Duration{Duration: 3 * time.Minute},
+		CreateContainerConfigErrorGracePeriod: config1.Duration{Duration: 3 * time.Minute},
+		ImagePullBackoffGracePeriod:           config1.Duration{Duration: 3 * time.Minute},
+	}))
+
+	const (
+		withinGrace = time.Minute
+		pastGrace   = time.Hour
+	)
+	waiting := func(reason string) v1.ContainerStatus {
+		return v1.ContainerStatus{
+			Name:  reason,
+			State: v1.ContainerState{Waiting: &v1.ContainerStateWaiting{Reason: reason, Message: "detail of " + reason}},
+		}
+	}
+	// since is how long ago the pod stopped being ready, which the grace periods count from.
+	pod := func(since time.Duration, init, regular []v1.ContainerStatus) v1.PodStatus {
+		return v1.PodStatus{
+			Phase: v1.PodPending,
+			Conditions: []v1.PodCondition{{
+				Type:               v1.PodReady,
+				Status:             v1.ConditionFalse,
+				Reason:             "ContainersNotReady",
+				LastTransitionTime: metav1.NewTime(time.Now().Add(-since)),
+			}},
+			InitContainerStatuses: init,
+			ContainerStatuses:     regular,
+		}
+	}
+
+	// Each case names two waiting reasons and the result the worse of them gives. It runs in
+	// both orders, as regular containers and as init containers.
+	tests := []struct {
+		name      string
+		a, b      string
+		since     time.Duration
+		wantPhase pluginsCore.Phase
+		wantCode  pluginsCore.ReasonCode
+		// wantErr is the waiting reason the failure must name; empty when the pod still waits.
+		wantErr string
+	}{
+		{"creating and an invalid image name", "ContainerCreating", "InvalidImageName", withinGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"creating and an image pull past its grace period", "ContainerCreating", "ImagePullBackOff", pastGrace, pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified, "ImagePullBackOff"},
+		{"creating and a create error past its grace period", "ContainerCreating", "CreateContainerError", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "CreateContainerError"},
+		{"creating and a config error past its grace period", "ContainerCreating", "CreateContainerConfigError", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "CreateContainerConfigError"},
+		{"creating and an unknown waiting reason", "ContainerCreating", "SomethingNew", withinGrace, pluginsCore.PhaseRetryableFailure, pluginsCore.ReasonCodeUnspecified, "SomethingNew"},
+		{"a failure that is not retried wins over one that is", "ImagePullBackOff", "InvalidImageName", pastGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"a failure wins over a failing container still within its grace period", "ImagePullBackOff", "InvalidImageName", withinGrace, pluginsCore.PhasePermanentFailure, pluginsCore.ReasonCodeUnspecified, "InvalidImageName"},
+		{"creating and an image pull within its grace period", "ContainerCreating", "ImagePullBackOff", withinGrace, pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeImagePullError, ""},
+		{"creating and a config error within its grace period", "ContainerCreating", "CreateContainerConfigError", withinGrace, pluginsCore.PhaseInitializing, pluginsCore.ReasonCodeContainerConfigError, ""},
+	}
+
+	for _, tt := range tests {
+		orders := map[string][]v1.ContainerStatus{
+			"worse listed last":  {waiting(tt.a), waiting(tt.b)},
+			"worse listed first": {waiting(tt.b), waiting(tt.a)},
+		}
+		for order, statuses := range orders {
+			pods := map[string]v1.PodStatus{
+				"regular containers": pod(tt.since, nil, statuses),
+				"init containers":    pod(tt.since, statuses, []v1.ContainerStatus{waiting("PodInitializing")}),
+			}
+			for kind, status := range pods {
+				t.Run(tt.name+"/"+order+"/"+kind, func(t *testing.T) {
+					phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+					assert.NoError(t, err)
+					assert.Equal(t, tt.wantPhase, phaseInfo.Phase())
+					assert.Equal(t, tt.wantCode, phaseInfo.ReasonCode())
+					if tt.wantErr != "" {
+						assert.True(t, phaseInfo.CleanupOnFailure())
+						assert.Contains(t, phaseInfo.Err().Code, tt.wantErr)
+						assert.Contains(t, phaseInfo.Err().Message, "detail of "+tt.wantErr)
+					}
+				})
+			}
+		}
+	}
+
+	t.Run("a regular container that cannot start is found behind a running init container", func(t *testing.T) {
+		status := pod(withinGrace, []v1.ContainerStatus{waiting("ContainerCreating")}, []v1.ContainerStatus{waiting("PodInitializing"), waiting("InvalidImageName")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhasePermanentFailure, phaseInfo.Phase())
+		assert.Contains(t, phaseInfo.Err().Code, "InvalidImageName")
+	})
+
+	t.Run("among equals the init container is reported, not the containers waiting behind it", func(t *testing.T) {
+		status := pod(withinGrace, []v1.ContainerStatus{waiting("ContainerCreating")}, []v1.ContainerStatus{waiting("PodInitializing")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhaseInitializing, phaseInfo.Phase())
+		assert.Equal(t, pluginsCore.ReasonCodeContainerCreating, phaseInfo.ReasonCode())
+	})
+
+	t.Run("a ready container is not classified", func(t *testing.T) {
+		ready := waiting("InvalidImageName")
+		ready.Ready = true
+		status := pod(withinGrace, nil, []v1.ContainerStatus{ready, waiting("ContainerCreating")})
+		phaseInfo, err := DemystifyPending(status, pluginsCore.TaskInfo{})
+		assert.NoError(t, err)
+		assert.Equal(t, pluginsCore.PhaseInitializing, phaseInfo.Phase())
+		assert.Equal(t, pluginsCore.ReasonCodeContainerCreating, phaseInfo.ReasonCode())
 	})
 }
 

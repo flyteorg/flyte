@@ -615,6 +615,47 @@ func TestUploadInputs_RunBaseDirFromSettings(t *testing.T) {
 	}
 }
 
+// Inputs that differ only in a cache-ignored variable share a cache key but are different
+// inputs: each upload must land at its own location, or the second overwrites the inputs
+// a run (or trigger) created from the first one reads.
+func TestUploadInputs_CacheIgnoredInputsDoNotShareLocation(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.DataProxyConfig{Upload: config.DataProxyUploadConfig{StoragePrefix: "uploads"}}
+	taskSpec := &task.TaskSpec{TaskTemplate: &core.TaskTemplate{
+		Id:       &core.Identifier{Name: "test-task"},
+		Metadata: &core.TaskMetadata{CacheIgnoreInputVars: []string{"y"}},
+	}}
+	intLiteral := func(name string, v int64) *task.NamedLiteral {
+		return &task.NamedLiteral{Name: name, Value: &core.Literal{Value: &core.Literal_Scalar{Scalar: &core.Scalar{
+			Value: &core.Scalar_Primitive{Primitive: &core.Primitive{Value: &core.Primitive_Integer{Integer: v}}},
+		}}}}
+	}
+
+	projectClient := projectMocks.NewProjectServiceClient(t)
+	projectClient.On("GetProject", mock.Anything, mock.Anything).Return(
+		connect.NewResponse(&project.GetProjectResponse{}), nil)
+	settingsClient := settingsMocks.NewSettingsServiceClient(t)
+	settingsClient.On("GetSettings", mock.Anything, mock.Anything).Return(
+		connect.NewResponse(&settings.GetSettingsResponse{}), nil)
+	svc := NewService(cfg, setupMockDataStoreWithWriteProtobuf(t), nil, nil, nil, projectClient, settingsClient, nil)
+
+	upload := func(y int64) *common.OffloadedInputData {
+		resp, err := svc.UploadInputs(ctx, connect.NewRequest(&dataproxy.UploadInputsRequest{
+			Id: &dataproxy.UploadInputsRequest_ProjectId{ProjectId: &common.ProjectIdentifier{
+				Organization: "test-org", Name: "test-project", Domain: "test-domain",
+			}},
+			Task:   &dataproxy.UploadInputsRequest_TaskSpec{TaskSpec: taskSpec},
+			Inputs: &task.Inputs{Literals: []*task.NamedLiteral{intLiteral("x", 1), intLiteral("y", y)}},
+		}))
+		require.NoError(t, err)
+		return resp.Msg.GetOffloadedInputData()
+	}
+
+	first, second := upload(1), upload(2)
+	assert.Equal(t, first.GetInputsHash(), second.GetInputsHash(), "ignored inputs must not change the cache hash")
+	assert.NotEqual(t, first.GetUri(), second.GetUri(), "different inputs must not be written to the same location")
+}
+
 func setupMockDataStoreWithWriteProtobuf(t *testing.T) *storage.DataStore {
 	mockComposedStore := storageMocks.NewComposedProtobufStore(t)
 
@@ -787,6 +828,78 @@ func TestGetActionData(t *testing.T) {
 			} else {
 				assert.Empty(t, resp.Msg.GetOutputsUri())
 			}
+		})
+	}
+}
+
+func TestCreateDownloadLink_ExpiresIn(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.DataProxyConfig{
+		Download: config.DataProxyDownloadConfig{
+			MaxExpiresIn: flyteconfig.Duration{Duration: 1 * time.Hour},
+		},
+	}
+	attemptID := &common.ActionAttemptIdentifier{
+		ActionId: &common.ActionIdentifier{
+			Name: "a0",
+			Run:  &common.RunIdentifier{Org: "org", Project: "proj", Domain: "dom", Name: "run1"},
+		},
+		Attempt: 1,
+	}
+
+	tests := []struct {
+		name      string
+		expiresIn *durationpb.Duration
+		wantCode  connect.Code
+	}{
+		{name: "default when unset", expiresIn: nil},
+		{name: "within maximum", expiresIn: durationpb.New(30 * time.Minute)},
+		{name: "exceeds maximum", expiresIn: durationpb.New(2 * time.Hour), wantCode: connect.CodeInvalidArgument},
+		{name: "zero", expiresIn: &durationpb.Duration{}, wantCode: connect.CodeInvalidArgument},
+		{name: "negative", expiresIn: durationpb.New(-time.Minute), wantCode: connect.CodeInvalidArgument},
+		// Seconds and nanos with opposite signs are malformed even though the value is below the maximum.
+		{name: "malformed", expiresIn: &durationpb.Duration{Seconds: 1, Nanos: -1}, wantCode: connect.CodeInvalidArgument},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runClient := workflowMocks.NewRunServiceClient(t)
+			runClient.EXPECT().GetActionDetails(mock.Anything, mock.Anything).Return(
+				connect.NewResponse(&workflow.GetActionDetailsResponse{Details: &workflow.ActionDetails{
+					Attempts: []*workflow.ActionAttempt{{
+						Attempt: 1,
+						Outputs: &task.OutputReferences{ReportUri: "s3://test-bucket/report.html"},
+					}},
+				}}), nil).Maybe()
+
+			mockComposedStore := storageMocks.NewComposedProtobufStore(t)
+			mockMetadata := storageMocks.NewMetadata(t)
+			mockMetadata.On("Exists").Return(true).Maybe()
+			mockComposedStore.On("Head", mock.Anything, mock.Anything).Return(mockMetadata, nil).Maybe()
+			testURL, _ := url.Parse("https://test-bucket.s3.amazonaws.com/report.html")
+			mockComposedStore.On("CreateSignedURL", mock.Anything, mock.Anything, mock.Anything).Return(
+				storage.SignedURLResponse{URL: *testURL}, nil).Maybe()
+			ds := &storage.DataStore{
+				ComposedProtobufStore: mockComposedStore,
+				ReferenceConstructor:  &simpleRefConstructor{},
+			}
+			svc := NewService(cfg, ds, nil, nil, runClient, nil, nil, nil)
+
+			resp, err := svc.CreateDownloadLink(ctx, connect.NewRequest(&dataproxy.CreateDownloadLinkRequest{
+				ArtifactType: dataproxy.ArtifactType_ARTIFACT_TYPE_REPORT,
+				ExpiresIn:    tt.expiresIn,
+				Source:       &dataproxy.CreateDownloadLinkRequest_ActionAttemptId{ActionAttemptId: attemptID},
+			}))
+
+			if tt.wantCode != 0 {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantCode, connect.CodeOf(err))
+				assert.Nil(t, resp)
+				mockComposedStore.AssertNotCalled(t, "CreateSignedURL", mock.Anything, mock.Anything, mock.Anything)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []string{testURL.String()}, resp.Msg.GetPreSignedUrls().GetSignedUrl())
 		})
 	}
 }

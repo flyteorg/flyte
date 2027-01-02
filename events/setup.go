@@ -46,7 +46,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 
 	eventsSvc := service.NewEventsProxyService(runClient)
 
-	path, handler := workflowconnect.NewEventsProxyServiceHandler(eventsSvc, connect.WithInterceptors(otelInterceptor))
+	path, handler := workflowconnect.NewEventsProxyServiceHandler(eventsSvc, app.ConnectHandlerOptions(otelInterceptor))
 	sc.Mux.Handle(path, handler)
 	logger.Infof(ctx, "Mounted EventsProxyService at %s", path)
 

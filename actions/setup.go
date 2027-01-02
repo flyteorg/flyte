@@ -103,7 +103,7 @@ func Setup(ctx context.Context, sc *app.SetupContext) error {
 
 	actionsSvc := service.NewActionsService(actionsClient)
 
-	path, handler := actionsconnect.NewActionsServiceHandler(actionsSvc, connect.WithInterceptors(otelInterceptor))
+	path, handler := actionsconnect.NewActionsServiceHandler(actionsSvc, app.ConnectHandlerOptions(otelInterceptor))
 	sc.Mux.Handle(path, handler)
 	logger.Infof(ctx, "Mounted ActionsService at %s", path)
 

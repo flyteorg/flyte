@@ -3,6 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/flyteorg/flyte/v2/dataproxy/config"
 	"github.com/flyteorg/flyte/v2/gen/go/flyteidl2/dataproxy"
@@ -14,16 +17,8 @@ func validateUploadRequest(ctx context.Context, req *dataproxy.CreateUploadLocat
 		return fmt.Errorf("either filename_root or content_md5 must be provided")
 	}
 
-	// Validate expires_in against platform maximum
-	if req.ExpiresIn != nil {
-		if !req.ExpiresIn.IsValid() {
-			return fmt.Errorf("expires_in (%v) is invalid", req.ExpiresIn)
-		}
-		maxExpiration := cfg.Upload.MaxExpiresIn.Duration
-		if maxExpiration > 0 && req.ExpiresIn.AsDuration() > maxExpiration {
-			return fmt.Errorf("expires_in (%v) exceeds maximum allowed duration of %v",
-				req.ExpiresIn.AsDuration(), maxExpiration)
-		}
+	if err := validateExpiresIn(req.ExpiresIn, cfg.Upload.MaxExpiresIn.Duration); err != nil {
+		return err
 	}
 
 	// Validate content_length against platform maximum
@@ -35,5 +30,29 @@ func validateUploadRequest(ctx context.Context, req *dataproxy.CreateUploadLocat
 		}
 	}
 
+	return nil
+}
+
+// validateDownloadRequest checks expires_in for download links.
+func validateDownloadRequest(req *dataproxy.CreateDownloadLinkRequest, cfg config.DataProxyConfig) error {
+	return validateExpiresIn(req.ExpiresIn, cfg.Download.MaxExpiresIn.Duration)
+}
+
+// validateExpiresIn rejects a set expires_in that is malformed, not positive, or above maxExpiration
+// (when a maximum is configured). An unset expires_in is allowed; callers default it.
+func validateExpiresIn(expiresIn *durationpb.Duration, maxExpiration time.Duration) error {
+	if expiresIn == nil {
+		return nil
+	}
+	if !expiresIn.IsValid() {
+		return fmt.Errorf("expires_in (%v) is invalid", expiresIn)
+	}
+	d := expiresIn.AsDuration()
+	if d <= 0 {
+		return fmt.Errorf("expires_in (%v) must be positive", d)
+	}
+	if maxExpiration > 0 && d > maxExpiration {
+		return fmt.Errorf("expires_in (%v) exceeds maximum allowed duration of %v", d, maxExpiration)
+	}
 	return nil
 }

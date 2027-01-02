@@ -187,7 +187,7 @@ func (s *ActionsService) Update(
 
 	if err := s.client.PutStatus(ctx, req.Msg.ActionId, req.Msg.Attempt, req.Msg.Status, req.Msg.GetAddress()); err != nil {
 		logger.Errorf(ctx, "Failed to update action: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, toConnectError(err)
 	}
 
 	return connect.NewResponse(&actions.UpdateResponse{}), nil
@@ -206,7 +206,7 @@ func (s *ActionsService) Abort(
 
 	if err := s.client.AbortAction(ctx, req.Msg.ActionId, req.Msg.Reason); err != nil {
 		logger.Errorf(ctx, "Failed to abort action: %v", err)
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, toConnectError(err)
 	}
 
 	return connect.NewResponse(&actions.AbortResponse{}), nil

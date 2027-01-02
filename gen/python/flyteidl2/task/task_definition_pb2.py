@@ -24,7 +24,7 @@ from flyteidl2.task import run_pb2 as flyteidl2_dot_task_dot_run__pb2
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$flyteidl2/task/task_definition.proto\x12\x0e\x66lyteidl2.task\x1a\x1b\x62uf/validate/validate.proto\x1a!flyteidl2/common/identifier.proto\x1a\x1f\x66lyteidl2/common/identity.proto\x1a\x1c\x66lyteidl2/common/phase.proto\x1a\x1a\x66lyteidl2/common/run.proto\x1a\x1e\x66lyteidl2/core/interface.proto\x1a\x1a\x66lyteidl2/core/tasks.proto\x1a\x1b\x66lyteidl2/task/common.proto\x1a flyteidl2/task/environment.proto\x1a\x18\x66lyteidl2/task/run.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8f\x01\n\x08TaskName\x12\x1b\n\x03org\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\"\xba\x01\n\x0eTaskIdentifier\x12\x1b\n\x03org\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12#\n\x07version\x18\x05 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07version\"\x8d\x03\n\x13TaskTriggersSummary\x12N\n\x07\x64\x65tails\x18\x03 \x01(\x0b\x32\x32.flyteidl2.task.TaskTriggersSummary.TriggerDetailsH\x00R\x07\x64\x65tails\x12H\n\x05stats\x18\x02 \x01(\x0b\x32\x30.flyteidl2.task.TaskTriggersSummary.TriggerStatsH\x00R\x05stats\x1a\x8c\x01\n\x0eTriggerDetails\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n\x06\x61\x63tive\x18\x02 \x01(\x08R\x06\x61\x63tive\x12N\n\x0f\x61utomation_spec\x18\x03 \x01(\x0b\x32%.flyteidl2.task.TriggerAutomationSpecR\x0e\x61utomationSpec\x1a<\n\x0cTriggerStats\x12\x14\n\x05total\x18\x01 \x01(\rR\x05total\x12\x16\n\x06\x61\x63tive\x18\x02 \x01(\rR\x06\x61\x63tiveB\t\n\x07summaryJ\x04\x08\x01\x10\x02\"\xdc\x01\n\x10LatestRunSummary\x12\x36\n\x06run_id\x18\x01 \x01(\x0b\x32\x1f.flyteidl2.common.RunIdentifierR\x05runId\x12\x35\n\x08run_time\x18\x02 \x01(\x0b\x32\x1a.google.protobuf.TimestampR\x07runTime\x12\x33\n\x05phase\x18\x03 \x01(\x0e\x32\x1d.flyteidl2.common.ActionPhaseR\x05phase\x12$\n\x0eroot_task_name\x18\x04 \x01(\tR\x0crootTaskName\"\xe7\x02\n\x0cTaskMetadata\x12K\n\x0b\x64\x65ployed_by\x18\x01 \x01(\x0b\x32\".flyteidl2.common.EnrichedIdentityB\x06\xbaH\x03\xc8\x01\x01R\ndeployedBy\x12\x1d\n\nshort_name\x18\x02 \x01(\tR\tshortName\x12\x43\n\x0b\x64\x65ployed_at\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\ndeployedAt\x12)\n\x10\x65nvironment_name\x18\x04 \x01(\tR\x0f\x65nvironmentName\x12N\n\x10triggers_summary\x18\x05 \x01(\x0b\x32#.flyteidl2.task.TaskTriggersSummaryR\x0ftriggersSummary\x12+\n\x11short_description\x18\x06 \x01(\tR\x10shortDescription\"b\n\x0bTaskSummary\x12\x44\n\nlatest_run\x18\x01 \x01(\x0b\x32 .flyteidl2.task.LatestRunSummaryH\x00R\tlatestRun\x88\x01\x01\x42\r\n\x0b_latest_run\"\xdf\x01\n\x04Task\x12?\n\x07task_id\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.task.TaskIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x06taskId\x12@\n\x08metadata\x18\x02 \x01(\x0b\x32\x1c.flyteidl2.task.TaskMetadataB\x06\xbaH\x03\xc8\x01\x01R\x08metadata\x12\x43\n\x0ctask_summary\x18\x03 \x01(\x0b\x32\x1b.flyteidl2.task.TaskSummaryH\x00R\x0btaskSummary\x88\x01\x01\x42\x0f\n\r_task_summary\" \n\nSourceCode\x12\x12\n\x04link\x18\x01 \x01(\tR\x04link\"\xbe\x01\n\x13\x44ocumentationEntity\x12\x35\n\x11short_description\x18\x01 \x01(\tB\x08\xbaH\x05r\x03\x18\xff\x01R\x10shortDescription\x12\x33\n\x10long_description\x18\x02 \x01(\tB\x08\xbaH\x05r\x03\x18\x80\x10R\x0flongDescription\x12;\n\x0bsource_code\x18\x03 \x01(\x0b\x32\x1a.flyteidl2.task.SourceCodeR\nsourceCode\"\xf1\x02\n\x08TaskSpec\x12I\n\rtask_template\x18\x01 \x01(\x0b\x32\x1c.flyteidl2.core.TaskTemplateB\x06\xbaH\x03\xc8\x01\x01R\x0ctaskTemplate\x12\x45\n\x0e\x64\x65\x66\x61ult_inputs\x18\x02 \x03(\x0b\x32\x1e.flyteidl2.task.NamedParameterR\rdefaultInputs\x12&\n\nshort_name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x18?R\tshortName\x12=\n\x0b\x65nvironment\x18\x04 \x01(\x0b\x32\x1b.flyteidl2.task.EnvironmentR\x0b\x65nvironment\x12I\n\rdocumentation\x18\x05 \x01(\x0b\x32#.flyteidl2.task.DocumentationEntityR\rdocumentation\x12!\n\x0c\x63luster_pool\x18\x06 \x01(\tR\x0b\x63lusterPool\"I\n\tTraceSpec\x12<\n\tinterface\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.core.TypedInterfaceR\tinterface\"\xc6\x01\n\x0bTaskDetails\x12?\n\x07task_id\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.task.TaskIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x06taskId\x12@\n\x08metadata\x18\x02 \x01(\x0b\x32\x1c.flyteidl2.task.TaskMetadataB\x06\xbaH\x03\xc8\x01\x01R\x08metadata\x12\x34\n\x04spec\x18\x03 \x01(\x0b\x32\x18.flyteidl2.task.TaskSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"\xba\x01\n\x0bTaskTrigger\x12\x1e\n\x04name\x18\x01 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12;\n\x04spec\x18\x02 \x01(\x0b\x32\x1f.flyteidl2.task.TaskTriggerSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x12N\n\x0f\x61utomation_spec\x18\x03 \x01(\x0b\x32%.flyteidl2.task.TriggerAutomationSpecR\x0e\x61utomationSpec\"\xc8\x02\n\x0fTaskTriggerSpec\x12\x16\n\x06\x61\x63tive\x18\x01 \x01(\x08R\x06\x61\x63tive\x12\x30\n\x06inputs\x18\x02 \x01(\x0b\x32\x16.flyteidl2.task.InputsH\x00R\x06inputs\x12X\n\x14offloaded_input_data\x18\x05 \x01(\x0b\x32$.flyteidl2.common.OffloadedInputDataH\x00R\x12offloadedInputData\x12\x32\n\x08run_spec\x18\x03 \x01(\x0b\x32\x17.flyteidl2.task.RunSpecR\x07runSpec\x12 \n\x0b\x64\x65scription\x18\x04 \x01(\tR\x0b\x64\x65scription\x12*\n\x0ctask_version\x18\x06 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x0btaskVersionB\x0f\n\rinput_wrapperB\xb8\x01\n\x12\x63om.flyteidl2.taskB\x13TaskDefinitionProtoH\x02P\x01Z2github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task\xa2\x02\x03\x46TX\xaa\x02\x0e\x46lyteidl2.Task\xca\x02\x0e\x46lyteidl2\\Task\xe2\x02\x1a\x46lyteidl2\\Task\\GPBMetadata\xea\x02\x0f\x46lyteidl2::Taskb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n$flyteidl2/task/task_definition.proto\x12\x0e\x66lyteidl2.task\x1a\x1b\x62uf/validate/validate.proto\x1a!flyteidl2/common/identifier.proto\x1a\x1f\x66lyteidl2/common/identity.proto\x1a\x1c\x66lyteidl2/common/phase.proto\x1a\x1a\x66lyteidl2/common/run.proto\x1a\x1e\x66lyteidl2/core/interface.proto\x1a\x1a\x66lyteidl2/core/tasks.proto\x1a\x1b\x66lyteidl2/task/common.proto\x1a flyteidl2/task/environment.proto\x1a\x18\x66lyteidl2/task/run.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8d\x01\n\x08TaskName\x12\x19\n\x03org\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\"\xb8\x01\n\x0eTaskIdentifier\x12\x19\n\x03org\x18\x01 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x03org\x12#\n\x07project\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07project\x12!\n\x06\x64omain\x18\x03 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x06\x64omain\x12\x1e\n\x04name\x18\x04 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12#\n\x07version\x18\x05 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18?R\x07version\"\x8d\x03\n\x13TaskTriggersSummary\x12N\n\x07\x64\x65tails\x18\x03 \x01(\x0b\x32\x32.flyteidl2.task.TaskTriggersSummary.TriggerDetailsH\x00R\x07\x64\x65tails\x12H\n\x05stats\x18\x02 \x01(\x0b\x32\x30.flyteidl2.task.TaskTriggersSummary.TriggerStatsH\x00R\x05stats\x1a\x8c\x01\n\x0eTriggerDetails\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n\x06\x61\x63tive\x18\x02 \x01(\x08R\x06\x61\x63tive\x12N\n\x0f\x61utomation_spec\x18\x03 \x01(\x0b\x32%.flyteidl2.task.TriggerAutomationSpecR\x0e\x61utomationSpec\x1a<\n\x0cTriggerStats\x12\x14\n\x05total\x18\x01 \x01(\rR\x05total\x12\x16\n\x06\x61\x63tive\x18\x02 \x01(\rR\x06\x61\x63tiveB\t\n\x07summaryJ\x04\x08\x01\x10\x02\"\xdc\x01\n\x10LatestRunSummary\x12\x36\n\x06run_id\x18\x01 \x01(\x0b\x32\x1f.flyteidl2.common.RunIdentifierR\x05runId\x12\x35\n\x08run_time\x18\x02 \x01(\x0b\x32\x1a.google.protobuf.TimestampR\x07runTime\x12\x33\n\x05phase\x18\x03 \x01(\x0e\x32\x1d.flyteidl2.common.ActionPhaseR\x05phase\x12$\n\x0eroot_task_name\x18\x04 \x01(\tR\x0crootTaskName\"\xe7\x02\n\x0cTaskMetadata\x12K\n\x0b\x64\x65ployed_by\x18\x01 \x01(\x0b\x32\".flyteidl2.common.EnrichedIdentityB\x06\xbaH\x03\xc8\x01\x01R\ndeployedBy\x12\x1d\n\nshort_name\x18\x02 \x01(\tR\tshortName\x12\x43\n\x0b\x64\x65ployed_at\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\ndeployedAt\x12)\n\x10\x65nvironment_name\x18\x04 \x01(\tR\x0f\x65nvironmentName\x12N\n\x10triggers_summary\x18\x05 \x01(\x0b\x32#.flyteidl2.task.TaskTriggersSummaryR\x0ftriggersSummary\x12+\n\x11short_description\x18\x06 \x01(\tR\x10shortDescription\"b\n\x0bTaskSummary\x12\x44\n\nlatest_run\x18\x01 \x01(\x0b\x32 .flyteidl2.task.LatestRunSummaryH\x00R\tlatestRun\x88\x01\x01\x42\r\n\x0b_latest_run\"\xdf\x01\n\x04Task\x12?\n\x07task_id\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.task.TaskIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x06taskId\x12@\n\x08metadata\x18\x02 \x01(\x0b\x32\x1c.flyteidl2.task.TaskMetadataB\x06\xbaH\x03\xc8\x01\x01R\x08metadata\x12\x43\n\x0ctask_summary\x18\x03 \x01(\x0b\x32\x1b.flyteidl2.task.TaskSummaryH\x00R\x0btaskSummary\x88\x01\x01\x42\x0f\n\r_task_summary\" \n\nSourceCode\x12\x12\n\x04link\x18\x01 \x01(\tR\x04link\"\xbe\x01\n\x13\x44ocumentationEntity\x12\x35\n\x11short_description\x18\x01 \x01(\tB\x08\xbaH\x05r\x03\x18\xff\x01R\x10shortDescription\x12\x33\n\x10long_description\x18\x02 \x01(\tB\x08\xbaH\x05r\x03\x18\x80\x10R\x0flongDescription\x12;\n\x0bsource_code\x18\x03 \x01(\x0b\x32\x1a.flyteidl2.task.SourceCodeR\nsourceCode\"\xf1\x02\n\x08TaskSpec\x12I\n\rtask_template\x18\x01 \x01(\x0b\x32\x1c.flyteidl2.core.TaskTemplateB\x06\xbaH\x03\xc8\x01\x01R\x0ctaskTemplate\x12\x45\n\x0e\x64\x65\x66\x61ult_inputs\x18\x02 \x03(\x0b\x32\x1e.flyteidl2.task.NamedParameterR\rdefaultInputs\x12&\n\nshort_name\x18\x03 \x01(\tB\x07\xbaH\x04r\x02\x18?R\tshortName\x12=\n\x0b\x65nvironment\x18\x04 \x01(\x0b\x32\x1b.flyteidl2.task.EnvironmentR\x0b\x65nvironment\x12I\n\rdocumentation\x18\x05 \x01(\x0b\x32#.flyteidl2.task.DocumentationEntityR\rdocumentation\x12!\n\x0c\x63luster_pool\x18\x06 \x01(\tR\x0b\x63lusterPool\"I\n\tTraceSpec\x12<\n\tinterface\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.core.TypedInterfaceR\tinterface\"\xc6\x01\n\x0bTaskDetails\x12?\n\x07task_id\x18\x01 \x01(\x0b\x32\x1e.flyteidl2.task.TaskIdentifierB\x06\xbaH\x03\xc8\x01\x01R\x06taskId\x12@\n\x08metadata\x18\x02 \x01(\x0b\x32\x1c.flyteidl2.task.TaskMetadataB\x06\xbaH\x03\xc8\x01\x01R\x08metadata\x12\x34\n\x04spec\x18\x03 \x01(\x0b\x32\x18.flyteidl2.task.TaskSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\"\xba\x01\n\x0bTaskTrigger\x12\x1e\n\x04name\x18\x01 \x01(\tB\n\xbaH\x07r\x05\x10\x01\x18\xff\x01R\x04name\x12;\n\x04spec\x18\x02 \x01(\x0b\x32\x1f.flyteidl2.task.TaskTriggerSpecB\x06\xbaH\x03\xc8\x01\x01R\x04spec\x12N\n\x0f\x61utomation_spec\x18\x03 \x01(\x0b\x32%.flyteidl2.task.TriggerAutomationSpecR\x0e\x61utomationSpec\"\xc8\x02\n\x0fTaskTriggerSpec\x12\x16\n\x06\x61\x63tive\x18\x01 \x01(\x08R\x06\x61\x63tive\x12\x30\n\x06inputs\x18\x02 \x01(\x0b\x32\x16.flyteidl2.task.InputsH\x00R\x06inputs\x12X\n\x14offloaded_input_data\x18\x05 \x01(\x0b\x32$.flyteidl2.common.OffloadedInputDataH\x00R\x12offloadedInputData\x12\x32\n\x08run_spec\x18\x03 \x01(\x0b\x32\x17.flyteidl2.task.RunSpecR\x07runSpec\x12 \n\x0b\x64\x65scription\x18\x04 \x01(\tR\x0b\x64\x65scription\x12*\n\x0ctask_version\x18\x06 \x01(\tB\x07\xbaH\x04r\x02\x18?R\x0btaskVersionB\x0f\n\rinput_wrapperB\xb8\x01\n\x12\x63om.flyteidl2.taskB\x13TaskDefinitionProtoH\x02P\x01Z2github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task\xa2\x02\x03\x46TX\xaa\x02\x0e\x46lyteidl2.Task\xca\x02\x0e\x46lyteidl2\\Task\xe2\x02\x1a\x46lyteidl2\\Task\\GPBMetadata\xea\x02\x0f\x46lyteidl2::Taskb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,7 +33,7 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   DESCRIPTOR._options = None
   DESCRIPTOR._serialized_options = b'\n\022com.flyteidl2.taskB\023TaskDefinitionProtoH\002P\001Z2github.com/flyteorg/flyte/v2/gen/go/flyteidl2/task\242\002\003FTX\252\002\016Flyteidl2.Task\312\002\016Flyteidl2\\Task\342\002\032Flyteidl2\\Task\\GPBMetadata\352\002\017Flyteidl2::Task'
   _TASKNAME.fields_by_name['org']._options = None
-  _TASKNAME.fields_by_name['org']._serialized_options = b'\272H\006r\004\020\001\030?'
+  _TASKNAME.fields_by_name['org']._serialized_options = b'\272H\004r\002\030?'
   _TASKNAME.fields_by_name['project']._options = None
   _TASKNAME.fields_by_name['project']._serialized_options = b'\272H\006r\004\020\001\030?'
   _TASKNAME.fields_by_name['domain']._options = None
@@ -41,7 +41,7 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _TASKNAME.fields_by_name['name']._options = None
   _TASKNAME.fields_by_name['name']._serialized_options = b'\272H\007r\005\020\001\030\377\001'
   _TASKIDENTIFIER.fields_by_name['org']._options = None
-  _TASKIDENTIFIER.fields_by_name['org']._serialized_options = b'\272H\006r\004\020\001\030?'
+  _TASKIDENTIFIER.fields_by_name['org']._serialized_options = b'\272H\004r\002\030?'
   _TASKIDENTIFIER.fields_by_name['project']._options = None
   _TASKIDENTIFIER.fields_by_name['project']._serialized_options = b'\272H\006r\004\020\001\030?'
   _TASKIDENTIFIER.fields_by_name['domain']._options = None
@@ -79,35 +79,35 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _TASKTRIGGERSPEC.fields_by_name['task_version']._options = None
   _TASKTRIGGERSPEC.fields_by_name['task_version']._serialized_options = b'\272H\004r\002\030?'
   _globals['_TASKNAME']._serialized_start=394
-  _globals['_TASKNAME']._serialized_end=537
-  _globals['_TASKIDENTIFIER']._serialized_start=540
-  _globals['_TASKIDENTIFIER']._serialized_end=726
-  _globals['_TASKTRIGGERSSUMMARY']._serialized_start=729
-  _globals['_TASKTRIGGERSSUMMARY']._serialized_end=1126
-  _globals['_TASKTRIGGERSSUMMARY_TRIGGERDETAILS']._serialized_start=907
-  _globals['_TASKTRIGGERSSUMMARY_TRIGGERDETAILS']._serialized_end=1047
-  _globals['_TASKTRIGGERSSUMMARY_TRIGGERSTATS']._serialized_start=1049
-  _globals['_TASKTRIGGERSSUMMARY_TRIGGERSTATS']._serialized_end=1109
-  _globals['_LATESTRUNSUMMARY']._serialized_start=1129
-  _globals['_LATESTRUNSUMMARY']._serialized_end=1349
-  _globals['_TASKMETADATA']._serialized_start=1352
-  _globals['_TASKMETADATA']._serialized_end=1711
-  _globals['_TASKSUMMARY']._serialized_start=1713
-  _globals['_TASKSUMMARY']._serialized_end=1811
-  _globals['_TASK']._serialized_start=1814
-  _globals['_TASK']._serialized_end=2037
-  _globals['_SOURCECODE']._serialized_start=2039
-  _globals['_SOURCECODE']._serialized_end=2071
-  _globals['_DOCUMENTATIONENTITY']._serialized_start=2074
-  _globals['_DOCUMENTATIONENTITY']._serialized_end=2264
-  _globals['_TASKSPEC']._serialized_start=2267
-  _globals['_TASKSPEC']._serialized_end=2636
-  _globals['_TRACESPEC']._serialized_start=2638
-  _globals['_TRACESPEC']._serialized_end=2711
-  _globals['_TASKDETAILS']._serialized_start=2714
-  _globals['_TASKDETAILS']._serialized_end=2912
-  _globals['_TASKTRIGGER']._serialized_start=2915
-  _globals['_TASKTRIGGER']._serialized_end=3101
-  _globals['_TASKTRIGGERSPEC']._serialized_start=3104
-  _globals['_TASKTRIGGERSPEC']._serialized_end=3432
+  _globals['_TASKNAME']._serialized_end=535
+  _globals['_TASKIDENTIFIER']._serialized_start=538
+  _globals['_TASKIDENTIFIER']._serialized_end=722
+  _globals['_TASKTRIGGERSSUMMARY']._serialized_start=725
+  _globals['_TASKTRIGGERSSUMMARY']._serialized_end=1122
+  _globals['_TASKTRIGGERSSUMMARY_TRIGGERDETAILS']._serialized_start=903
+  _globals['_TASKTRIGGERSSUMMARY_TRIGGERDETAILS']._serialized_end=1043
+  _globals['_TASKTRIGGERSSUMMARY_TRIGGERSTATS']._serialized_start=1045
+  _globals['_TASKTRIGGERSSUMMARY_TRIGGERSTATS']._serialized_end=1105
+  _globals['_LATESTRUNSUMMARY']._serialized_start=1125
+  _globals['_LATESTRUNSUMMARY']._serialized_end=1345
+  _globals['_TASKMETADATA']._serialized_start=1348
+  _globals['_TASKMETADATA']._serialized_end=1707
+  _globals['_TASKSUMMARY']._serialized_start=1709
+  _globals['_TASKSUMMARY']._serialized_end=1807
+  _globals['_TASK']._serialized_start=1810
+  _globals['_TASK']._serialized_end=2033
+  _globals['_SOURCECODE']._serialized_start=2035
+  _globals['_SOURCECODE']._serialized_end=2067
+  _globals['_DOCUMENTATIONENTITY']._serialized_start=2070
+  _globals['_DOCUMENTATIONENTITY']._serialized_end=2260
+  _globals['_TASKSPEC']._serialized_start=2263
+  _globals['_TASKSPEC']._serialized_end=2632
+  _globals['_TRACESPEC']._serialized_start=2634
+  _globals['_TRACESPEC']._serialized_end=2707
+  _globals['_TASKDETAILS']._serialized_start=2710
+  _globals['_TASKDETAILS']._serialized_end=2908
+  _globals['_TASKTRIGGER']._serialized_start=2911
+  _globals['_TASKTRIGGER']._serialized_end=3097
+  _globals['_TASKTRIGGERSPEC']._serialized_start=3100
+  _globals['_TASKTRIGGERSPEC']._serialized_end=3428
 # @@protoc_insertion_point(module_scope)

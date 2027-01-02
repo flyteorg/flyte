@@ -189,6 +189,12 @@ func listResourceInputFromProjectListRequest(req *project.ListProjectsRequest) (
 		listInput.SortParameters = []interfaces.SortParameter{
 			impl.NewSortParameter(sortField, sortOrder),
 		}
+	} else {
+		// Offset-token pagination needs a stable order; without ORDER BY Postgres may
+		// return rows in any order, so pages can skip or repeat projects.
+		listInput.SortParameters = []interfaces.SortParameter{
+			impl.NewSortParameter("identifier", interfaces.SortOrderAscending),
+		}
 	}
 
 	if req.GetFilters() != "" {

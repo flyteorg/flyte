@@ -236,10 +236,14 @@ func (c *ActionsClient) Enqueue(ctx context.Context, action *actions.Action, run
 		}
 
 		// Notify SDK runtime informer
+		phase := common.ActionPhase_ACTION_PHASE_SUCCEEDED
+		if IsTerminalPhase(action.GetTrace().GetPhase()) {
+			phase = action.GetTrace().GetPhase()
+		}
 		c.notifySubscribers(ctx, &ActionUpdate{
 			ActionID:         actionID,
 			ParentActionName: action.GetParentActionName(),
-			Phase:            common.ActionPhase_ACTION_PHASE_SUCCEEDED,
+			Phase:            phase,
 			OutputUri:        action.GetTrace().GetOutputs().GetOutputUri(),
 			TaskType:         "trace",
 		})
@@ -256,6 +260,9 @@ func (c *ActionsClient) AbortAction(ctx context.Context, actionID *common.Action
 
 	taskAction := &executorv1.TaskAction{}
 	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
+		if apierrors.IsNotFound(err) {
+			return connect.NewError(connect.CodeNotFound, fmt.Errorf("action %s not found", taskActionName))
+		}
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -280,6 +287,9 @@ func (c *ActionsClient) PutStatus(ctx context.Context, actionID *common.ActionId
 	// Get current TaskAction
 	taskAction := &executorv1.TaskAction{}
 	if err := c.getTaskAction(ctx, actionID, taskAction); err != nil {
+		if apierrors.IsNotFound(err) {
+			return connect.NewError(connect.CodeNotFound, fmt.Errorf("action %s not found", taskActionName))
+		}
 		return fmt.Errorf("failed to get TaskAction %s: %w", taskActionName, err)
 	}
 
@@ -905,7 +915,7 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 	if update.Phase != common.ActionPhase_ACTION_PHASE_UNSPECIFIED {
 		status := &workflow.ActionStatus{
 			Phase:       update.Phase,
-			Attempts:    taskAction.Status.Attempts,
+			Attempts:    reportedAttempts(taskAction),
 			CacheStatus: taskAction.Status.CacheStatus,
 		}
 		// Carry the action's true start (its CRD creationTimestamp) so the run service
@@ -944,6 +954,17 @@ func (c *ActionsClient) notifyRunService(ctx context.Context, taskAction *execut
 			}
 		}
 	}
+}
+
+// reportedAttempts is the attempt count sent to the run service. Conditions never
+// set Status.Attempts, and a task that fails validation or is deleted before its
+// first reconcile has none yet; ActionStatus requires attempts > 0, so those count
+// as the first attempt, the same default the executor uses for its events.
+func reportedAttempts(taskAction *executorv1.TaskAction) uint32 {
+	if taskAction.Status.Attempts > 0 {
+		return taskAction.Status.Attempts
+	}
+	return 1
 }
 
 // StopWatching stops the TaskAction watcher

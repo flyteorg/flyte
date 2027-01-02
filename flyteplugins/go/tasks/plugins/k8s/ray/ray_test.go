@@ -1246,6 +1246,148 @@ func TestBuildResourceRayCustomK8SPod(t *testing.T) {
 	}
 }
 
+// KubeRay runs Ray in the first container of each pod, wherever the task put its primary container.
+func TestBuildResourceRayContainerFirst(t *testing.T) {
+	const rayImage = "ray-image"
+	container := func(name string) corev1.Container {
+		if name == "main" {
+			return corev1.Container{Name: name, Image: rayImage, Args: testArgs}
+		}
+		return corev1.Container{Name: name, Image: name + "-image", Args: []string{name}}
+	}
+	// A group pod spec that is merged onto the task's by container name.
+	groupPod := func(containerName string) *core.K8SPod {
+		return &core.K8SPod{PodSpec: transformStructToStructPB(t, &corev1.PodSpec{
+			Containers: []corev1.Container{{Name: containerName, WorkingDir: "/group"}},
+		})}
+	}
+
+	for _, test := range []struct {
+		name       string
+		containers []string
+		groupPods  bool
+		wantRest   []string
+	}{
+		{name: "primary first", containers: []string{"main", "a", "b"}, wantRest: []string{"a", "b"}},
+		{name: "primary in the middle", containers: []string{"b", "main", "a"}, wantRest: []string{"b", "a"}},
+		{name: "primary last", containers: []string{"b", "a", "main"}, wantRest: []string{"b", "a"}},
+		{
+			name: "primary last with group pod specs", containers: []string{"b", "a", "main"}, groupPods: true,
+			wantRest: []string{"b", "a"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setRaySecurityContextTestConfig(t, &Config{}, &config.K8sPluginConfig{})
+
+			input := dummyRayCustomObj()
+			wantWorkingDir := ""
+			if test.groupPods {
+				input.RayCluster.HeadGroupSpec.K8SPod = groupPod(RayHeadContainerName)
+				input.RayCluster.WorkerGroupSpec[0].K8SPod = groupPod(RayWorkerContainerName)
+				wantWorkingDir = "/group"
+			}
+			pod := &corev1.PodSpec{}
+			for _, name := range test.containers {
+				pod.Containers = append(pod.Containers, container(name))
+			}
+			task := dummyRayTaskTemplate("ray-id", input)
+			task.Target = transformPodSpecToTaskTemplateTarget(pod)
+			task.Config = map[string]string{flytek8s.PrimaryContainerKey: "main"}
+
+			taskCtx := dummyRayTaskContext(task, resourceRequirements, nil, "", serviceAccount)
+			rayResource, err := rayJobResourceHandler{}.BuildResource(context.TODO(), taskCtx)
+			require.NoError(t, err)
+			job, ok := rayResource.(*rayv1.RayJob)
+			require.True(t, ok)
+
+			cluster := job.Spec.RayClusterSpec
+			for rayName, template := range map[string]corev1.PodTemplateSpec{
+				RayHeadContainerName:   cluster.HeadGroupSpec.Template,
+				RayWorkerContainerName: cluster.WorkerGroupSpecs[0].Template,
+			} {
+				containers := template.Spec.Containers
+				require.Len(t, containers, len(test.containers))
+				assert.Equal(t, rayName, containers[0].Name)
+				assert.Equal(t, rayImage, containers[0].Image)
+				assert.Equal(t, wantWorkingDir, containers[0].WorkingDir)
+				assert.Equal(t, rayName, template.Annotations[flytek8s.PrimaryContainerKey])
+				for i, name := range test.wantRest {
+					assert.Equal(t, name, containers[i+1].Name)
+					assert.Equal(t, name+"-image", containers[i+1].Image)
+					assert.Equal(t, []string{name}, containers[i+1].Args)
+				}
+			}
+			assert.Equal(t, rayImage, job.Spec.SubmitterPodTemplate.Spec.Containers[0].Image)
+		})
+	}
+}
+
+// A service account set in a pod template wins over the task's own, as it does for other pod tasks.
+func TestBuildResourceRayServiceAccount(t *testing.T) {
+	groupPod := func(name string) *core.K8SPod {
+		return &core.K8SPod{PodSpec: transformStructToStructPB(t, &corev1.PodSpec{ServiceAccountName: name})}
+	}
+
+	for _, test := range []struct {
+		name           string
+		taskSA         string
+		podTemplateSA  string
+		headPod        *core.K8SPod
+		workerPod      *core.K8SPod
+		groupResources bool
+		wantHead       string
+		wantWorker     string
+	}{
+		{name: "plugin config", wantHead: "config-sa", wantWorker: "config-sa"},
+		{name: "task", taskSA: serviceAccount, wantHead: serviceAccount, wantWorker: serviceAccount},
+		{
+			name: "task pod template", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			wantHead: "template-sa", wantWorker: "template-sa",
+		},
+		{
+			name: "task pod template with group extended resources", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			groupResources: true, wantHead: "template-sa", wantWorker: "template-sa",
+		},
+		{
+			name: "group pod templates", taskSA: serviceAccount, podTemplateSA: "template-sa",
+			headPod: groupPod("head-sa"), workerPod: groupPod("worker-sa"),
+			wantHead: "head-sa", wantWorker: "worker-sa",
+		},
+		{
+			name: "head pod template only", taskSA: serviceAccount, headPod: groupPod("head-sa"),
+			workerPod: groupPod(""), wantHead: "head-sa", wantWorker: serviceAccount,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			setRaySecurityContextTestConfig(t, &Config{ServiceAccount: "config-sa"}, &config.K8sPluginConfig{})
+
+			input := dummyRayCustomObj()
+			head, worker := input.RayCluster.HeadGroupSpec, input.RayCluster.WorkerGroupSpec[0]
+			head.K8SPod, worker.K8SPod = test.headPod, test.workerPod
+			if test.groupResources {
+				head.ExtendedResources = &core.ExtendedResources{SharedMemory: &core.SharedMemory{MountName: "shm", MountPath: "/dev/shm", SizeLimit: "1Gi"}}
+				worker.ExtendedResources = &core.ExtendedResources{SharedMemory: &core.SharedMemory{MountName: "shm", MountPath: "/dev/shm", SizeLimit: "2Gi"}}
+			}
+			task := dummyRayTaskTemplate("ray-id", input)
+			task.Target = transformPodSpecToTaskTemplateTarget(&corev1.PodSpec{
+				ServiceAccountName: test.podTemplateSA,
+				Containers:         []corev1.Container{{Name: "main", Image: testImage, Args: testArgs}},
+			})
+			task.Config = map[string]string{flytek8s.PrimaryContainerKey: "main"}
+
+			taskCtx := dummyRayTaskContext(task, resourceRequirements, nil, "", test.taskSA)
+			rayResource, err := rayJobResourceHandler{}.BuildResource(context.TODO(), taskCtx)
+			require.NoError(t, err)
+			job, ok := rayResource.(*rayv1.RayJob)
+			require.True(t, ok)
+
+			cluster := job.Spec.RayClusterSpec
+			assert.Equal(t, test.wantHead, cluster.HeadGroupSpec.Template.Spec.ServiceAccountName)
+			assert.Equal(t, test.wantWorker, cluster.WorkerGroupSpecs[0].Template.Spec.ServiceAccountName)
+		})
+	}
+}
+
 func TestDefaultStartParameters(t *testing.T) {
 	rayJobResourceHandler := rayJobResourceHandler{}
 	rayJob := &plugins.RayJob{
@@ -2232,7 +2374,7 @@ func TestBuildResourceRaySubmitterPodAffinity(t *testing.T) {
 func TestGetPropertiesRay(t *testing.T) {
 	rayJobResourceHandler := rayJobResourceHandler{}
 	maxLength := 47
-	expected := k8s.PluginProperties{GeneratedNameMaxLength: &maxLength}
+	expected := k8s.PluginProperties{GeneratedNameMaxLength: &maxLength, KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, rayJobResourceHandler.GetProperties())
 }
 
@@ -2446,6 +2588,77 @@ func TestGetTaskPhaseHeadPodImagePullBackOff(t *testing.T) {
 	phaseInfo, err := rayJobResourceHandler{}.GetTaskPhase(context.Background(), pluginCtx, rayObject)
 	assert.NoError(t, err)
 	assert.Equal(t, pluginsCore.PhaseRetryableFailure, phaseInfo.Phase())
+}
+
+func TestGetTaskPhaseInitializingHeadPod(t *testing.T) {
+	// KubeRay reports Initializing from the moment it creates the RayCluster, so the head pod decides
+	// whether the task is still queued or already starting.
+	testCases := []struct {
+		name           string
+		status         corev1.PodStatus
+		expectedPhase  pluginsCore.Phase
+		expectedReason string
+	}{
+		{
+			name: "unschedulable head pod is queued",
+			status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				Conditions: []corev1.PodCondition{{
+					Type:               corev1.PodScheduled,
+					Status:             corev1.ConditionFalse,
+					Reason:             corev1.PodReasonUnschedulable,
+					Message:            "0/4 nodes are available: 4 Insufficient nvidia.com/gpu.",
+					LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Minute)),
+				}},
+			},
+			expectedPhase:  pluginsCore.PhaseQueued,
+			expectedReason: "Insufficient nvidia.com/gpu",
+		},
+		{
+			name: "scheduled head pod is initializing",
+			status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				Conditions: []corev1.PodCondition{
+					{Type: corev1.PodScheduled, Status: corev1.ConditionTrue},
+					{
+						Type:               corev1.PodReady,
+						Status:             corev1.ConditionFalse,
+						LastTransitionTime: metav1.NewTime(time.Now().Add(-time.Minute)),
+					},
+				},
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name:  RayHeadContainerName,
+					State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+				}},
+			},
+			expectedPhase:  pluginsCore.PhaseInitializing,
+			expectedReason: "cluster is creating",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-raycluster-head-x7k2p", Namespace: "ns"},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: RayHeadContainerName}}},
+				Status:     tc.status,
+			}
+			rayObject := &rayv1.RayJob{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-rayjob", Namespace: "ns"},
+				Status: rayv1.RayJobStatus{
+					JobDeploymentStatus: rayv1.JobDeploymentStatusInitializing,
+					RayClusterName:      "test-raycluster",
+					RayClusterStatus:    rayv1.RayClusterStatus{Head: rayv1.HeadInfo{PodName: pod.Name}},
+				},
+			}
+
+			pluginCtx := rayPluginContextWithPods(k8s.PluginState{}, pod)
+			phaseInfo, err := rayJobResourceHandler{}.GetTaskPhase(context.Background(), pluginCtx, rayObject)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedPhase, phaseInfo.Phase())
+			assert.Contains(t, phaseInfo.Reason(), tc.expectedReason)
+		})
+	}
 }
 
 func TestGetEventInfo_LogTemplates_HeadPodName(t *testing.T) {

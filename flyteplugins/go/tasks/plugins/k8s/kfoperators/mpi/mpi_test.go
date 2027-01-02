@@ -762,7 +762,7 @@ func TestGetLogs(t *testing.T) {
 
 func TestGetProperties(t *testing.T) {
 	mpiResourceHandler := mpiOperatorResourceHandler{}
-	expected := k8s.PluginProperties{}
+	expected := k8s.PluginProperties{KeepsPodSpecMutations: true}
 	assert.Equal(t, expected, mpiResourceHandler.GetProperties())
 }
 
