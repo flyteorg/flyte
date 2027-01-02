@@ -196,6 +196,19 @@ const systemRetryReason = "restarting task after system failure"
 // fails to encode.
 const systemRetryEventVersionBase uint32 = 1 << 30
 
+// systemRelaunchVersionStride is how far each system relaunch moves the versions of an
+// attempt's plugin events. The relaunched resource goes through the same phases under the
+// same attempt number while its plugin counts from zero again, so without the offset its
+// events would be dropped as duplicates of the ones the previous launch published.
+const systemRelaunchVersionStride uint32 = 1 << 16
+
+// actionEventVersion returns the version a plugin phase is published under. It stays below
+// systemRetryEventVersionBase, which identifies the system-retry events.
+func actionEventVersion(taskAction *flyteorgv1.TaskAction, pluginVersion uint32) uint32 {
+	version := uint64(taskAction.Status.SystemRetries)*uint64(systemRelaunchVersionStride) + uint64(pluginVersion)
+	return uint32(min(version, uint64(systemRetryEventVersionBase-1)))
+}
+
 // isSystemRetryableFailure reports whether the plugin transition is a
 // PhaseRetryableFailure with kind=SYSTEM (as produced by PhaseInfoSystemRetryableFailure).
 func isSystemRetryableFailure(phaseInfo pluginsCore.PhaseInfo) bool {
@@ -1022,9 +1035,9 @@ func (r *TaskActionReconciler) recordSystemRetry(
 	// same row and stays idempotent, and it moves on with every retry after that. The
 	// system-failure count would not do: it also counts Plugin.Handle errors, which publish
 	// no event, and goes back to zero on a new attempt.
-	version := systemRetryEventVersionBase + taskAction.Status.SystemRetries
-	queued := pluginsCore.PhaseInfoQueuedWithTaskInfo(occurredAt, version, systemRetryReason, info)
+	queued := pluginsCore.PhaseInfoQueuedWithTaskInfo(occurredAt, pluginsCore.DefaultPhaseVersion, systemRetryReason, info)
 	event := r.buildActionEvent(ctx, taskAction, queued)
+	event.Version = systemRetryEventVersionBase + taskAction.Status.SystemRetries
 	return r.recordEvent(ctx, taskAction, event, observedActionPhase(taskAction))
 }
 
@@ -1839,7 +1852,7 @@ func (r *TaskActionReconciler) buildActionEvent(
 		Id:            actionID,
 		Attempt:       observedAttempts(taskAction),
 		Phase:         phaseToActionPhase(phaseInfo.Phase()),
-		Version:       phaseInfo.Version(),
+		Version:       actionEventVersion(taskAction, phaseInfo.Version()),
 		UpdatedTime:   updatedTime,
 		ErrorInfo:     toActionErrorInfo(phaseInfo.Err()),
 		Cluster:       r.cluster,
