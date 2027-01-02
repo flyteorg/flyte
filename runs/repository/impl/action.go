@@ -425,14 +425,20 @@ func (r *actionRepo) InsertEvents(ctx context.Context, events []*models.ActionEv
 	return nil
 }
 
-// ListEvents lists action events for a given action identifier.
+// ListEvents lists action events for a given action identifier, ordered by attempt, phase and version.
+// limit applies to each phase of each attempt and keeps the newest versions, so a phase that reports
+// many updates cannot push the later phases and attempts out of the result.
 func (r *actionRepo) ListEvents(ctx context.Context, actionID *common.ActionIdentifier, limit int) ([]*models.ActionEvent, error) {
 	var events []*models.ActionEvent
 	err := sqlx.SelectContext(ctx, r.db, &events,
-		`SELECT * FROM action_events
-		 WHERE project = $1 AND domain = $2 AND run_name = $3 AND name = $4
-		 ORDER BY attempt ASC, phase ASC, version ASC
-		 LIMIT $5`,
+		`SELECT project, domain, run_name, name, attempt, phase, version, info, error_kind, created_at, updated_at
+		 FROM (
+		     SELECT *, ROW_NUMBER() OVER (PARTITION BY attempt, phase ORDER BY version DESC) AS newest
+		     FROM action_events
+		     WHERE project = $1 AND domain = $2 AND run_name = $3 AND name = $4
+		 ) ranked
+		 WHERE newest <= $5
+		 ORDER BY attempt ASC, phase ASC, version ASC`,
 		actionID.Run.Project, actionID.Run.Domain, actionID.Run.Name, actionID.Name, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list action events: %w", err)
