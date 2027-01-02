@@ -339,6 +339,94 @@ func TestWatchClusterEvents_StreamsNewPersistedClusterEventsWithoutReplay(t *tes
 	assert.NoError(t, stream.Err())
 }
 
+func TestWatchClusterEvents_PaginatesBeyondOnePage(t *testing.T) {
+	actionRepo, _, svc := newTestService(t)
+	client := newRunServiceTestClient(t, svc)
+
+	actionID := &common.ActionIdentifier{
+		Run: &common.RunIdentifier{
+			Org:     "test-org",
+			Project: "test-project",
+			Domain:  "test-domain",
+			Name:    "rtest12345",
+		},
+		Name: "action-1",
+	}
+
+	actionModel := &models.Action{
+		Project: actionID.Run.Project,
+		Domain:  actionID.Run.Domain,
+		RunName: actionID.Run.Name,
+		Name:    actionID.Name,
+		Phase:   int32(common.ActionPhase_ACTION_PHASE_SUCCEEDED),
+	}
+
+	// More persisted action_events rows than fit in one page (maxEvents = 500),
+	// each with a distinct updated_at. Row 250 carries no cluster events (e.g. a
+	// plain phase transition), so the first page yields fewer than 500 cluster
+	// events although it is a full page of rows.
+	const total = 1001
+	const emptyRow = 250
+	stored := make([]*models.ActionEvent, 0, total)
+	var want []string
+	for i := 0; i < total; i++ {
+		ts := time.Unix(int64(1000+i), 0)
+		var clusterEvents []*workflow.ClusterEvent
+		if i != emptyRow {
+			msg := fmt.Sprintf("event-%d", i)
+			clusterEvents = []*workflow.ClusterEvent{{OccurredAt: timestamppb.New(ts), Message: msg}}
+			want = append(want, msg)
+		}
+		e, err := models.NewActionEventModel(&workflow.ActionEvent{
+			Id:            actionID,
+			Attempt:       0,
+			Phase:         common.ActionPhase_ACTION_PHASE_RUNNING,
+			Version:       uint32(i),
+			UpdatedTime:   timestamppb.New(ts),
+			ClusterEvents: clusterEvents,
+		})
+		require.NoError(t, err)
+		e.UpdatedAt = ts
+		stored = append(stored, e)
+	}
+
+	actionRepo.On("GetAction", mock.Anything, matchActionID(actionID)).Return(actionModel, nil).Once()
+	actionRepo.On("WatchActionUpdates", mock.Anything, matchActionID(actionID), mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			close(args.Get(2).(chan<- *models.Action))
+		}).Once()
+	// Emulate the SQL query: updated_at > since ORDER BY updated_at OFFSET offset LIMIT limit.
+	actionRepo.On("ListEventsSince", mock.Anything, matchActionID(actionID), uint32(0), mock.Anything, mock.Anything, mock.Anything).
+		Return(func(_ context.Context, _ *common.ActionIdentifier, _ uint32, since time.Time, offset, limit int) []*models.ActionEvent {
+			var matched []*models.ActionEvent
+			for _, e := range stored {
+				if e.UpdatedAt.After(since) {
+					matched = append(matched, e)
+				}
+			}
+			if offset >= len(matched) {
+				return nil
+			}
+			return matched[offset:min(offset+limit, len(matched))]
+		}, nil)
+
+	stream, err := client.WatchClusterEvents(context.Background(), connect.NewRequest(&workflow.WatchClusterEventsRequest{
+		Id:      actionID,
+		Attempt: 0,
+	}))
+	require.NoError(t, err)
+
+	var received []string
+	for stream.Receive() {
+		for _, ce := range stream.Msg().GetClusterEvents() {
+			received = append(received, ce.GetMessage())
+		}
+	}
+	require.NoError(t, stream.Err())
+
+	assert.Equal(t, want, received)
+}
+
 func TestGetRunDetails_ReturnsRunSpecEnvVars(t *testing.T) {
 	actionRepo := &repoMocks.ActionRepo{}
 	taskRepo := &repoMocks.TaskRepo{}
