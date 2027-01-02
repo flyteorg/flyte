@@ -21,6 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -285,6 +286,49 @@ func TestGetTaskPhase(t *testing.T) {
 	assert.NotNil(t, taskPhase.Info())
 	assert.Equal(t, expectedLogCtx, taskPhase.Info().LogContext)
 	assert.Nil(t, err)
+}
+
+func TestFailedSubmissionIsRetriedByOperator(t *testing.T) {
+	ctx := context.Background()
+	handler := sparkResourceHandler{}
+	taskTemplate := dummySparkTaskTemplateContainer("blah-1", dummySparkConf)
+	resource, err := handler.BuildResource(ctx, dummySparkTaskContext(taskTemplate, false))
+	require.NoError(t, err)
+	restartPolicy := resource.(*sj.SparkApplication).Spec.RestartPolicy
+	noInterval := restartPolicy
+	noInterval.OnSubmissionFailureRetryInterval = nil
+
+	for name, tc := range map[string]struct {
+		restartPolicy sj.RestartPolicy
+		attempts      int32
+		phase         pluginsCore.Phase
+	}{
+		"first failure":                       {restartPolicy, 1, pluginsCore.PhaseInitializing},
+		"last retry left":                     {restartPolicy, 14, pluginsCore.PhaseInitializing},
+		"retries used up":                     {restartPolicy, 15, pluginsCore.PhaseRetryableFailure},
+		"operator can't retry, no interval":   {noInterval, 1, pluginsCore.PhaseRetryableFailure},
+		"operator doesn't retry, no restarts": {sj.RestartPolicy{Type: sj.RestartPolicyNever}, 1, pluginsCore.PhaseRetryableFailure},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := dummySparkApplication(sj.ApplicationStateFailedSubmission)
+			app.Spec.RestartPolicy = tc.restartPolicy
+			app.Status.SubmissionAttempts = tc.attempts
+			app.Status.AppState.ErrorMessage = "exceeded quota"
+
+			phaseInfo, err := handler.GetTaskPhase(ctx, dummySparkPluginContext(taskTemplate, k8s.PluginState{}), app)
+			require.NoError(t, err)
+			assert.Equal(t, tc.phase, phaseInfo.Phase())
+			if tc.phase == pluginsCore.PhaseInitializing {
+				assert.Contains(t, phaseInfo.Reason(), "exceeded quota")
+			} else {
+				assert.Contains(t, phaseInfo.Err().GetMessage(), "exceeded quota")
+			}
+
+			terminal, err := handler.IsTerminal(ctx, app)
+			require.NoError(t, err)
+			assert.Equal(t, tc.phase != pluginsCore.PhaseInitializing, terminal)
+		})
+	}
 }
 
 func TestGetTaskPhaseIncreasePhaseVersion(t *testing.T) {
@@ -983,8 +1027,9 @@ func TestBuildResourcePodTemplate(t *testing.T) {
 	assert.Equal(t, testImage, *sparkApp.Spec.Image)
 	assert.Equal(t, testArgs, sparkApp.Spec.Arguments)
 	assert.Equal(t, sparkOp.RestartPolicy{
-		Type:                       sparkOp.RestartPolicyOnFailure,
-		OnSubmissionFailureRetries: intPtr(int32(14)),
+		Type:                             sparkOp.RestartPolicyOnFailure,
+		OnSubmissionFailureRetries:       intPtr(int32(14)),
+		OnSubmissionFailureRetryInterval: ptr.To[int64](5),
 	}, sparkApp.Spec.RestartPolicy)
 	assert.Equal(t, sparkMainClass, *sparkApp.Spec.MainClass)
 	assert.Equal(t, sparkApplicationFile, *sparkApp.Spec.MainApplicationFile)
