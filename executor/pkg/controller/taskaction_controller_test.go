@@ -3144,6 +3144,70 @@ var _ = Describe("TaskAction Controller", func() {
 			Expect(isTerminal(persisted)).To(BeFalse())
 		})
 
+		It("gives the events of a relaunched attempt versions of their own", func() {
+			base := time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC)
+			fakeClock := testingclock.NewFakeClock(base)
+			running := func(at time.Time, version uint32, pod string) pluginsCore.Transition {
+				return pluginsCore.DoTransition(pluginsCore.PhaseInfoRunning(version, &pluginsCore.TaskInfo{
+					OccurredAt: &at,
+					LogContext: &core.LogContext{PrimaryPodName: pod},
+				}))
+			}
+			preemptedAt := base.Add(2 * time.Minute)
+			// The relaunched pod's plugin counts its versions from zero again.
+			fake := &fakePlugin{
+				id: "kueue-plugin",
+				transitions: []pluginsCore.Transition{
+					running(base, 0, "first"),
+					running(base.Add(time.Minute), 1, "first"),
+					pluginsCore.DoTransition(pluginsCore.PhaseInfoSystemRetryableFailure(
+						"WorkloadEvictedDueToPreempted",
+						"preempted",
+						&pluginsCore.TaskInfo{OccurredAt: &preemptedAt},
+					)),
+					running(base.Add(3*time.Minute), 0, "second"),
+					running(base.Add(4*time.Minute), 1, "second"),
+				},
+			}
+			recorded := &recordingEventsClient{}
+			r := newReconciler(fake, fakeClock, recorded, nil)
+			nn := createTaskAction(
+				"system-retry-relaunch-events",
+				buildTaskTemplateBytesWithTimeoutAndRetries("timeout-test", "busybox", time.Hour, 2),
+			)
+			for range fake.transitions {
+				_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+				Expect(err).NotTo(HaveOccurred())
+				fakeClock.Step(time.Minute)
+			}
+
+			// Keep the first event under each key, as the store does.
+			type eventKey struct {
+				attempt, version uint32
+				phase            common.ActionPhase
+			}
+			stored := map[eventKey]bool{}
+			var pods []string
+			var versions []uint32
+			for _, e := range recorded.RecordedEvents() {
+				key := eventKey{attempt: e.GetAttempt(), version: e.GetVersion(), phase: e.GetPhase()}
+				if stored[key] {
+					continue
+				}
+				stored[key] = true
+				if e.GetPhase() == common.ActionPhase_ACTION_PHASE_RUNNING {
+					Expect(e.GetAttempt()).To(Equal(uint32(1)))
+					pods = append(pods, e.GetLogContext().GetPrimaryPodName())
+					versions = append(versions, e.GetVersion())
+				}
+			}
+			Expect(pods).To(Equal([]string{"first", "first", "second", "second"}))
+			// The latest event of a phase is looked up by its highest version.
+			for i := 1; i < len(versions); i++ {
+				Expect(versions[i]).To(BeNumerically(">", versions[i-1]))
+			}
+		})
+
 		It("fails the TaskAction once an attempt is relaunched past the system-failure limit", func() {
 			base := time.Date(2026, time.October, 24, 0, 0, 0, 0, time.UTC)
 			fakeClock := testingclock.NewFakeClock(base)
