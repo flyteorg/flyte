@@ -296,3 +296,99 @@ func TestWatchActionDetails_StaysOpenAcrossTimeoutRetry(t *testing.T) {
 	assert.Equal(t, common.ActionPhase_ACTION_PHASE_TIMED_OUT, last.GetStatus().GetPhase())
 	assert.Equal(t, uint32(2), last.GetStatus().GetAttempts())
 }
+
+// A pod that waits for resources gets a new event every time the scheduler's message changes, so the
+// QUEUED phase of one attempt can hold hundreds of events. The phases after it must still be reported.
+func TestWatchActionDetails_ManyQueuedEventsKeepLaterPhases(t *testing.T) {
+	t.Cleanup(func() { cleanupTestDB(t) })
+
+	ctx := context.Background()
+	httpClient := newClient()
+	runClient := workflowconnect.NewRunServiceClient(httpClient, endpoint)
+	internalClient := workflowconnect.NewInternalRunServiceClient(httpClient, endpoint)
+
+	runID := &common.RunIdentifier{
+		Org:     testOrg,
+		Project: testProject,
+		Domain:  testDomain,
+		Name:    "r" + uniqueString(),
+	}
+	actionName := "action-1"
+	actionID := &common.ActionIdentifier{Run: runID, Name: actionName}
+
+	createTestAction(t, ctx, internalClient, runID, actionName, nil)
+
+	queuedAt := time.Now().Add(-2 * time.Hour).Truncate(time.Microsecond)
+	runningAt := queuedAt.Add(time.Hour)
+	failedAt := runningAt.Add(time.Minute)
+
+	const queuedEvents = 600
+	events := make([]*workflow.ActionEvent, 0, queuedEvents+2)
+	for i := range queuedEvents {
+		events = append(events, &workflow.ActionEvent{
+			Id:           actionID,
+			Attempt:      1,
+			Phase:        common.ActionPhase_ACTION_PHASE_QUEUED,
+			Version:      uint32(i),
+			UpdatedTime:  timestamppb.New(queuedAt),
+			ReportedTime: timestamppb.New(queuedAt.Add(time.Duration(i) * time.Second)),
+		})
+	}
+	events = append(events,
+		&workflow.ActionEvent{
+			Id:           actionID,
+			Attempt:      1,
+			Phase:        common.ActionPhase_ACTION_PHASE_RUNNING,
+			UpdatedTime:  timestamppb.New(runningAt),
+			ReportedTime: timestamppb.New(runningAt),
+			LogInfo:      []*core.TaskLog{{Name: "log-1", Uri: "s3://logs/1"}},
+		},
+		&workflow.ActionEvent{
+			Id:           actionID,
+			Attempt:      1,
+			Phase:        common.ActionPhase_ACTION_PHASE_FAILED,
+			UpdatedTime:  timestamppb.New(failedAt),
+			ReportedTime: timestamppb.New(failedAt),
+			ErrorInfo: &workflow.ErrorInfo{
+				Message: "task failed with OOM",
+				Kind:    workflow.ErrorInfo_KIND_USER,
+			},
+		},
+	)
+	_, err := internalClient.RecordActionEvents(ctx, connect.NewRequest(&workflow.RecordActionEventsRequest{
+		Events: events,
+	}))
+	require.NoError(t, err)
+	_, err = internalClient.UpdateActionStatus(ctx, connect.NewRequest(&workflow.UpdateActionStatusRequest{
+		ActionId: actionID,
+		Status: &workflow.ActionStatus{
+			Phase:    common.ActionPhase_ACTION_PHASE_FAILED,
+			Attempts: 1,
+		},
+	}))
+	require.NoError(t, err)
+
+	watchCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	stream, err := runClient.WatchActionDetails(watchCtx, connect.NewRequest(&workflow.WatchActionDetailsRequest{
+		ActionId: actionID,
+	}))
+	require.NoError(t, err)
+	defer stream.Close()
+
+	require.True(t, stream.Receive(), "initial state: %v", stream.Err())
+	details := stream.Msg().Details
+	assert.Equal(t, "task failed with OOM", details.GetErrorInfo().GetMessage())
+	require.Len(t, details.GetAttempts(), 1)
+	attempt := details.GetAttempts()[0]
+	assert.Equal(t, common.ActionPhase_ACTION_PHASE_FAILED, attempt.GetPhase())
+	assert.Equal(t, queuedAt.UnixMicro(), attempt.GetStartTime().AsTime().UnixMicro())
+	assert.Equal(t, failedAt.UnixMicro(), attempt.GetEndTime().AsTime().UnixMicro())
+	assert.Len(t, attempt.GetPhaseTransitions(), 3)
+	require.Len(t, attempt.GetLogInfo(), 1)
+	assert.Equal(t, "s3://logs/1", attempt.GetLogInfo()[0].GetUri())
+
+	// The action is finished and its events say so, so the server ends the stream.
+	assert.False(t, stream.Receive())
+	assert.NoError(t, stream.Err(), "stream must close cleanly, not on ctx timeout")
+}

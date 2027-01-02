@@ -1026,6 +1026,49 @@ func TestInsertEvents_MultipleEventsForDifferentActions(t *testing.T) {
 	assert.Equal(t, "action2", got2.Name)
 }
 
+func TestListEvents_LimitsEachPhaseOfEachAttempt(t *testing.T) {
+	_, repo := setupActionEventDB(t)
+	ctx := context.Background()
+
+	type eventKey struct {
+		attempt uint32
+		phase   common.ActionPhase
+		version uint32
+	}
+	var events []*models.ActionEvent
+	for _, k := range []eventKey{
+		{1, common.ActionPhase_ACTION_PHASE_QUEUED, 0},
+		{1, common.ActionPhase_ACTION_PHASE_QUEUED, 1},
+		{1, common.ActionPhase_ACTION_PHASE_QUEUED, 2},
+		{1, common.ActionPhase_ACTION_PHASE_RUNNING, 0},
+		{1, common.ActionPhase_ACTION_PHASE_FAILED, 0},
+		{2, common.ActionPhase_ACTION_PHASE_QUEUED, 0},
+		{2, common.ActionPhase_ACTION_PHASE_SUCCEEDED, 0},
+	} {
+		e, err := models.NewActionEventModel(makeTestEvent(k.attempt, k.version, k.phase))
+		require.NoError(t, err)
+		events = append(events, e)
+	}
+	require.NoError(t, repo.InsertEvents(ctx, events))
+
+	got, err := repo.ListEvents(ctx, testActionID, 2)
+	require.NoError(t, err)
+
+	keys := make([]eventKey, 0, len(got))
+	for _, e := range got {
+		keys = append(keys, eventKey{e.Attempt, common.ActionPhase(e.Phase), e.Version})
+		assert.NotEmpty(t, e.Info)
+	}
+	assert.Equal(t, []eventKey{
+		{1, common.ActionPhase_ACTION_PHASE_QUEUED, 1},
+		{1, common.ActionPhase_ACTION_PHASE_QUEUED, 2},
+		{1, common.ActionPhase_ACTION_PHASE_RUNNING, 0},
+		{1, common.ActionPhase_ACTION_PHASE_FAILED, 0},
+		{2, common.ActionPhase_ACTION_PHASE_QUEUED, 0},
+		{2, common.ActionPhase_ACTION_PHASE_SUCCEEDED, 0},
+	}, keys)
+}
+
 // A batch larger than Postgres' 65,535-bind-parameter budget (9 params/row ->
 // 7,281 rows) must be chunked into multiple INSERTs rather than failing whole.
 // RecordActionEvents accepts arbitrary event counts, so this is a real API path.
