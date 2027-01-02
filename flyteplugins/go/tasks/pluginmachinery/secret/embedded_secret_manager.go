@@ -459,6 +459,16 @@ func (i *EmbeddedSecretManagerInjector) injectAsFile(secret *core.Secret, secret
 	initContainer, exists := i.getOrAppendFileMountInitContainer(pod)
 	appendSecretToFileMountInitContainer(initContainer, secret.GetKey(), secretValue)
 
+	if secret.GetEnvVar() != "" {
+		// The init container names the file after the key as is.
+		pathEnvVar := corev1.EnvVar{
+			Name:  secret.GetEnvVar(),
+			Value: filepath.Join(EmbeddedSecretsFileMountPath, secret.GetKey()),
+		}
+		pod.Spec.InitContainers = AppendEnvVars(pod.Spec.InitContainers, pathEnvVar)
+		pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, pathEnvVar)
+	}
+
 	if exists {
 		return
 	}
@@ -492,12 +502,6 @@ func (i *EmbeddedSecretManagerInjector) injectAsFile(secret *core.Secret, secret
 			Name:  SecretPathFilePrefixEnvVar,
 			Value: "",
 		},
-	}
-	if secret.GetEnvVar() != "" {
-		envVars = append(envVars, corev1.EnvVar{
-			Name:  secret.GetEnvVar(),
-			Value: filepath.Join(EmbeddedSecretsFileMountPath, strings.ToLower(secret.GetKey())),
-		})
 	}
 	pod.Spec.InitContainers = AppendEnvVars(pod.Spec.InitContainers, envVars...)
 	pod.Spec.Containers = AppendEnvVars(pod.Spec.Containers, envVars...)
